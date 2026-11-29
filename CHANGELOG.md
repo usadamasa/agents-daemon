@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026.1129.2](https://github.com/usadamasa/agents-daemon/compare/2026.1129.1...2026.1129.2) - 2026-11-29
+
+### Bug Fixes
+- 題のプロンプトの言語を Claude Code の language 設定から決める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/799
+- applog の並行の退避のテストで Logger の時計をシステム時刻に揃える by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/802
+- 依存図: PR を出したセッションへの導いた辺を pr → sid の向きにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/804
+### Documentation
+- peer-sessions skill の「それ以外のファイル出力」の指す先を名指す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/797
+- peer-sessions skill の既存行に残る textlint の指摘を直す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/801
+
 ## [2026.1129.1](https://github.com/usadamasa/agents-daemon/compare/2026.1129.0...2026.1129.1) - 2026-11-29
 
 ### Bug Fixes

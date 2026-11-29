@@ -60,21 +60,24 @@ func (p *Poller) listMentions(edges []edge.Edge, cached map[string]refstate.Reco
 		Works: works,
 		Refs:  refs,
 		GitHub: func(cwd, repo string) string {
-			if repo == "" {
+			return mention.GitHubOf(cwd, repo, p.repoGitHub, func(cwd string) string {
 				r, _ := p.place(cwd, now, false)
 				return r
-			}
-			if r, ok := p.repos[repo]; ok {
-				return r
-			}
-			// 引けなかった repo は使い回さない (remote を足した後に引き直す)。
-			r := p.gitHub(repo)
-			if r != "" {
-				p.repos[repo] = r
-			}
-			return r
+			})
 		},
 	}).All()
+}
+
+// repoGitHub は repo の鍵の owner/repo。引けた鍵ごとに覚え、引けなかった鍵は使い回さない (remote を足した後に引き直す)。
+func (p *Poller) repoGitHub(repo string) string {
+	if r, ok := p.repos[repo]; ok {
+		return r
+	}
+	r := p.gitHub(repo)
+	if r != "" {
+		p.repos[repo] = r
+	}
+	return r
 }
 
 // dueMention は引く言及を 1 つ選ぶ。写しのある番号 (種類と大文字小文字を問わない) と、失敗して間隔の過ぎていない

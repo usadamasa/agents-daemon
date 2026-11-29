@@ -10,7 +10,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"slices"
+	"strconv"
+	"strings"
 
 	_ "embed"
 
@@ -65,10 +68,64 @@ func Decode(r io.Reader, def string, v any) error {
 	if err := resolved.Validate(instance); err != nil {
 		return fmt.Errorf("stdin の JSON が %s の形でない: %w", def, err)
 	}
+	data, err = integralNumbers(data)
+	if err != nil {
+		return fmt.Errorf("stdin の JSON を読めない: %w", err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("stdin の JSON を %s として読めない: %w", def, err)
 	}
 	return nil
+}
+
+// integralNumbers は、小数点か指数で書いた整数 (`30.0`、`3e1`) を `30` に書き直した JSON を返す。schema の integer は
+// 書き方を問わず値が整数なら通すので、通したものを Go の整数の欄へ読めるようにする。書き直す数が無ければ data を
+// そのまま返す。int64 に収まらない数は書き直さない (schema の maximum で退ける)。
+func integralNumbers(data []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	v, changed := rewriteIntegral(v)
+	if !changed {
+		return data, nil
+	}
+	return json.Marshal(v)
+}
+
+// rewriteIntegral は v の中の json.Number のうち、整数を小数点か指数で書いたものを整数の書き方にする。
+func rewriteIntegral(v any) (any, bool) {
+	changed := false
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			var c bool
+			x[k], c = rewriteIntegral(e)
+			changed = changed || c
+		}
+	case []any:
+		for i, e := range x {
+			var c bool
+			x[i], c = rewriteIntegral(e)
+			changed = changed || c
+		}
+	case json.Number:
+		if !strings.ContainsAny(string(x), ".eE") {
+			return x, false
+		}
+		f, ok := new(big.Float).SetString(string(x))
+		if !ok || !f.IsInt() {
+			return x, false
+		}
+		n, acc := f.Int64()
+		if acc != big.Exact {
+			return x, false
+		}
+		return json.Number(strconv.FormatInt(n, 10)), true
+	}
+	return v, changed
 }

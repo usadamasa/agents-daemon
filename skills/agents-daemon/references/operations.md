@@ -102,12 +102,14 @@ Claude Code の sandbox は `~/.cache/agents-daemon` に書けないので、`!`
 ~/.cache/agents-daemon/bin/agents-daemon prune-worktrees --dry-run          # 対象を表示するだけ
 ~/.cache/agents-daemon/bin/agents-daemon prune-worktrees                    # 7 日以上触っていないものを回収
 ~/.cache/agents-daemon/bin/agents-daemon prune-worktrees --min-age-days 0   # 作りたてでも回収
-~/.cache/agents-daemon/bin/agents-daemon prune-worktrees --force            # 未コミットの変更があっても回収
+~/.cache/agents-daemon/bin/agents-daemon prune-worktrees --force            # 未コミットの変更や届かない HEAD があっても回収
 ```
 
 回収するのは、lock が無いか foreground セッションの lock の PID が不在で、最終更新 (ルートの mtime・HEAD の
-コミット日時・管理 index の mtime の最大) が `--min-age-days` より古く、未コミットの変更が無いもの。ブランチは残す。
-自分が中にいる worktree、人手の lock、subagent の lock (`claude agent`。本体の sweep の担当) には触らない。
+コミット日時・管理 index の mtime の最大) が `--min-age-days` より古く、未コミットの変更が無く、HEAD がどれかの ref から
+届くもの。ブランチは残す。detached HEAD でコミットしたままの worktree は、消すとそのコミットを辿れなくなるので残す。
+自分が中にいる worktree、人手の lock (理由が `claude <session|agent> <name> (pid N[ start …])` の書式から外れるものを含む)、
+subagent の lock (`claude agent`。本体の sweep の担当) には触らない。
 
 Claude Code の sandbox の中で叩くと、`git worktree remove` は main worktree の `.git/worktrees/` と兄弟の worktree
 ディレクトリに書く。worktree の中から叩くと cwd の外への書き込みになるので、sandbox の書き込み許可
@@ -223,7 +225,8 @@ printf '%s' '{"id":"<id>","status":"open"}' | agents-daemon park set            
   アプリは保持期間 (7 日) の間、`sid:` の宛先をそのセッションのノード (無ければそのセッションのタスクのノード) の
   `Memos received` に、`repo:` の宛先をパーキングロットのその repo の `Handed` の節に出す
 - メモを渡すのはアプリの `Task` と `Issue` (`park hand`)。取る (handed)、送る (生きているセッションの
-  入力欄に `tell` で打つか、`spawn` で新しいセッションを起こす)、届かなければ戻す (open) を 1 回で行う
+  入力欄に `tell` で打つか、`spawn` で新しいセッションを起こす)、届かなければ戻す (open) を 1 回で行う。文面を
+  入力欄に打った後に止まった (Enter を送らなかった) ときは、残った文面が Enter で届くので handed のまま残す
 
 ### 終了したセッションのタスクと作業、済んだ issue / PR を一覧から外す
 
@@ -239,6 +242,8 @@ printf '%s' '{"ref":"pr:<owner>/<repo>#<n>"}' | agents-daemon task dismiss      
   済んだ参照を before に持つ辺だけで、PR を出したセッションから PR への辺のように after に残る辺はこれで外す。
   外した PR へは、外した辺の `sid:` からも PR を出したセッションからも導き直さない
 - セッションの終了は動いている daemon の status.json で確かめ、確かめられなければ消さずに exit 1 で理由を出す
+- 確かめた後に記録が書き換わっていれば (resume したセッションの書き込み)、記録も辺も消さずに成功で返り、理由は
+  `*.dismiss.failed` としてログにだけ残る。`park adopt` も同じで、メモを置かずに記録を残す
 - 消した記録は戻せない。メモとして残すなら `Memo` (`park adopt`。`sid:` も受ける) を使う
 
 ### セッションの作業の記録を読む・題を直す
@@ -305,6 +310,7 @@ issue にする。
 
 `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json`。ファイルが無ければ全て既定値。
 不正な値はそのキーだけ既定値に落ちる (タイプミス 1 つで監視が丸ごと止まらないようにするため)。
+時間のキー (秒・分・ミリ秒) は 10 年を超える値も既定値に落ちる。
 デーモンは毎 tick 読み直すので、編集は数秒で反映される。再起動は要らない。
 
 | キー | 既定 | 意味 |
@@ -336,6 +342,7 @@ dream が読む `dream.policy` は、daemon の設定と違って既定値に落
 
 上限かどうかは画面ではなく transcript の末尾の entry で決めるので、画面に残った文面で待機に入ることは無い。
 ただし待機明けに通知欄 (Enter 待ち、auto-continue の予約) を読むので、その 2 行の形は避ける。
+入力欄にエコーされた文面を通知欄と読む値は、daemon が既定値に落とす。
 
 ## 既知の制約
 

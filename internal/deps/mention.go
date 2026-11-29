@@ -15,8 +15,8 @@ type mentioned struct {
 	titles map[string]string
 }
 
-// mentions は言及を拾う (#474)。repo を省いた形はタスクと端点の cwd の repo で補う (worktree が消えていれば記録の
-// repo の鍵)。daemon (refpoll) も同じ mention.Collect で拾って題を引くので、鍵がそろう。
+// mentions は言及を拾う (#474)。repo を省いた形は記録の repo の鍵か cwd の repo で補う (mention.GitHubOf)。
+// daemon (refpoll) も同じ mention.Collect と GitHubOf で拾って題を引くので、鍵がそろう。
 func mentions(in input, l locator) mentioned {
 	known := make([]string, 0, len(in.RefStates))
 	for r := range in.RefStates {
@@ -29,11 +29,7 @@ func mentions(in input, l locator) mentioned {
 		Works: in.Works,
 		Refs:  known,
 		GitHub: func(cwd, repo string) string {
-			key, _ := l.row(cwd)
-			if l.place(cwd).Repo == "" && repo != "" {
-				key = repo
-			}
-			return l.github(key)
+			return mention.GitHubOf(cwd, repo, l.github, func(cwd string) string { return l.github(l.place(cwd).Repo) })
 		},
 	})
 	refs := map[string]string{}

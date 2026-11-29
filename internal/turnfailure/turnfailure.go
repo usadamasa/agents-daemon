@@ -18,7 +18,7 @@ import (
 )
 
 // Retention は記録を残す期間。ふつうは次の turn で消えるので、これが消すのは閉じたセッションの残りだけ。
-// 読むのは pane が上限で止まっている間で、5 時間ウィンドウの解除を待つ間に消えなければ足りる。ratelimit.Retention と揃える。
+// pane が見えている間は daemon が tick ごとに mtime を進める (Touch) ので、週の上限の解除を何日待っても消えない。
 const Retention = 24 * time.Hour
 
 // Store は turn-failures/ の置き場所を持つ。ゼロ値は書かず、読みは「無い」、消さない。
@@ -105,6 +105,30 @@ func (s Store) Load(sessionID string) (*Record, error) {
 		return nil, err
 	}
 	return &rec, nil
+}
+
+// Touch は sessionIDs の記録の mtime を now に進める。上限で止まったまま待っている生きているセッションの記録を、
+// 待機が明ける前に保持期間で消さないため (記録は次の turn で消えるので、残すのは止まっている間だけになる)。
+// 記録の無いセッションは何もしない。observed_at は変えない。
+func (s Store) Touch(sessionIDs []string, now time.Time) error {
+	if s.Dir == "" {
+		return nil
+	}
+	var errs []error
+	for _, id := range sessionIDs {
+		path, err := s.file(id)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if path == "" {
+			continue
+		}
+		if err := os.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Prune は mtime が Retention より古い記録を消し、消した数を返す。ディレクトリが無ければ何もしない。

@@ -46,6 +46,7 @@ export type ParkListRequest = {
 
 // park discard の stdin。最後に置かれてから days 日より経った open のメモを discarded にし、捨てたメモを ParkingItemList で出す
 export type ParkDiscardRequest = {
+  // 上限は 100 年 (日数を時間の長さに直しても桁あふれしない)
   days: number
   // 操作したセッションの ID (ログに添える)
   session_id?: string
@@ -129,7 +130,7 @@ export type ParkHandRequest = {
   session_id?: string
 }
 
-// park hand の出力。delivered が false のときは reason に届かなかった理由があり、status が open なら戻してある。新しく起こしたセッションで claude が前景になるのを待ち切れたときは to に起こした session ID、status は handed のまま (戻すと押し直しで 2 つ目が起きる)
+// park hand の出力。delivered が false のときは reason に届かなかった理由があり、status が open なら戻してある。新しく起こしたセッションで claude が前景になるのを待ち切れたときは to に起こした session ID、status は handed のまま (戻すと押し直しで 2 つ目が起きる)。生きているセッションの入力欄に文面を打った後に止まったときは pane_id に打った pane、status は handed のまま (戻すと、残った文面と合わせて 2 回届く)
 export type ParkHandResult = {
   delivered: boolean
   // 渡した後のメモの status

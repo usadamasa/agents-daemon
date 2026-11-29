@@ -27,7 +27,8 @@ type Paths struct {
 
 // New は home と xdgStateHome ($XDG_STATE_HOME の値。空なら ~/.local/state)、
 // xdgConfigHome ($XDG_CONFIG_HOME の値。空なら ~/.config) を起点にした Paths を作る。
-// 空白だけの値は未設定として扱う。
+// 空白だけの値と相対パスは、XDG Base Directory の仕様に合わせて未設定として扱う。
+// home は絶対パスを渡す (FromEnv が確かめる)。
 func New(home, xdgStateHome, xdgConfigHome string) Paths {
 	return Paths{
 		configDir: filepath.Join(xdgBase(xdgConfigHome, home, ".config"), appName),
@@ -35,21 +36,45 @@ func New(home, xdgStateHome, xdgConfigHome string) Paths {
 	}
 }
 
-// xdgBase は XDG 変数の値が空 (空白だけを含む) なら home 配下の既定値を返す。
+// usableXDG は XDG 変数の値を起点として使えるかを返す。空白だけの値と相対パスは使えない。前後の空白は落とさず
+// そのまま起点にする (hooks/lib/daemon-bin.sh と hooks/daemon-bin.ts、gui/service.go と同じ規則)。
+func usableXDG(value string) bool {
+	return strings.TrimSpace(value) != "" && filepath.IsAbs(value)
+}
+
+// xdgBase は XDG 変数の値が使えなければ home 配下の既定値を返す。
 func xdgBase(value, home string, fallback ...string) string {
-	if base := strings.TrimSpace(value); base != "" {
-		return base
+	if usableXDG(value) {
+		return value
 	}
 	return filepath.Join(append([]string{home}, fallback...)...)
 }
 
-// FromEnv は os.UserHomeDir と $XDG_STATE_HOME / $XDG_CONFIG_HOME から Paths を作る。
-func FromEnv() (Paths, error) {
+// homeDir は $HOME を返す。空か相対パスなら置き場を決められないので失敗にする。
+func homeDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return Paths{}, fmt.Errorf("ホームディレクトリの取得に失敗: %w", err)
+		return "", fmt.Errorf("ホームディレクトリの取得に失敗: %w", err)
 	}
-	return New(home, os.Getenv("XDG_STATE_HOME"), os.Getenv("XDG_CONFIG_HOME")), nil
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("ホームディレクトリの取得に失敗: $HOME が絶対パスでない (%q)", home)
+	}
+	return home, nil
+}
+
+// FromEnv は $HOME と $XDG_STATE_HOME / $XDG_CONFIG_HOME から Paths を作る。どちらかの XDG 変数が使えず、
+// $HOME も使えないときは失敗にする (相対パスを返さない)。
+func FromEnv() (Paths, error) {
+	state, config := os.Getenv("XDG_STATE_HOME"), os.Getenv("XDG_CONFIG_HOME")
+	home := ""
+	if !usableXDG(state) || !usableXDG(config) {
+		h, err := homeDir()
+		if err != nil {
+			return Paths{}, err
+		}
+		home = h
+	}
+	return New(home, state, config), nil
 }
 
 // ClaudeConfigDir は Claude Code の設定ディレクトリ。$CLAUDE_CONFIG_DIR があればそれ、無ければ ~/.claude。
@@ -58,9 +83,9 @@ func ClaudeConfigDir() (string, error) {
 	if dir := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); dir != "" {
 		return dir, nil
 	}
-	home, err := os.UserHomeDir()
+	home, err := homeDir()
 	if err != nil {
-		return "", fmt.Errorf("ホームディレクトリの取得に失敗: %w", err)
+		return "", err
 	}
 	return filepath.Join(home, ".claude"), nil
 }

@@ -78,7 +78,10 @@ func Run(opts Opts) (Summary, error) {
 	if resolvedSkills == "" {
 		resolvedSkills = filepath.Join(opts.ClaudeDir, "skills")
 	}
-	resolvedDate := dream.ResolveDate(opts.Date)
+	resolvedDate, err := dream.ResolveDate(opts.Date)
+	if err != nil {
+		return Summary{}, err
+	}
 
 	// 1. harvest: 対象 project のセッション
 	sessions, err := record.LoadForProject(resolvedHarvest, project)

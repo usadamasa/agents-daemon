@@ -60,7 +60,10 @@ func Run(opts Opts) (Plan, error) {
 		return Plan{}, fmt.Errorf("--candidate は必須")
 	}
 
-	resolvedDate := dream.ResolveDate(opts.Date)
+	resolvedDate, err := dream.ResolveDate(opts.Date)
+	if err != nil {
+		return Plan{}, err
+	}
 	resolvedCandidates := opts.CandidatesFile
 	if resolvedCandidates == "" {
 		if opts.Project == "" {
@@ -162,7 +165,8 @@ func printAdoptPlan(w io.Writer, plan Plan) {
 // createBranch は repoRoot で `git switch -c <branch>` を実行する。
 func createBranch(repoRoot, branch string) error {
 	// #nosec G204 -- repoRoot は findRepoRoot 経由の git rev-parse 出力、
-	// branch は buildCandidateID から派生した文字列で shell 特殊文字を含まない。
+	// branch は dream/ で始まる候補の ID 由来の文字列 (shell を通さないので、memory のファイル名の文字は解釈されない)。
+	// git が受け付けない名前なら git switch のエラーで止まる。
 	cmd := exec.Command("git", "-C", repoRoot, "switch", "-c", branch)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

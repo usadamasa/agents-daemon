@@ -32,6 +32,15 @@ function trimUrl(url) {
   }
 }
 
+// hasHost は url が URL として読めて host を持つか。持たない URL (`http://`、`https://[`) は開けないのでリンクにしない。
+function hasHost(url) {
+  try {
+    return new URL(url).host !== "";
+  } catch {
+    return false;
+  }
+}
+
 // issue の URL は PR の番号でも GitHub が PR のページへ送るので、pr: と書かれたときだけ pull にする。
 const issueUrl = (repo, number, kind) => `https://github.com/${repo}/${kind === "pr" ? "pull" : "issues"}/${number}`;
 
@@ -39,7 +48,7 @@ function linkOf(m, { githubRepo, githubKind, base }) {
   const g = m.groups;
   if (g.url !== undefined) {
     const url = trimUrl(g.url);
-    return { text: url, target: url };
+    return hasHost(url) ? { text: url, target: url } : undefined;
   }
   if (g.repo !== undefined) return { text: m[0], target: issueUrl(g.repo, g.number, g.kind) };
   if (g.bare !== undefined) {

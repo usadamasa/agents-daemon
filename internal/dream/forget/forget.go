@@ -12,10 +12,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
+	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
 
 // Opts は forget サブコマンドの実行パラメータ。
@@ -66,16 +69,27 @@ func Run(opts Opts) (Result, error) {
 	}
 
 	// 1 件でも解決できなければ何も消さない (部分適用で索引と実体が乖離するのを避ける)。
+	// a と a.md (大文字小文字を区別しないファイルシステムでは a と A も) のように同じファイルへ解ける名前は
+	// 1 つにまとめる。
 	targets := make([]string, 0, len(opts.Names))
 	bases := make([]string, 0, len(opts.Names))
+	var seen []os.FileInfo
 	for _, name := range opts.Names {
 		path, base, err := resolveTarget(memDir, name)
 		if err != nil {
 			return res, err
 		}
-		if _, err := os.Stat(path); err != nil {
+		info, err := os.Stat(path)
+		if err != nil {
 			return res, fmt.Errorf("memory %q が見つからない: %w", name, err)
 		}
+		if !info.Mode().IsRegular() {
+			return res, fmt.Errorf("memory %q (%s) は通常ファイルでない", name, path)
+		}
+		if slices.ContainsFunc(seen, func(s os.FileInfo) bool { return os.SameFile(s, info) }) {
+			continue
+		}
+		seen = append(seen, info)
 		targets = append(targets, path)
 		bases = append(bases, base)
 	}
@@ -160,7 +174,8 @@ func resolveTarget(memDir, name string) (path, base string, err error) {
 	if base == "" {
 		return "", "", fmt.Errorf("memory 名 %q が空", name)
 	}
-	if base == "MEMORY" {
+	// 大文字小文字を区別しないファイルシステムでは memory.md も索引を指すので、大小を無視して拒む。
+	if strings.EqualFold(base, "MEMORY") {
 		return "", "", errors.New("MEMORY.md は索引なので削除できない")
 	}
 	path = filepath.Join(memDir, base+".md")
@@ -170,42 +185,88 @@ func resolveTarget(memDir, name string) (path, base string, err error) {
 	return path, base, nil
 }
 
-// pruneIndex は MEMORY.md から削除済み memory を指す索引行を除去する。
+// pruneIndex は MEMORY.md から削除済み memory を指すリンクを除去する。行のリンクが全部消えるならその行ごと除き、
+// 残る memory を指すリンクがある行はそのリンクを残す。
 // MEMORY.md が無い memory ディレクトリもあるため、不在は正常扱い。
+// Claude Code が書き直しの途中を読まないよう、一時ファイルからの rename で置き換え、権限は元のものに戻す。
 func pruneIndex(indexPath string, bases []string) error {
-	raw, err := os.ReadFile(indexPath) // #nosec G304 -- memory dir + 固定ファイル名 MEMORY.md
+	info, err := os.Stat(indexPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("MEMORY.md 読み込み失敗: %w", err)
 	}
+	raw, err := os.ReadFile(indexPath) // #nosec G304 -- memory dir + 固定ファイル名 MEMORY.md
+	if err != nil {
+		return fmt.Errorf("MEMORY.md 読み込み失敗: %w", err)
+	}
 
+	removed := make(map[string]bool, len(bases))
 	needles := make([]string, 0, len(bases))
 	for _, base := range bases {
+		removed[base+".md"] = true
 		needles = append(needles, "]("+base+".md)")
 	}
 
 	lines := strings.Split(string(raw), "\n")
 	kept := make([]string, 0, len(lines))
+	changed := false
 	for _, line := range lines {
-		if matchesAny(line, needles) {
+		if !slices.ContainsFunc(needles, func(n string) bool { return strings.Contains(line, n) }) {
+			kept = append(kept, line)
 			continue
 		}
-		kept = append(kept, line)
-	}
-	if len(kept) == len(lines) {
-		return nil
-	}
-	// #nosec G703 -- indexPath は呼び出し元が memory dir + 固定ファイル名 MEMORY.md で組み立てる。上の ReadFile と同じ経路。
-	return os.WriteFile(indexPath, []byte(strings.Join(kept, "\n")), 0o600)
-}
-
-func matchesAny(line string, needles []string) bool {
-	for _, needle := range needles {
-		if strings.Contains(line, needle) {
-			return true
+		pruned, drop := pruneLine(line, removed)
+		if drop || pruned != line {
+			changed = true
+		}
+		if !drop {
+			kept = append(kept, pruned)
 		}
 	}
-	return false
+	if !changed {
+		return nil
+	}
+	if err := statefile.WriteFileAtomic(indexPath, ".MEMORY.md.*.tmp", []byte(strings.Join(kept, "\n"))); err != nil {
+		return fmt.Errorf("MEMORY.md 書き込み失敗: %w", err)
+	}
+	return os.Chmod(indexPath, info.Mode().Perm())
+}
+
+// indexLinkRe は索引の行の Markdown のリンク 1 つと、その後ろに続く区切り (` / ` や `, `) を拾う。
+var indexLinkRe = regexp.MustCompile(`\[[^\]]*\]\(([^)\s]*)\)(\s*[/,|、・]\s*)?`)
+
+// pruneLine は line から removed を指すリンクを除いた行を返す。行に残る memory (同じディレクトリの .md) へのリンクが
+// 無くなるなら drop を真にする。URL のような memory でないリンクは、行を残す理由に数えない。
+func pruneLine(line string, removed map[string]bool) (pruned string, drop bool) {
+	matches := indexLinkRe.FindAllStringSubmatchIndex(line, -1)
+	hit, rest := 0, 0
+	for _, m := range matches {
+		target := line[m[2]:m[3]]
+		switch {
+		case removed[target]:
+			hit++
+		case strings.HasSuffix(target, ".md") && !strings.ContainsAny(target, "/:"):
+			rest++
+		}
+	}
+	if hit == 0 {
+		return line, false
+	}
+	if rest == 0 {
+		return "", true
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range matches {
+		if !removed[line[m[2]:m[3]]] {
+			continue
+		}
+		b.WriteString(line[last:m[0]])
+		last = m[1]
+	}
+	b.WriteString(line[last:])
+	// 行末のリンクを除いたときに残る前の区切りを落とす。
+	return strings.TrimRight(b.String(), " /,|、・"), false
 }

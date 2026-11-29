@@ -64,8 +64,9 @@ func TestWalkFilter_Incremental(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// cutoff = 24h ago なので oldPath は reject、newPath は accept
-	cutoff := time.Now().Add(-24 * time.Hour)
+	// 前回の走査を両方のファイルを置いた後 (ctime より後) にする。oldPath は mtime も ctime も前なので reject、
+	// newPath は mtime が後なので accept
+	cutoff := time.Now().Add(2 * time.Second)
 	f := &walkFilter{incremental: true, lastRun: cutoff.Format(time.RFC3339)}
 
 	if f.accept(oldPath, projectsDir) {

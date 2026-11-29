@@ -180,6 +180,97 @@ teardown() {
   [ "$(<"$TEST_TMPDIR/daemon.calls")" = "daemon --ensure" ]
 }
 
+# use_state_dir DIR は HOME と XDG の置き場を DIR の下へ向け直し、fixture のパスの変数を合わせる。
+use_state_dir() {
+  export HOME="$1/home" XDG_CACHE_HOME="$1/cache" XDG_STATE_HOME="$1/state"
+  mkdir -p "$HOME"
+  BIN_DIR="$XDG_CACHE_HOME/agents-daemon/bin"
+  BIN="$BIN_DIR/agents-daemon"
+  STAMP="$BIN_DIR/agents-daemon.version"
+  GUI_STAMP="$BIN_DIR/agent-tasks.version"
+  BUILD_FAILED="$XDG_STATE_HOME/agents-daemon/build.failed"
+  GUI_BUILD_FAILED="$XDG_STATE_HOME/agents-daemon/build-gui.failed"
+}
+
+# no_build_lock は state の下に build の lock が残っていなければ真 (detach した build が終わった)。
+no_build_lock() {
+  [ -z "$(find "$TEST_TMPDIR/states" -name '.build*.lock' -print -quit)" ]
+}
+
+# バイナリ、daemon と agent-tasks の stamp、失敗印、OS の組のどれでも、hook は 5 秒以内に exit 0 で戻り、stdout は空か
+# systemMessage の文字列だけを持つ JSON 1 つ。出すのは建て直す成果物 (daemon が current なら agent-tasks だけ、
+# そうでなければ両方) に失敗印があるときだけ。
+@test "どの状態の組でも、stdout は空か systemMessage の JSON 1 つで、建て直す成果物に失敗印があるときだけ出す" {
+  # go は置かない。detach した build はすぐ ERROR で終わり、ほかの組の置き場には触れない。
+  # shellcheck disable=SC2016 # 展開するのは書き出した script の側
+  printf '#!/bin/bash\nprintf "%%s\\n" "$FAKE_UNAME"\n' >"$TEST_TMPDIR/uname"
+  rm "$FIXTURE_PATH/uname"
+  cp "$TEST_TMPDIR/uname" "$FIXTURE_PATH/uname"
+  chmod +x "$FIXTURE_PATH/uname"
+  local -a stamps=(none old current newer garbage) gui_stamps=(none old current) unames=(Darwin Linux)
+  local seed has_bin dst gst dmark gmark un current rebuild_gui want state started pair
+  for ((seed = 0; seed < 80; seed++)); do
+    RANDOM=$seed
+    has_bin=$((RANDOM % 2))
+    dst=${stamps[RANDOM % ${#stamps[@]}]}
+    gst=${gui_stamps[RANDOM % ${#gui_stamps[@]}]}
+    dmark=$((RANDOM % 2))
+    gmark=$((RANDOM % 2))
+    un=${unames[RANDOM % ${#unames[@]}]}
+    state="seed=$seed bin=$has_bin daemon_stamp=$dst gui_stamp=$gst daemon_mark=$dmark gui_mark=$gmark uname=$un"
+
+    use_state_dir "$TEST_TMPDIR/states/$seed"
+    mkdir -p "$BIN_DIR" "$XDG_STATE_HOME/agents-daemon"
+    if [ "$has_bin" -eq 1 ]; then
+      make_fake_daemon "$TEST_TMPDIR/states/$seed/daemon.calls" "$BIN"
+    fi
+    for pair in "$STAMP:$dst" "$GUI_STAMP:$gst"; do
+      case "${pair##*:}" in
+        old) printf '0000.0000.0\n' >"${pair%:*}" ;;
+        current) printf '%s\n' "$PLUGIN_VERSION" >"${pair%:*}" ;;
+        newer) printf '9999.9999.9\n' >"${pair%:*}" ;;
+        garbage) printf 'garbage\n' >"${pair%:*}" ;;
+      esac
+    done
+    [ "$dmark" -eq 0 ] || printf '%s\n' 'go build failed: daemon' '! /x' >"$BUILD_FAILED"
+    [ "$gmark" -eq 0 ] || printf '%s\n' 'go build failed: gui' '! /x' >"$GUI_BUILD_FAILED"
+
+    # 期待は hook の冒頭のコメントの規則から組む。
+    current=0
+    if [ "$has_bin" -eq 1 ] && { [ "$dst" = current ] || [ "$dst" = newer ]; }; then
+      current=1
+    fi
+    if [ "$current" -eq 1 ]; then
+      rebuild_gui=0
+      if [ "$un" = Darwin ] && [ "$gst" != current ]; then
+        rebuild_gui=1
+      fi
+      want=$((rebuild_gui && gmark))
+    else
+      want=$((dmark || gmark))
+    fi
+
+    started=$SECONDS
+    FAKE_UNAME=$un PATH="$FIXTURE_PATH" run_hook --separate-stderr "$HOOK"
+    if [ "$status" -ne 0 ] || [ $((SECONDS - started)) -ge 5 ]; then
+      printf '%s: status=%s, %s 秒\n%s\n' "$state" "$status" $((SECONDS - started)) "$stderr" >&2
+      return 1
+    fi
+    if [ "$want" -eq 0 ]; then
+      if [ -n "$output" ]; then
+        printf '%s: stdout が空でない: %s\n' "$state" "$output" >&2
+        return 1
+      fi
+      continue
+    fi
+    if ! printf '%s' "$output" | jq -es 'length == 1 and (.[0] | keys == ["systemMessage"] and (.systemMessage | type) == "string")' >/dev/null; then
+      printf '%s: stdout が systemMessage の JSON 1 つでない: %s\n' "$state" "$output" >&2
+      return 1
+    fi
+  done
+  wait_until no_build_lock
+}
+
 @test "go が PATH に無ければ build.log に ERROR を残し、バイナリを作らない" {
   PATH="$FIXTURE_PATH" run_hook --separate-stderr "$HOOK"
   [ "$status" -eq 0 ]

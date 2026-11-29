@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
@@ -30,16 +31,13 @@ func generateCandidates(mems []corpus.Memory, skills map[string]corpus.Skill, pr
 	}
 
 	var out []candidates.Candidate
-	perSkillIdx := make(map[string]int)
 	for _, m := range mems {
 		skillName := findAssociatedSkill(m.Name, m.Description, skillNames, prefixes)
 		if skillName == "" {
 			// association 先が無い memory も 1 行出す。skip すると行き先を決める機会が
 			// stage レポートに現れないまま memory が残り続ける。
-			slug := "unhomed-" + m.Name
-			perSkillIdx[slug]++
 			out = append(out, candidates.Candidate{
-				ID:              buildCandidateID(slug, perSkillIdx[slug]),
+				ID:              buildCandidateID("unhomed", m),
 				Kind:            candidates.KindUnhomed,
 				MemoryPath:      m.Path,
 				ScopedToProject: project,
@@ -63,9 +61,8 @@ func generateCandidates(mems []corpus.Memory, skills map[string]corpus.Skill, pr
 			cls.Confidence = candidates.ConfidenceLow
 		}
 
-		perSkillIdx[skillName]++
 		cand := candidates.Candidate{
-			ID:               buildCandidateID(skillName, perSkillIdx[skillName]),
+			ID:               buildCandidateID(skillName, m),
 			Kind:             cls.Kind,
 			AssociatedSkill:  skillName,
 			MemoryPath:       m.Path,
@@ -81,9 +78,11 @@ func generateCandidates(mems []corpus.Memory, skills map[string]corpus.Skill, pr
 	return out
 }
 
-// buildCandidateID は "dream-candidate-<skill>-NNN" 形式で ID を生成する。
-func buildCandidateID(skillName string, idx int) string {
-	return fmt.Sprintf("dream-candidate-%s-%03d", skillName, idx)
+// buildCandidateID は "dream-candidate-<skill>-<memory>" 形式で ID を生成する。<memory> は memory のファイル名から
+// .md を除いたもの (memory ディレクトリの中で一意)。ほかの memory の増減で ID が変わらないよう、memory 自体から決める。
+// 行き先の無い memory は <skill> を unhomed にする。
+func buildCandidateID(skillName string, m corpus.Memory) string {
+	return fmt.Sprintf("dream-candidate-%s-%s", skillName, strings.TrimSuffix(filepath.Base(m.Path), ".md"))
 }
 
 // buildDiagnosis は human-readable な診断メモを組み立てる。

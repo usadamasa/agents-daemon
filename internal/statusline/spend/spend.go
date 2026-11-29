@@ -11,7 +11,9 @@
 // 1 セッション 1 ファイルなので pane 間で競合しない。cost.total_cost_usd はセッションの累計
 // なので、日付を跨いだセッション (夜通しの pane、--continue) では前日までに計上した分
 // (carried_usd) を引かないとその日の消費を過大に出す。繰り越しはその日の最初の書き込みで
-// 同じ session_id の過去の記録を合算して決め、合算側は total - carried を足す。
+// 同じ session_id のほかの日の記録から決め、合算側は total - carried を足す。決め方は Record の doc。
+// 累計が減らない限り、全日 (保持期間で消した日を含む) の spent の合計は最後に書いた累計に一致する。
+// 累計が前より小さくなっても (session ID の再利用など) spent を負にしない。
 //
 // 日付は now のローカル時刻の日付。UTC で切ると日本時間の午前 9 時前が前日に入る。
 // 月の区切りは実際のリセット (毎月 1 日 00:00 UTC) に対して 9 時間ずれるが、この合算は claude.ai と
@@ -69,10 +71,12 @@ type Spend struct {
 // Record は sessionID の累計 cost (totalUSD) を now の日付の記録へ書く。statusline の描画ごとに呼ばれる。
 //
 //   - sessionID が空なら何も書かない
-//   - その日の最初の書き込みでは、保持期間を過ぎた日を先に消し (後にすると消す予定の記録まで
-//     繰り越しに混ざる)、過去の記録から繰り越しを決める
-//   - 2 回目以降は累計が前回と同じなら書き直さない (毎描画で書かないため)。変わっていれば
-//     繰り越しを保ったまま書き直す
+//   - その日の最初の書き込みでは、ほかの日の記録の累計の最大 (保持期間の内に記録があればその中の最大) を
+//     これまでに計上した額として繰り越しにしてから、保持期間を過ぎた日を消す
+//   - 2 回目以降は累計が前回と同じなら書き直さない (毎描画で書かないため)。変わっていれば、繰り越しを
+//     前回の値とほかの日の spent の合計の大きい方にして書き直す (時計が戻ってほかの日に書いた分を引く。
+//     保持期間で消した日の分は前回の値に残る)
+//   - 繰り越しは 0 から累計の間に収め、spent を負にしない
 func (l Ledger) Record(sessionID string, totalUSD float64, now time.Time) error {
 	if l.Dir == "" || sessionID == "" {
 		return nil
@@ -85,41 +89,76 @@ func (l Ledger) Record(sessionID string, totalUSD float64, now time.Time) error 
 
 	rec := record{SessionID: sessionID, TotalUSD: totalUSD}
 	prev, ok := readRecord(path)
-	switch {
-	case ok && prev.TotalUSD == totalUSD:
+	if ok && prev.TotalUSD == totalUSD {
 		return nil
-	case ok:
-		rec.CarriedUSD = prev.CarriedUSD
-	default:
+	}
+	others, err := l.otherRecords(sessionID, day)
+	if err != nil {
+		return err
+	}
+	var carried float64
+	if ok {
+		var spent float64
+		for _, o := range others {
+			spent += o.rec.spent()
+		}
+		carried = max(prev.CarriedUSD, spent)
+	} else {
+		carried = previousTotal(others, now.Add(-retention).Format(dayLayout))
 		if err := l.prune(now); err != nil {
 			return err
 		}
-		carried, err := l.carriedBefore(sessionID, day)
-		if err != nil {
-			return err
-		}
-		rec.CarriedUSD = carried
 	}
+	rec.CarriedUSD = clampCarried(carried, totalUSD)
 	return statefile.WriteJSONAtomic(path, ".cost.*", rec)
 }
 
-// carriedBefore は day 以外の日の記録から、sessionID が既に計上した額の合計を返す。
-// 過去の記録は繰り越しを引いた後の値なので、spent を足すと「これまでに計上した合計」になる。
-func (l Ledger) carriedBefore(sessionID, day string) (float64, error) {
+// previousTotal はほかの日の記録からこれまでに計上した額を見積もる。累計は減らないので、最も大きい累計が
+// 最後に書いた記録のもの。保持期間の内 (cutoff 以後) の記録があれば、その中だけで決める (累計が減った古い
+// 記録を混ぜない)。
+func previousTotal(others []dayRecord, cutoff string) float64 {
+	var all, kept float64
+	keptAny := false
+	for _, o := range others {
+		all = max(all, o.rec.TotalUSD)
+		if o.day >= cutoff {
+			kept = max(kept, o.rec.TotalUSD)
+			keptAny = true
+		}
+	}
+	if keptAny {
+		return kept
+	}
+	return all
+}
+
+// clampCarried は繰り越しを 0 から total の間に収め、spent を負にしない。total が負なら spent を 0 にする。
+func clampCarried(carried, total float64) float64 {
+	return max(min(carried, total), min(total, 0))
+}
+
+// dayRecord は 1 日分の記録と、その日付。
+type dayRecord struct {
+	day string
+	rec record
+}
+
+// otherRecords は day 以外の日にある sessionID の記録を返す。
+func (l Ledger) otherRecords(sessionID, day string) ([]dayRecord, error) {
 	days, err := l.days()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var sum float64
+	var out []dayRecord
 	for _, d := range days {
 		if d == day {
 			continue
 		}
 		if r, ok := readRecord(filepath.Join(l.Dir, d, sessionID+".json")); ok {
-			sum += r.spent()
+			out = append(out, dayRecord{day: d, rec: r})
 		}
 	}
-	return sum, nil
+	return out, nil
 }
 
 // Sum は now と同じ日と同じ月の全セッションの消費を合算する。

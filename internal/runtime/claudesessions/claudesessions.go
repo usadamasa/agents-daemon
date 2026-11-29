@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 )
 
@@ -30,6 +31,8 @@ type Store struct {
 	Dir string
 	// Alive は process の生存の確かめ。nil なら processAlive。テストが差し替える。
 	Alive func(pid int) bool
+	// StartedAt は process の起動時刻。読めなければ ok が false。nil なら daemonstate.ProcessStartTime。テストが差し替える。
+	StartedAt func(pid int) (time.Time, bool)
 }
 
 // New は Claude Code の設定ディレクトリ (apppath.ClaudeConfigDir) から置き場所を導出する。
@@ -171,26 +174,70 @@ func (s Store) SessionIDs() (map[int]string, error) {
 
 // Fill は SessionID の無い Claude の pane に、前景の pid で登録簿から session ID を補う (無ければそのまま)。
 // 登録簿を読むのは補う pane があるときだけ (tick ごとに sessions/ を走査しない)。
+// 登録簿のファイルがその pid の process の起動より前に書かれていれば、同じ pid で前に動いて落ちた process のもので、
+// 補わない。起動時刻を読めなければ (process が居ない、OS が答えない) 見分けられないので、ファイルのとおりに補う。
 func (s Store) Fill(panes []multiplexer.Pane) error {
-	var ids map[int]string
+	var files map[int]registryFile
 	for i := range panes {
 		pane := &panes[i]
 		if pane.SessionID != "" || pane.PID == 0 || !multiplexer.IsClaudeAgent(*pane) {
 			continue
 		}
-		if ids == nil {
+		if files == nil {
 			var err error
-			if ids, err = s.SessionIDs(); err != nil {
+			if files, err = s.byPID(); err != nil {
 				return err
 			}
 		}
-		pane.SessionID = ids[pane.PID]
+		f, ok := files[pane.PID]
+		if !ok {
+			continue
+		}
+		if started, known := s.startedAt(pane.PID); known && f.modTime.Before(started) {
+			continue
+		}
+		pane.SessionID = f.sessionID
 	}
 	return nil
 }
 
+// registryFile は登録簿の 1 ファイルの session ID と書かれた時刻。
+type registryFile struct {
+	sessionID string
+	modTime   time.Time
+}
+
+// byPID は pid → その pid の登録簿のファイルを返す。pid か session ID の無いものは載せない。
+func (s Store) byPID() (map[int]registryFile, error) {
+	entries, err := s.readAll()
+	if err != nil {
+		return nil, err
+	}
+	files := map[int]registryFile{}
+	for _, x := range entries {
+		if x.PID != 0 && x.SessionID != "" {
+			files[x.PID] = registryFile{sessionID: x.SessionID, modTime: x.modTime}
+		}
+	}
+	return files, nil
+}
+
+// startedAt は pid の process の起動時刻。StartedAt が nil なら daemonstate.ProcessStartTime。
+func (s Store) startedAt(pid int) (time.Time, bool) {
+	if s.StartedAt != nil {
+		return s.StartedAt(pid)
+	}
+	return daemonstate.ProcessStartTime(pid)
+}
+
+// fileEntry は登録簿の 1 ファイルの中身と、ファイルの mtime。
+type fileEntry struct {
+	entry
+	modTime time.Time
+}
+
 // readAll は登録簿の .json を全部読む。壊れたものは読み飛ばす。ディレクトリが無い・ゼロ値の Store なら空。
-func (s Store) readAll() ([]entry, error) {
+func (s Store) readAll() ([]fileEntry, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
@@ -201,12 +248,18 @@ func (s Store) readAll() ([]entry, error) {
 		}
 		return nil, fmt.Errorf("セッションの登録簿 (%s) の走査に失敗: %w", s.Dir, err)
 	}
-	var entries []entry
+	var entries []fileEntry
 	for _, e := range files {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(s.Dir, e.Name())) // #nosec G304 -- 登録簿のディレクトリ直下の名前
+		path := filepath.Join(s.Dir, e.Name())
+		// mtime は中身より先に読む。間で書き直されると古い mtime と新しい中身の組になり、補うのが 1 tick 遅れるだけで済む。
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		data, err := os.ReadFile(path) // #nosec G304 -- 登録簿のディレクトリ直下の名前
 		if err != nil {
 			continue
 		}
@@ -214,7 +267,7 @@ func (s Store) readAll() ([]entry, error) {
 		if json.Unmarshal(data, &x) != nil {
 			continue
 		}
-		entries = append(entries, x)
+		entries = append(entries, fileEntry{entry: x, modTime: info.ModTime()})
 	}
 	return entries, nil
 }

@@ -22,6 +22,9 @@ const (
 	maxBackoff = 30 * time.Second
 	// healthy はこれより長く続いた購読の後は間隔を最初に戻す。
 	healthy = time.Minute
+	// drainTimeout は Sync の seq までの event を当て終えるのを待つ上限。同じ接続の event は応答の直後に届くので、
+	// 届かなければ前提 (Sync の seq までの event が欠けずに届く) が崩れたとみなす。tick の PaneList を待たせる長さでもある。
+	drainTimeout = time.Second
 )
 
 // Reads は cache を埋める読み取り。
@@ -186,14 +189,20 @@ func (r *run) next(ctx context.Context) (api.Event, error) {
 	}
 }
 
-// drain は seq が upTo の event まで当てる。
+// drain は seq が upTo の event まで当てる。drainTimeout の間に当て終わらなければ error を返し、購読を張り直させる。
+// Fill の後の drain は w.mu を持ったまま待つので、期限が無いと届かない event の間 PaneList が止まる。
 func (r *run) drain(ctx context.Context, upTo int64) error {
+	dctx, cancel := context.WithTimeout(ctx, drainTimeout)
+	defer cancel()
 	for r.seen < upTo {
-		ev, err := r.next(ctx)
-		if err != nil {
-			return err
+		ev, err := r.next(dctx)
+		if err == nil {
+			err = r.apply(dctx, ev.Payload)
 		}
-		if err := r.apply(ctx, ev.Payload); err != nil {
+		if err != nil {
+			if ctx.Err() == nil && dctx.Err() != nil {
+				return fmt.Errorf("seq %d までの event が %s で届かない (%d まで当てた): %w", upTo, drainTimeout, r.seen, err)
+			}
 			return err
 		}
 	}

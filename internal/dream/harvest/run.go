@@ -82,12 +82,14 @@ func Run(opts Opts) (Summary, error) {
 	}
 
 	var records []record.Record
+	scanFailed := false
 	err = walkJSONLFiles(resolvedProjects, walkOptions{Days: opts.Days}, func(path string) error {
 		if !filter.accept(path, resolvedProjects) {
 			return nil
 		}
 		rec, err := scanSessionFile(path, m)
 		if err != nil {
+			scanFailed = true
 			return nil
 		}
 		if rec == nil {
@@ -105,7 +107,10 @@ func Run(opts Opts) (Summary, error) {
 		return Summary{}, fmt.Errorf("書き込み失敗: %w", err)
 	}
 
-	state.LastRunTS = runStart.Format(time.RFC3339)
+	// 読めなかったセッションがあれば LastRunTS を進めない。次の --incremental がそのセッションを読み直せるようにする。
+	if !scanFailed {
+		state.LastRunTS = runStart.Format(time.RFC3339)
+	}
 	if err := saveState(opts.StateDir, state); err != nil {
 		return Summary{}, fmt.Errorf("state 保存失敗: %w", err)
 	}

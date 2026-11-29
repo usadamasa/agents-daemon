@@ -73,7 +73,7 @@ func newPruneWorktreesCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&dryRun, "dry-run", false, "削除せず対象だけを表示する")
-	f.BoolVar(&force, "force", false, "未コミットの変更がある worktree も削除する")
+	f.BoolVar(&force, "force", false, "未コミットの変更や、どの ref からも届かない HEAD を持つ worktree も削除する")
 	f.IntVar(&minAgeDays, "min-age-days", int(worktree.DefaultMinAge/(24*time.Hour)), "N 日以上経過したものだけ回収する")
 	f.BoolVar(&hook, "hook", false, "SessionStart hook として動く (stdin の cwd を使い、常に 0 で戻る)")
 	return cmd

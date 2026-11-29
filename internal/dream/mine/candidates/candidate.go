@@ -48,9 +48,12 @@ type Candidate struct {
 // 例: project="-Users-x-workspace", date="2026-07-20"
 //
 //	→ "Users-x-workspace-2026-07-20.jsonl"
+//
+// project と date は呼び手の入口 (dream.ResolveProject、dream.ResolveDate) で検証済みの前提。それでもパスの区切りは
+// - に置き換え、名前が candidates の直下の 1 要素から外れないようにする。
 func filename(project, date string) string {
 	stub := strings.TrimPrefix(project, "-")
-	return fmt.Sprintf("%s-%s.jsonl", stub, date)
+	return strings.NewReplacer("/", "-", `\`, "-").Replace(fmt.Sprintf("%s-%s.jsonl", stub, date))
 }
 
 // Path は state ディレクトリ / project / date から candidates.jsonl の絶対パスを組み立てる。

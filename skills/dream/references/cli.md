@@ -30,8 +30,11 @@ XDG の state に置き、`~/.claude/` には書かない。
 
 | パス | 書く主体 | 中身 |
 | --- | --- | --- |
-| `$DREAM/harvest/YYYY-MM-DD.jsonl` | `dream harvest` | 1 セッション 1 行の集約 (session_id で dedup、last-wins) |
+| `$DREAM/harvest/YYYY-MM-DD.jsonl` | `dream harvest` | 1 セッション 1 行の集約 (session_id で dedup、last-wins)。日付は `ts_start` の UTC |
 | `$DREAM/harvest-state.json` | `dream harvest` | `--incremental` の前回実行時刻 |
+
+`--date` と `--project` はファイル名とパスの 1 要素になるので、`--date` は実在する日付の `YYYY-MM-DD`、
+`--project` の canonical name はパスの区切りを含まない値だけを受け付ける。
 | `$DREAM/candidates/<project-slug>-YYYY-MM-DD.jsonl` | `dream mine` | 候補 |
 | `$DREAM/replays/<candidate-id>.json` | skill の Replay phase (LLM) | 旧新の挙動予測 |
 | `$DREAM/verdicts/<candidate-id>.json` | skill の Gate phase (LLM) | 3 judge の最終 verdict |
@@ -53,7 +56,7 @@ Claude Code の session JSONL を走査し、PII を除去して `$DREAM/harvest
 | `--projects-dir` | `$CLAUDE/projects` | Claude Code プロジェクトディレクトリ |
 | `--days` | `14` | 走査する直近日数 (mtime ベース) |
 | `--project-glob` | `""` | 特定プロジェクトに絞る (canonical name substring 一致) |
-| `--incremental` | `false` | 前回 harvest 以降に更新されたセッションのみ処理 |
+| `--incremental` | `false` | mtime か ctime が前回 harvest 以降のセッションのみ処理 (mtime を保って置いたファイルと、権限を直したファイルも拾う) |
 | `--detach` | `false` | 同じ引数で自分を detach 起動し、待たずに戻る (Stop hook 用) |
 | `-v`, `--verbose` | `false` | 処理サマリを stderr に出力 |
 
@@ -61,7 +64,7 @@ Claude Code の session JSONL を走査し、PII を除去して `$DREAM/harvest
 
 - `session_id`, `ts_start`, `ts_end`, `cwd`, `cwd_project`, `n_messages`
 - `user_prompts`: 最大 10 件、200 rune で truncate、PII 伏せ字化済み
-- `skills_invoked`: 呼ばれた skill 名 (重複除去、順序保存)
+- `skills_invoked`: 呼ばれた skill 名 (重複除去、順序保存、PII 伏せ字化済み)
 - `feedback_signals`: 「そうじゃなくて」「stop doing X」等の user correction (`{quote, kind}`)
 - `failed_invocations`: skill invoked 直後に user が訂正したケース (`{invoked_skill, user_reaction}`)
 
@@ -82,8 +85,10 @@ harvest が無い環境 (agents-daemon が入っていない、まだ 1 度も h
 ### PII 伏せ字化ルール
 
 利用者の規約の `pii` の規則を先に、組み込みの規則 (email アドレス → `[EMAIL]`、日本の携帯電話番号 → `[PHONE]`) を
-後に当てる。user_prompts、feedback_signals の quote、failed_invocations の user_reaction は、
-どれも伏せた後の文字列から作る。
+後に当てる。規則の列は、結果が変わらなくなるまで当て直す (後の規則の replacement が先の規則の pattern に
+当たっても残さない)。user_prompts、feedback_signals の quote、failed_invocations の user_reaction は、
+どれも伏せた後の文字列から作る。skill 名 (skills_invoked、failed_invocations の invoked_skill) にも当てる。
+`cwd` と `cwd_project` は mine が project を引く鍵なので伏せない。
 規約が読めなければ、何も書かずにエラーで止まる。
 
 氏名は regex で捕捉できないため上位運用と組み合わせる。
@@ -95,7 +100,9 @@ plugin の `hooks/dream-harvest.sh` (Stop) が `dream harvest --incremental --de
 
 hook は transcript を読まない。読むのは起こしたバイナリで、次の前提で設計している。
 
-- 走査は `--projects-dir` 配下の JSONL を mtime で絞り、session_id ごとに last-wins で書き直す
+- 走査は `--projects-dir` 配下の JSONL を mtime と ctime で絞り、session_id ごとに last-wins で書き直す
+- Stop が重なって harvest が並行に走っても、日付のファイルの読み書きは `$DREAM/harvest` の flock の中で行うので、
+  互いの record を落とさない
 - Stop の時点でまだ書き切れていないセッションは、次の harvest (どのセッションの Stop でもよい) で読み直される
 - harvest が拾うのは user prompt と Skill の tool_use で、ターンの最後の assistant 応答は使わない
 
@@ -134,6 +141,10 @@ association 先がある memory は coverage ratio で `skill_body` / `memory_de
 - それ以外 → skill_body low
 
 `evidence_sessions` が 1 つだけの候補は、coverage が high / medium でも `low` に落とす。
+
+候補の ID は `dream-candidate-<skill>-<memory>`。`<memory>` は memory のファイル名から `.md` を除いたもの、
+`<skill>` は association 先の skill 名 (`unhomed` は `unhomed`)。
+ほかの memory が増減しても、既存の候補の ID は変わらない。
 
 閾値の spec は [skill-mining-heuristics.md](skill-mining-heuristics.md) を single source of truth とする。
 閾値を変えるときは、この spec と `mine/coverage.go` の定数を両方更新する。
@@ -268,7 +279,9 @@ plugin は `--plugins-file` (Claude Code の `installed_plugins.json`) から引
 
 ## `dream forget`
 
-consolidation で役目を終えた auto memory を削除し、`MEMORY.md` の索引行 (`](<name>.md)` を含む行) も同時に除去する。
+consolidation で役目を終えた auto memory を削除し、`MEMORY.md` の索引から消した memory へのリンク
+(`[...](<name>.md)`) も同時に除去する。行のリンクが全部消える行は行ごと除き、残る memory へのリンクがある行は残す。
+索引は一時ファイルからの rename で置き換えるので、書き直しの途中は見えない。
 
 ```sh
 ~/.cache/agents-daemon/bin/agents-daemon dream forget --dry-run <name>...   # 対象を確認
@@ -286,8 +299,9 @@ CLI 内部に持たせている。登録する行は `agents-daemon:setup` skill
 
 ### 安全側の制約
 
-- 削除できるのは memory ディレクトリ直下の `.md` のみ。`../` を含む名前は拒否する
-- `MEMORY.md` 自体は削除できない
+- 削除できるのは memory ディレクトリ直下の `.md` の通常ファイルのみ。`../` を含む名前とディレクトリは拒否する
+- `MEMORY.md` 自体は削除できない (大文字小文字を区別しないファイルシステムに合わせ、`memory` のような大小違いも拒む)
+- 同じファイルへ解ける名前 (`a` と `a.md`) は 1 つにまとめる
 - 1 件でも解決できない名前があれば何も削除しない (索引と実体の乖離を避ける)
 - 消す memory を `[[name]]` で指している memory (消す memory 同士は除く) を `<path>:<line>:` の形で先に出す
   (`--json` は `linked_from`)。削除は止めないので、指す側を直すか残すかは出力を見て決める

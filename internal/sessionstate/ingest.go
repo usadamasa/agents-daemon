@@ -88,19 +88,30 @@ func (s Store) ingestStatuslineWithEnv(input []byte, getenv func(string) string,
 	if !ok {
 		return nil
 	}
+	if sd := in.RateLimits.SevenDay; sd != nil && sd.window() == nil {
+		// seven_day が値を持たない描画は、直前に書いた seven_day を残す。
+		prev, err := s.RateLimits.Load(in.SessionID)
+		if err != nil {
+			return err
+		}
+		if prev.HasSevenDay() {
+			sevenDay = &ratelimit.Window{UsedPercentage: prev.SevenDayUsed, ResetsAt: prev.SevenDayResetsAt}
+		}
+	}
 	return s.RateLimits.Write(in.SessionID, now, fiveHour, sevenDay)
 }
 
 // rateLimitWindows は stdin の rate_limits を書き出すウィンドウへ写す。resets_at のあるウィンドウだけを返し、
 // 1 つも無ければ (false) で、呼び出し元は書かない。five_hour が値を null で持つ描画 (ウィンドウの切り替わり) も
 // (false) にして、直前の five_hour を seven_day だけの state で上書きしない。five_hour のキーごと無い入力は
-// 5 時間ウィンドウの無いプラン (認証済みの Ultra) で、seven_day だけで書く (#338)。
+// 5 時間ウィンドウの無いプラン (認証済みの Ultra) で、seven_day だけで書く (#338)。seven_day のキーごと無い入力も
+// そのウィンドウの無いプランとして書かない。seven_day が値を null で持つ描画は、呼び出し元が直前の値を残す。
 // cc-premise: 2.1.316 statusline rate_limits は five_hour と seven_day を個別に省く
 func (in *statuslineInput) rateLimitWindows() (fiveHour, sevenDay *ratelimit.Window, ok bool) {
 	if in.RateLimits == nil {
 		return nil, nil, false
 	}
-	if fh := in.RateLimits.FiveHour; fh != nil && fh.ResetsAt == nil {
+	if fh := in.RateLimits.FiveHour; fh != nil && fh.window() == nil {
 		return nil, nil, false
 	}
 	fiveHour = in.RateLimits.FiveHour.window()
@@ -108,16 +119,24 @@ func (in *statuslineInput) rateLimitWindows() (fiveHour, sevenDay *ratelimit.Win
 	return fiveHour, sevenDay, fiveHour != nil || sevenDay != nil
 }
 
-// window は stdin 側のウィンドウを書き出す形へ写す。w が nil か resets_at が null なら nil。
+// maxResetsAt は resets_at として受ける秒の絶対値の上限。float64 が整数を正確に持てる範囲 (2^53) に限り、
+// int64 へ変換できない値や丸められた値を別の時刻として書かない。
+const maxResetsAt = 1 << 53
+
+// window は stdin 側のウィンドウを書き出す形へ写す。w が nil か、resets_at が null か時刻として読めない値なら nil。
 // used_percentage だけが null の描画は実機で見ていないが、読み手 (ratelimit.Store.Load)
 // は null も 0 に読むので 0 で書く。
 func (w *statuslineWindow) window() *ratelimit.Window {
 	if w == nil || w.ResetsAt == nil {
 		return nil
 	}
+	v := *w.ResetsAt
+	if math.IsNaN(v) || math.Abs(v) > maxResetsAt {
+		return nil
+	}
 	return &ratelimit.Window{
 		UsedPercentage: roundPercent(w.UsedPercentage),
-		ResetsAt:       time.Unix(int64(*w.ResetsAt), 0),
+		ResetsAt:       time.Unix(int64(v), 0),
 	}
 }
 

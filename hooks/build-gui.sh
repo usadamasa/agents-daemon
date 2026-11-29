@@ -5,7 +5,8 @@
 #
 # - macOS 以外、go / cc / codesign / plutil が無い環境では INFO 1 行で飛ばす (exit 0)。stamp は書かないので次の
 #   SessionStart がまた試す。gui は daemon と違って無くても plugin の他の機能に影響しない
-# - 同時に起きた build は lock で 1 本に絞る (build-lock.sh)
+# - 同時に起きた build は lock で 1 本に絞る (build-lock.sh)。lock を取った後に stamp を読み直し、cache の stamp より
+#   古い version のソースからは建てずに終わる
 # - go build は GOTOOLCHAIN=auto で走らせる。失敗したら原因と建て直すコマンドを build-gui.failed に書き、
 #   次の SessionStart が systemMessage で利用者へ伝える (go-build.sh)
 # - バイナリは一時ファイルから mv で差し替え、.app は一時の bundle を組んで rename で入れ替える。起動中のアプリは
@@ -24,7 +25,8 @@ fi
 # shellcheck disable=SC1091 # Dynamically resolved path
 source "$SCRIPT_DIR/lib/hook-logger.sh"
 # shellcheck disable=SC1091 # Dynamically resolved path
-source "$SCRIPT_DIR/lib/daemon-bin.sh"
+source "$SCRIPT_DIR/lib/daemon-bin.sh" || { log_error "$DAEMON_BIN_UNPLACED"; exit 1; }
+require_state_dir || { log_error "$DAEMON_BIN_UNPLACED"; exit 1; }
 # shellcheck disable=SC2034 # build-lock.sh が読む
 BUILD_LOCK="$GUI_BUILD_LOCK"
 # shellcheck disable=SC1091 # Dynamically resolved path
@@ -42,6 +44,10 @@ for tool in go cc codesign plutil; do
     exit 0
   fi
 done
+if [ -z "$GUI_APP" ]; then
+  log_error "cannot locate agent-tasks.app: HOME is not an absolute path (HOME='${HOME-}')"
+  exit 1
+fi
 
 if ! mkdir -p "$DAEMON_BIN_DIR"; then
   log_error "mkdir failed: $DAEMON_BIN_DIR"
@@ -76,6 +82,12 @@ trap 'exit 1' INT TERM
 if ! version=$(plugin_version); then
   log_error "cannot read version from $PLUGIN_ROOT/.claude-plugin/plugin.json"
   exit 1
+fi
+
+# lock の下で stamp を読み直し、cache より古い version のソースからは建てない (build-daemon.sh と同じ)。
+if [ -x "$GUI_BIN" ] && [ -f "$GUI_STAMP" ] && version_older "$version" "$(<"$GUI_STAMP")"; then
+  log_info "cache has agent-tasks $(<"$GUI_STAMP"), newer than $version from $PLUGIN_ROOT; not building"
+  exit 0
 fi
 
 log_info "$(date '+%Y-%m-%dT%H:%M:%S%z') building agent-tasks $version from $PLUGIN_ROOT/gui"

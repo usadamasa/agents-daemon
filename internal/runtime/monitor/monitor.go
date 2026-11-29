@@ -17,8 +17,9 @@
 //     記録だけ残す。解除 (解除時刻の無い一時エラーは entry) から 24 時間より経ったものも待たない (Decide)
 //  4. 待機明けに transcript がまだ同じ上限なら、画面を 1 回だけ読んで送るキーを選ぶ (detect.ClassifyScreen)。
 //     本体がリトライ中・auto-continue の予約中・lower-priority で作業中なら手を引き、解除済みで Enter 待ちなら Enter だけ、
-//     どれでもなければ esc → retryMessage → enter。通知欄が何も言っていなくても、今の上限の後に本体の
-//     quota_auto_resume_stale の通知が届いていれば Enter だけ (ResolveHint)
+//     どれでもなければ esc → retryMessage → enter (前の送信で文面を打ち終えて Enter だけを送れなかったなら文面は
+//     打たない)。通知欄が何も言っていなくても、今の上限の後に本体の quota_auto_resume_stale の通知が届いていれば
+//     Enter だけ (ResolveHint)
 //
 // Enter だけを送るのは、テキストを打つと中断された turn の続きではなく新しい依頼になるため。この Enter も
 // 待機 → 送信 → maxRetries の同じ状態機械に乗せる。専用の経路にすると試行回数から外れ、Enter が効かない pane を
@@ -59,9 +60,28 @@ type PaneState struct {
 	Status    Status
 	WaitUntil time.Time
 	Attempts  int
-	// TurnUUID は待機に入る根拠にした transcript の entry の uuid。待機明けに別の uuid の上限の entry があれば、
-	// 待っている間に新しい依頼 (peer の SendMessage など) がまた上限に当たったので、その解除時刻で待ち直す。
+	// TurnUUID は待機に入る根拠にした transcript の entry の鍵 (entryKey。uuid があれば uuid)。待機明けに別の鍵の上限の
+	// entry があれば、待っている間に新しい依頼 (peer の SendMessage など) がまた上限に当たったので、その解除時刻で待ち直す。
 	TurnUUID string
+	// Typed は前の送信で文面を打ち終えたのに Enter を送れなかったか。入力欄に文面が残っているので、次の送信は文面を
+	// 打たずに Enter だけを送る (打つと残った文面の後ろに繋がり、2 つ重ねた依頼になる)。
+	Typed bool
+}
+
+// entryKey は transcript の entry を見分ける鍵。uuid があれば uuid、無ければ時刻と解除時刻から作る。uuid の欄の無い
+// entry どうしを同じ entry と読まないため。
+func entryKey(e *transcript.Entry) string {
+	if e == nil {
+		return ""
+	}
+	if e.UUID != "" {
+		return e.UUID
+	}
+	key := "at:" + e.Timestamp.UTC().Format(time.RFC3339Nano)
+	if e.Quota != nil {
+		key += "|resets:" + e.Quota.ResetsAt.UTC().Format(time.RFC3339Nano)
+	}
+	return key
 }
 
 // Outcome は Tick が 1 tick ぶんに行った (あるいは行わなかった) ことを表す。
@@ -385,7 +405,7 @@ func tickMonitoring(deps Deps, ps *PaneState, ev Evidence, now time.Time) Outcom
 		return OutcomeStaleTurn
 	case PlanWait:
 		ps.Status = StatusWaiting
-		ps.TurnUUID = ev.Turn.Entry.UUID
+		ps.TurnUUID = entryKey(ev.Turn.Entry)
 		if ev.Kind == detect.KindTransient {
 			ps.WaitUntil = now.Add(time.Duration(deps.Config.TransientWaitSeconds) * time.Second)
 		} else {
@@ -433,10 +453,10 @@ func tickWaiting(ctx context.Context, deps Deps, pane multiplexer.Pane, ps *Pane
 	}
 
 	entry := ev.Turn.Entry
-	if ev.Kind.Windowed() && entry.UUID != ps.TurnUUID {
+	if ev.Kind.Windowed() && entryKey(entry) != ps.TurnUUID {
 		// 待っている間に新しい依頼がまた上限に当たった。解除時刻が先に移っていれば送らず待ち直す。試行回数は持ち越す。
 		if entry.Quota.ResetsAt.After(now) {
-			ps.TurnUUID = entry.UUID
+			ps.TurnUUID = entryKey(entry)
 			ps.WaitUntil, _ = ComputeLimitWake(deps.Config, entry, now)
 			return OutcomeWaiting, nil
 		}
@@ -464,7 +484,7 @@ func sendAtWake(ctx context.Context, deps Deps, pane multiplexer.Pane, ps *PaneS
 	if ev.Hint != screenHint {
 		ev.Notice = notice
 	}
-	ps.TurnUUID = ev.Turn.Entry.UUID
+	ps.TurnUUID = entryKey(ev.Turn.Entry)
 
 	switch ev.Hint {
 	case detect.HintNativeRetrying:
@@ -485,7 +505,7 @@ func sendAtWake(ctx context.Context, deps Deps, pane multiplexer.Pane, ps *PaneS
 	if ev.Kind == detect.KindTransient && ev.Hint != detect.HintResumeReady {
 		ps.Attempts++
 		ps.WaitUntil = now.Add(transientBackoff(ps.Attempts, deps.Config))
-		if err := recoverPane(ctx, deps, pane); err != nil {
+		if err := recoverPane(ctx, deps, pane, ps); err != nil {
 			return OutcomeSendError, fmt.Errorf("pane %s への再開送信に失敗: %w", pane.PaneID, err)
 		}
 		return OutcomeRetried, nil
@@ -502,13 +522,13 @@ func sendAtWake(ctx context.Context, deps Deps, pane multiplexer.Pane, ps *PaneS
 	if ev.Hint == detect.HintResumeReady {
 		// Claude Code は Enter だけを待っている (上限の種類によらず)。テキストを打つと
 		// 中断された turn の続きではなく新しい依頼として走ってしまう。
-		if err := deps.Client.SendKeys(ctx, pane.PaneID, "enter"); err != nil {
+		if err := submit(ctx, deps, pane, ps); err != nil {
 			return OutcomeSendError, fmt.Errorf("pane %s への Enter 送信に失敗: %w", pane.PaneID, err)
 		}
 		return OutcomeResumeEnter, nil
 	}
 
-	if err := recoverPane(ctx, deps, pane); err != nil {
+	if err := recoverPane(ctx, deps, pane, ps); err != nil {
 		return OutcomeSendError, fmt.Errorf("pane %s への再開送信に失敗: %w", pane.PaneID, err)
 	}
 	return OutcomeRetried, nil
@@ -595,7 +615,9 @@ func transientBackoff(attempts int, cfg config.Config) time.Duration {
 
 // recoverPane は再開の分割送信 (esc → 一時停止 → メッセージ送信 → 一時停止 → enter) を行う。
 // Claude のペースト検知と /rate-limit-options メニューを避けるため、キー入力を分けている。
-func recoverPane(ctx context.Context, deps Deps, pane multiplexer.Pane) error {
+// 前の送信で文面を打ち終えて Enter だけを送れなかったなら (ps.Typed)、文面は入力欄に残っているので打たない。
+// Escape は入力欄を消さないので、esc を送っても残った文面はそのまま。
+func recoverPane(ctx context.Context, deps Deps, pane multiplexer.Pane, ps *PaneState) error {
 	if deps.Config.DismissMenu {
 		if err := deps.Client.SendKeys(ctx, pane.PaneID, "esc"); err != nil {
 			return err
@@ -603,10 +625,22 @@ func recoverPane(ctx context.Context, deps Deps, pane multiplexer.Pane) error {
 		deps.Sleep(time.Duration(deps.Config.MenuDismissDelayMs) * time.Millisecond)
 	}
 
-	if err := deps.Client.SendText(ctx, pane.PaneID, deps.Config.RetryMessage); err != nil {
+	if !ps.Typed {
+		if err := deps.Client.SendText(ctx, pane.PaneID, deps.Config.RetryMessage); err != nil {
+			return err
+		}
+		ps.Typed = true
+		deps.Sleep(time.Duration(deps.Config.SubmitDelayMs) * time.Millisecond)
+	}
+
+	return submit(ctx, deps, pane, ps)
+}
+
+// submit は Enter を送り、送れたら入力欄に文面が残っていない (ps.Typed を下ろす) とする。
+func submit(ctx context.Context, deps Deps, pane multiplexer.Pane, ps *PaneState) error {
+	if err := deps.Client.SendKeys(ctx, pane.PaneID, "enter"); err != nil {
 		return err
 	}
-	deps.Sleep(time.Duration(deps.Config.SubmitDelayMs) * time.Millisecond)
-
-	return deps.Client.SendKeys(ctx, pane.PaneID, "enter")
+	ps.Typed = false
+	return nil
 }

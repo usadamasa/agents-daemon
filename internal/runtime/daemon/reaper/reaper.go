@@ -78,6 +78,11 @@ func (p *Reaper) reapOne(ctx context.Context, id string) {
 		p.log.Logf("[dry-run] pane が無くなった起こした session %s を閉じない", id)
 		return
 	}
+	// 閉じる直前に数え直し、数えた後に利用者が足したタブごと閉じる窓を狭める。多重化ツールに「block が無ければ閉じる」
+	// 操作が無いので、数え直しから閉じるまでの窓は残る (models/reapcount の ReapCountSplit)。
+	if n, found, err := p.client.SessionBlocks(ctx, id); err != nil || !found || n > 0 {
+		return
+	}
 	if err := p.client.SessionKill(ctx, id); err != nil {
 		p.log.Logf("pane が無くなった起こした session %s を閉じられない: %v", id, err)
 		return

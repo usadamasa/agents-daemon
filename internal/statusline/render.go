@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // 色は明るい背景でも読めるよう bold を付けた vivid 系。statusline.sh と同じ値。
@@ -41,12 +42,27 @@ type view struct {
 	// ProjectBranch は起動元 ProjectDir の branch (projectBranch の値)。CurrentDir が起動元の外にあるときだけ使う。
 	ProjectBranch string
 	Spend         *spendView
+	// Columns は端末の桁数 (COLUMNS)。0 なら Mode の最も狭い幅に収める。unknownColumns なら COLUMNS が取れない
+	// 環境なので、幅に合わせて省かない。
+	Columns int
 }
+
+// unknownColumns は COLUMNS が取れない (古い版、他ハーネス) ことを表す Columns の値。
+const unknownColumns = -1
 
 // segment は statusline の 1 項目。色と、絵文字を含む本文。
 type segment struct {
 	color string
 	text  string
+}
+
+// dirMark はディレクトリの項目 (dirSegment、shortDirSegment) の本文の頭。後ろのパスは、行が幅に収まらないときに
+// 先頭から省ける。
+const dirMark = "📁 "
+
+// isPath は s がディレクトリの項目か。
+func (s segment) isPath() bool {
+	return strings.HasPrefix(s.text, dirMark)
 }
 
 // segmentFunc は view から 1 項目を組む。出す条件を満たさなければ false。
@@ -86,15 +102,157 @@ func (v view) render(now time.Time) string {
 	}
 }
 
-// renderLine は 1 行ぶんの項目を左から組み、区切りで繋ぐ。
+// renderLine は 1 行ぶんの項目を左から組み、区切りで繋ぐ。本文の制御文字 (stdin の欄の改行など) は落とし、
+// 行の数をモードだけで決める。行が幅に収まらなければ、パスを先頭から省き、それでも収まらなければ行の末尾を切る。
 func renderLine(v view, now time.Time, segments []segmentFunc) string {
-	parts := make([]string, 0, len(segments))
+	parts := make([]segment, 0, len(segments))
 	for _, build := range segments {
 		if s, ok := build(v, now); ok {
-			parts = append(parts, s.color+s.text+reset)
+			s.text = stripControl(s.text)
+			parts = append(parts, s)
 		}
 	}
-	return strings.Join(parts, separator)
+	parts = fitLine(parts, v.width())
+	out := make([]string, len(parts))
+	for i, s := range parts {
+		out[i] = s.color + s.text + reset
+	}
+	return strings.Join(out, separator)
+}
+
+// width は 1 行に使える桁数。0 なら上限が無い。
+func (v view) width() int {
+	if v.Columns == unknownColumns {
+		return 0
+	}
+	if v.Columns > 0 {
+		return v.Columns
+	}
+	if v.Mode == ModeCompact {
+		return hiddenColumns
+	}
+	return compactColumns
+}
+
+// stripControl は s から制御文字を落とす。
+func stripControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+const ellipsis = "…"
+
+// separatorWidth は区切り (色を除く) の桁数。
+var separatorWidth = displayWidth(" ･ﾟ ")
+
+// lineWidth は parts を区切りで繋いだ行の桁数。
+func lineWidth(parts []segment) int {
+	w := 0
+	for i, s := range parts {
+		if i > 0 {
+			w += separatorWidth
+		}
+		w += displayWidth(s.text)
+	}
+	return w
+}
+
+// fitLine は parts を limit 桁に収める (limit が 0 なら何もしない)。まずパスの項目の先頭を … に置き換えて省き、それでも収まらなければ、
+// 収まらない項目を末尾で切って … を付け、その後ろの項目を落とす。
+func fitLine(parts []segment, limit int) []segment {
+	over := lineWidth(parts) - limit
+	if limit <= 0 || over <= 0 {
+		return parts
+	}
+	for i, s := range parts {
+		if s.isPath() && over > 0 {
+			before := displayWidth(s.text)
+			parts[i].text = shortenPath(s.text, before-over)
+			over -= before - displayWidth(parts[i].text)
+		}
+	}
+	if over <= 0 {
+		return parts
+	}
+	used := 0
+	for i, s := range parts {
+		if i > 0 {
+			used += separatorWidth
+		}
+		w := displayWidth(s.text)
+		if used+w <= limit {
+			used += w
+			continue
+		}
+		room := limit - used - displayWidth(ellipsis)
+		if room <= 0 {
+			return parts[:i]
+		}
+		parts[i].text = truncateWidth(s.text, room) + ellipsis
+		return parts[:i+1]
+	}
+	return parts
+}
+
+// shortenPath は `<絵文字> <パス>` の本文のパスを、先頭を … に置き換えて target 桁以下にする。絵文字と
+// … とパスの最後の 1 文字は残す (target がそれより狭ければ、その長さで止める)。
+func shortenPath(text string, target int) string {
+	head, path, ok := strings.Cut(text, " ")
+	if !ok {
+		return text
+	}
+	head += " "
+	runes := []rune(path)
+	for i := 1; i < len(runes); i++ {
+		short := head + ellipsis + string(runes[i:])
+		if displayWidth(short) <= target || i == len(runes)-1 {
+			return short
+		}
+	}
+	return text
+}
+
+// truncateWidth は s の先頭から limit 桁までを返す。
+func truncateWidth(s string, limit int) string {
+	w := 0
+	for i, r := range s {
+		w += runeWidth(r)
+		if w > limit {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// displayWidth は s の端末での桁数の見積もり。全角と絵文字を 2 桁、ほかを 1 桁と数える (少なめに数えない)。
+func displayWidth(s string) int {
+	w := 0
+	for _, r := range s {
+		w += runeWidth(r)
+	}
+	return w
+}
+
+func runeWidth(r rune) int {
+	switch {
+	case r >= 0x1100 && r <= 0x115F, // ハングルの字母
+		r >= 0x2300 && r <= 0x23FF, // ⏳ などの記号
+		r >= 0x2600 && r <= 0x27BF, // ⚡ ✨ などの絵文字
+		r >= 0x2E80 && r <= 0xA4CF, // CJK
+		r >= 0xAC00 && r <= 0xD7A3, // ハングル
+		r >= 0xF900 && r <= 0xFAFF,
+		r >= 0xFE30 && r <= 0xFE4F,
+		r >= 0xFF00 && r <= 0xFF60, // 全角の英数 (半角カナは 1 桁)
+		r >= 0xFFE0 && r <= 0xFFE6,
+		r >= 0x1F000: // 絵文字と CJK の拡張
+		return 2
+	default:
+		return 1
+	}
 }
 
 // levelColor は使用率 (0..100) を色にする。context・5 時間ウィンドウ・月額上限で共通の閾値。
@@ -251,7 +409,7 @@ func dirColor(v view) string {
 }
 
 func dirSegment(v view, _ time.Time) (segment, bool) {
-	return segment{dirColor(v), "📁 " + collapseHome(v.CurrentDir, v.Home)}, true
+	return segment{dirColor(v), dirMark + collapseHome(v.CurrentDir, v.Home)}, true
 }
 
 // shortDirSegment は compact 用。フルパスをやめて末尾 1 要素にする。
@@ -260,7 +418,7 @@ func shortDirSegment(v view, _ time.Time) (segment, bool) {
 	if base := filepath.Base(dir); base != "." && base != string(filepath.Separator) {
 		dir = base
 	}
-	return segment{dirColor(v), "📁 " + dir}, true
+	return segment{dirColor(v), dirMark + dir}, true
 }
 
 // collapseHome は home 配下のパスの先頭を ~ にする。

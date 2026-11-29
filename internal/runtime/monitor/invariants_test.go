@@ -6,6 +6,7 @@ package monitor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math/rand/v2"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/quotaresume"
 	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
+	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
 
 const (
@@ -221,7 +223,25 @@ func checkTick(cfg config.Config, st step, tr tickResult) string {
 	if msg := checkSend(cfg, st, tr); msg != "" {
 		return msg
 	}
+	if msg := checkWaitMonotone(tr); msg != "" {
+		return msg
+	}
 	return checkState(st, tr)
+}
+
+// checkWaitMonotone は同じ待機の間 (前後とも待機中の tick) の単調性。起床時刻は手前へ戻らず、試行回数は減らない
+// (待っている間に別の上限が来ても試行回数を持ち越す)。試行回数を 0 へ戻せるのは監視へ戻るときだけ。
+func checkWaitMonotone(tr tickResult) string {
+	if tr.pre.Status != StatusWaiting || tr.post.Status != StatusWaiting {
+		return ""
+	}
+	switch {
+	case tr.post.WaitUntil.Before(tr.pre.WaitUntil):
+		return "待機の間に起床時刻が手前へ戻った"
+	case tr.post.Attempts < tr.pre.Attempts:
+		return "待機の間に試行回数が減った"
+	}
+	return ""
 }
 
 // checkRead は読む順に関する不変条件。画面を読むのは待機明けで transcript が上限のときだけ。
@@ -323,6 +343,196 @@ func checkState(st step, tr tickResult) string {
 		return "working でない pane に suppressed-working を返した"
 	}
 	return ""
+}
+
+// parsedLimitEntry は transcript の 1 行から読んだ 5 時間の上限の entry。uuid が空なら行に uuid の欄を書かない。
+func parsedLimitEntry(t *testing.T, uuid string, at, resetsAt time.Time) Turn {
+	t.Helper()
+	raw := map[string]any{
+		"type": "assistant", "timestamp": at.UTC().Format(time.RFC3339Nano), "version": "2.1.289",
+		"error": "rate_limit", "isApiErrorMessage": true, "apiErrorStatus": 429,
+		"quotaLimits": map[string]any{"status": "rejected", "rateLimitType": "five_hour", "resetsAt": resetsAt.Unix()},
+		"message":     map[string]any{"content": "You've hit your session limit"},
+	}
+	if uuid != "" {
+		raw["uuid"] = uuid
+	}
+	line, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := transcript.Parse(line)
+	if !ok {
+		t.Fatalf("上限の行を読めない: %s", line)
+	}
+	if detect.ClassifyTurn(&e) != detect.KindLimit {
+		t.Fatalf("上限として分類されない: %s", line)
+	}
+	return Turn{Path: "/t.jsonl", Entry: &e}
+}
+
+// 待機明けに読んだ transcript の末尾が、待機に入った後に当たった別の上限で、その解除がまだ先なら送らない
+// (送ると解除前の上限の画面へ再開の文面を打つ)。entry に uuid の欄が無くても同じ。
+func TestTick_待機明けに解除がまだ先の上限へ送らない(t *testing.T) {
+	base := time.Date(2026, 8, 28, 7, 0, 0, 0, time.UTC)
+	uuids := []string{"", "", uuidLimit, uuidLimit2}
+	for seed := range 200 {
+		r := rand.New(rand.NewPCG(uint64(seed), 3)) // #nosec G115 -- seed は非負
+		first, second := uuids[r.IntN(len(uuids))], uuids[r.IntN(len(uuids))]
+		if seed == 0 {
+			first, second = "", ""
+		}
+		if first != "" && first == second {
+			// uuid の同じ entry は同じ行で、解除時刻も同じ。別の上限は別の uuid を持つ。
+			second = uuidLimit2
+			if first == uuidLimit2 {
+				second = uuidLimit
+			}
+		}
+		cfg := config.Default()
+		reset1 := base.Add(time.Duration(1+r.IntN(3600)) * time.Second)
+		client := &multiplexerfake.Client{PaneReadFunc: readReturning(cleanScreen, nil)}
+		turn := parsedLimitEntry(t, first, base, reset1)
+		deps := Deps{Client: client, Config: cfg, Sleep: func(time.Duration) {}, Turns: func(string) Turn { return turn }}
+		pane := newTestPane(multiplexer.AgentStatusIdle, true)
+		ps := &PaneState{}
+		if outcome, _ := Tick(context.Background(), deps, pane, ps, base); outcome != OutcomeWaiting {
+			t.Fatalf("seed %d: 最初の上限で待機に入らない: %v", seed, outcome)
+		}
+		wake := ps.WaitUntil
+		hit := reset1.Add(time.Duration(r.IntN(int(wake.Sub(reset1)/time.Second)+1)) * time.Second)
+		reset2 := wake.Add(time.Duration(1+r.IntN(5*3600)) * time.Second)
+		turn = parsedLimitEntry(t, second, hit, reset2)
+
+		outcome, err := Tick(context.Background(), deps, pane, ps, wake)
+		if outcome == OutcomeRetried || outcome == OutcomeResumeEnter || outcome == OutcomeSendError {
+			t.Fatalf("seed %d: 解除がまだ先 (%v) の上限へ送った (uuid %q → %q、起床 %v): outcome=%v err=%v calls=%v",
+				seed, reset2, first, second, wake, outcome, err, client.Calls)
+		}
+		if ps.Status != StatusWaiting || ps.WaitUntil.Before(reset2) {
+			t.Fatalf("seed %d: 次の上限の解除 %v まで待ち直していない (uuid %q → %q): %+v", seed, reset2, first, second, *ps)
+		}
+	}
+}
+
+// inputLine は Claude Code の入力行の模型。SendText は文字を足し、Enter は入力行を 1 つの依頼として送って空にする。
+// Escape は入力行を消さない (1 回の Escape は入力中の文字を残す)。
+type inputLine struct {
+	text      string
+	submitted []string
+}
+
+func (l *inputLine) sendText(s string) { l.text += s }
+
+func (l *inputLine) sendKeys(keys ...string) {
+	for _, k := range keys {
+		if k == "enter" {
+			l.submitted = append(l.submitted, l.text)
+			l.text = ""
+		}
+	}
+}
+
+// 再開の分割送信 (esc、文面、Enter) のどこかが失敗しても、後の再送で送られる依頼はどれも再開の文面 1 つだけになる。
+func TestTick_再送の依頼は再開の文面1つだけ(t *testing.T) {
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), 4)) // #nosec G115 -- seed は非負
+		cfg := config.Default()
+		cfg.MaxRetries = 2 + r.IntN(3)
+		cfg.DismissMenu = r.IntN(2) == 0
+		line := &inputLine{}
+		var failures []bool
+		calls := 0
+		fail := func() bool {
+			calls++
+			f := r.IntN(5) == 0
+			if seed == 0 {
+				// 最初の送信の Enter だけを落とす。
+				enterCall := 2
+				if cfg.DismissMenu {
+					enterCall = 3
+				}
+				f = calls == enterCall
+			}
+			failures = append(failures, f)
+			return f
+		}
+		client := &multiplexerfake.Client{
+			PaneReadFunc: readReturning(cleanScreen, nil),
+			SendTextFunc: func(_ context.Context, _ string, text string) error {
+				if fail() {
+					return errFuzzSend
+				}
+				line.sendText(text)
+				return nil
+			},
+			SendKeysFunc: func(_ context.Context, _ string, keys ...string) error {
+				if fail() {
+					return errFuzzSend
+				}
+				line.sendKeys(keys...)
+				return nil
+			},
+		}
+		now := time.Date(2026, 8, 28, 7, 0, 0, 0, time.UTC)
+		turn := limitedTurn(uuidLimit, now.Add(-time.Minute))
+		deps := newTestDeps(t, cfg, client, turn)
+		pane := newTestPane(multiplexer.AgentStatusIdle, true)
+		ps := &PaneState{Status: StatusWaiting, WaitUntil: now, TurnUUID: uuidLimit}
+		for range cfg.MaxRetries + 2 {
+			_, _ = Tick(context.Background(), deps, pane, ps, now)
+			now = now.Add(retryWaitAfterSend + time.Second)
+		}
+		for _, got := range line.submitted {
+			if got != cfg.RetryMessage {
+				t.Fatalf("seed %d (dismissMenu=%v): 依頼 %q が再開の文面 1 つでない (送信の失敗 %v、依頼 %q)",
+					seed, cfg.DismissMenu, got, failures, line.submitted)
+			}
+		}
+	}
+}
+
+// doctor と inspect が説明に使う Decide の判断は、daemon が監視中の pane の最初の tick で実際に取る遷移と一致する。
+// 待機に入ると言った entry でだけ待機に入り、待たないと言った entry ではその理由の Outcome を返す。
+func TestDecide_監視中の最初のtickの遷移と一致する(t *testing.T) {
+	want := map[Plan]Outcome{
+		PlanNone: OutcomeMonitoring, PlanWait: OutcomeWaiting, PlanWeeklyFar: OutcomeWeeklyCap,
+		PlanStale: OutcomeStaleTurn, PlanHardCap: OutcomeHardCap,
+	}
+	reached := map[Plan]bool{}
+	base := time.Date(2026, 8, 28, 7, 35, 0, 0, time.UTC)
+	for seed := range 3000 {
+		r := rand.New(rand.NewPCG(uint64(seed), 5)) // #nosec G115 -- seed は非負
+		now := base.Add(time.Duration(r.IntN(48*3600)) * time.Second)
+		turn := randomTurn(r, now)
+		if turn.Entry == nil {
+			continue
+		}
+		cfg := randomConfig(r)
+		cfg.HandleTransient = true // Decide は handleTransient を見ない (呼ぶ側が先に外す)
+		client := &multiplexerfake.Client{}
+		deps := Deps{Client: client, Config: cfg, Sleep: func(time.Duration) {}, Turns: func(string) Turn { return turn }}
+		ps := &PaneState{}
+
+		plan := Decide(detect.ClassifyTurn(turn.Entry), turn.Entry, now)
+		outcome, err := Tick(context.Background(), deps, newTestPane(multiplexer.AgentStatusIdle, true), ps, now)
+		reached[plan] = true
+		if err != nil || outcome != want[plan] {
+			t.Fatalf("seed %d: Decide = %v なのに最初の tick は %v (err %v)\n  now=%v entry=%+v state=%+v",
+				seed, plan.ID(), outcome, err, now, turn.Entry, *ps)
+		}
+		if (ps.Status == StatusWaiting) != (plan == PlanWait) {
+			t.Fatalf("seed %d: Decide = %v なのに tick の後の状態が %+v", seed, plan.ID(), *ps)
+		}
+		if len(client.Calls) != 0 {
+			t.Fatalf("seed %d: 監視中の最初の tick で pane を操作した: %v", seed, client.Calls)
+		}
+	}
+	for plan := range want {
+		if !reached[plan] {
+			t.Errorf("Decide が %v を一度も返さなかった (入力の生成を見直す)", plan.ID())
+		}
+	}
 }
 
 func TestComputeLimitWake_不変条件(t *testing.T) {

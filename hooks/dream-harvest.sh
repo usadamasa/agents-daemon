@@ -22,7 +22,7 @@ fi
 # shellcheck disable=SC1091 # Dynamically resolved path
 source "$SCRIPT_DIR/lib/hook-logger.sh"
 # shellcheck disable=SC1091 # Dynamically resolved path
-source "$SCRIPT_DIR/lib/daemon-bin.sh"
+source "$SCRIPT_DIR/lib/daemon-bin.sh" || { log_skip "$DAEMON_BIN_UNPLACED"; exit 0; }
 
 [ -x "$DAEMON_BIN" ] || exit 0
 

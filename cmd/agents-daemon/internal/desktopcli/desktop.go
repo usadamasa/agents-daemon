@@ -164,6 +164,13 @@ func (r resumer) run(ctx context.Context, stderr io.Writer, sessionID, cwd strin
 			return spawn.Result{}, fmt.Errorf("セッション %s の transcript から cwd が分からない。--cwd で指定する", sessionID)
 		}
 	}
+	// 開き直す直前に確かめ直し、閉じたと読んだ後に開かれたセッションを開き直さない。Desktop には「閉じていれば開く」の
+	// 条件付きの操作が無いので、ここから rex が session を作るまでの間に開かれる窓は残る。
+	if reopened, isOpen, err := r.sessions.Find(sessionID); err != nil {
+		return spawn.Result{}, err
+	} else if isOpen {
+		return spawn.Result{}, fmt.Errorf("セッション %s が開き直す前に %s で開かれた (pid %d)", sessionID, reopened.Entrypoint, reopened.PID)
+	}
 	return r.runner.Resume(ctx, spawn.ResumeRequest{SessionID: sessionID, Cwd: cwd})
 }
 

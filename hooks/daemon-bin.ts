@@ -2,11 +2,20 @@ import type { EngineInterface } from 'claude-code'
 
 import type { DepsRequest, EventLogRequest, ParkAddRequest, ParkListRequest, ParkWithdrawRequest, TabLabelRequest, WorkGetRequest, WorkSetRequest } from '../types'
 
-// daemonBin は hooks/lib/daemon-bin.sh と同じ規則でバイナリの置き場を返す。
+// daemonBin は hooks/lib/daemon-bin.sh と同じ規則でバイナリの置き場を返す。決められなければ投げる。
+// XDG_CACHE_HOME は絶対パスのときだけ使い、そうでなければ (未設定、空、空白だけ、相対) $HOME/.cache にする。
 export async function daemonBin($: EngineInterface): Promise<string> {
-  const cache = (await $.env.get('XDG_CACHE_HOME')) || `${await $.env.get('HOME')}/.cache`
+  const xdg = await $.env.get('XDG_CACHE_HOME')
+  const cache = xdg?.startsWith('/') ? xdg : `${await homeDir($)}/.cache`
 
   return `${cache}/agents-daemon/bin/agents-daemon`
+}
+
+// homeDir は $HOME を返す。絶対パスでなければ投げる。
+export async function homeDir($: EngineInterface): Promise<string> {
+  const home = await $.env.get('HOME')
+  if (!home?.startsWith('/')) throw new Error(`置き場を決められない: $HOME が絶対パスでない (${JSON.stringify(home ?? '')})`)
+  return home
 }
 
 // Requests は mod が呼ぶコマンドと、その stdin の型 (schema の def)。送達を伴う操作 (park set / discard / adopt / hand、

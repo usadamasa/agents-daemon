@@ -339,6 +339,10 @@ func TestHousekeep(t *testing.T) {
 		workFile := filepath.Join(r.works.Dir, "s-old.json")
 		touchAged(t, workFile, 8*24*time.Hour, now)
 
+		// 掃除は pane を一覧できた tick の後だけ消す。
+		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+			t.Fatalf("tick() error = %v", err)
+		}
 		r.housekeep(logPath, now)
 
 		if _, err := os.Stat(workFile); !os.IsNotExist(err) {
@@ -420,6 +424,9 @@ func TestHousekeep(t *testing.T) {
 		t.Cleanup(func() { _ = log.Close() })
 		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(dir, "status.json"), sessionstate.Store{}, func(time.Duration) {}, now)
 
+		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+			t.Fatalf("tick() error = %v", err)
+		}
 		r.housekeep(logPath, now)
 
 		if _, err := os.Stat(logPath); !os.IsNotExist(err) {

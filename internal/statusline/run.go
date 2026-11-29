@@ -52,6 +52,10 @@ func Run(stdin io.Reader, p apppath.Paths, getenv func(string) string, now time.
 	if err != nil {
 		errs = append(errs, err)
 	}
+	v.Columns = columns(getenv("COLUMNS"))
+	if v.Columns == 0 {
+		v.Columns = unknownColumns
+	}
 	return v.render(now), errors.Join(errs...)
 }
 

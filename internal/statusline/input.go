@@ -90,7 +90,7 @@ func parseInput(data []byte) (input, error) {
 		Effort:         raw.Effort.Level,
 		Cost:           raw.Cost.TotalCostUSD,
 		ContextTokens:  int64(raw.ContextWindow.TotalInputTokens),
-		ContextPercent: roundPercent(raw.ContextWindow.UsedPercentage),
+		ContextPercent: usagePercent(raw.ContextWindow.UsedPercentage),
 		SessionID:      raw.SessionID,
 	}
 	if in.Model == "" {
@@ -100,13 +100,13 @@ func parseInput(data []byte) (input, error) {
 		in.CurrentDir = raw.Cwd
 	}
 	if p := raw.RateLimits.FiveHour.UsedPercentage; p != nil {
-		in.FiveHourPercent = new(roundPercent(*p))
+		in.FiveHourPercent = new(usagePercent(*p))
 	}
 	if at := raw.RateLimits.FiveHour.ResetsAt; at != nil {
 		in.FiveHourResetsAt = new(time.Unix(int64(*at), 0))
 	}
 	if p := raw.RateLimits.SevenDay.UsedPercentage; p != nil {
-		in.SevenDayPercent = new(roundPercent(*p))
+		in.SevenDayPercent = new(usagePercent(*p))
 	}
 	return in, nil
 }
@@ -114,6 +114,11 @@ func parseInput(data []byte) (input, error) {
 // roundPercent は jq の round と同じ四捨五入 (0.5 は 0 から遠い側へ)。
 func roundPercent(v float64) int {
 	return int(math.Round(v))
+}
+
+// usagePercent は stdin の使用率を 0 から 100 に収めてから丸める。範囲の外の値は描画に出さない。
+func usagePercent(v float64) int {
+	return roundPercent(min(max(v, 0), 100))
 }
 
 // cc-premise: 2.1.310 statusline 実行前に COLUMNS が設定される
@@ -137,11 +142,20 @@ const (
 	hiddenColumns  = 60
 )
 
+// columns は COLUMNS の値を桁数として読む。読めないか 0 以下なら 0 (幅が分からない)。
+func columns(value string) int {
+	cols, err := strconv.Atoi(value)
+	if err != nil || cols <= 0 {
+		return 0
+	}
+	return cols
+}
+
 // modeFor は COLUMNS の値からモードを決める。取れない環境 (古い版、他ハーネス) では
 // 0 や非数値になり、従来どおり full にする。
-func modeFor(columns string) mode {
-	cols, err := strconv.Atoi(columns)
-	if err != nil || cols <= 0 {
+func modeFor(value string) mode {
+	cols := columns(value)
+	if cols == 0 {
 		return ModeFull
 	}
 	switch {

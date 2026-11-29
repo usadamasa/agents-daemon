@@ -24,6 +24,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/statefile"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
+	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
 
 const (
@@ -56,6 +57,9 @@ type adoptWorld struct {
 	mu    sync.Mutex
 	paths apppath.Paths
 	tasks tasklog.Store
+	// work なら、記録はタスクではなく作業の記録 (works) で、Adopt の代わりに AdoptWork を押す。
+	work  bool
+	works worklog.Store
 	cwd   string
 	live  bool
 	step  int
@@ -82,6 +86,10 @@ func (w *adoptWorld) writeStatus(pid int, at time.Time, withPane bool) error {
 }
 
 func (w *adoptWorld) writeRecord(at time.Time) error {
+	if w.work {
+		rec := worklog.Record{SessionID: deadSession, CWD: w.cwd, Repo: w.cwd, Subject: "README を直す", Origin: worklog.OriginPrompt, Turns: 1, StartedAt: w.t0, UpdatedAt: at}
+		return statefile.WriteJSONAtomic(filepath.Join(w.works.Dir, deadSession+".json"), ".work.*", rec)
+	}
 	dir := filepath.Join(w.tasks.Dir, deadSession)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
@@ -142,6 +150,17 @@ func (c *adoptReached) refuse(err error) {
 }
 
 func TestAdopt_不変条件を乱択の交錯で破らない(t *testing.T) {
+	runAdoptTraces(t, false)
+}
+
+// 作業の記録をメモへ移す AdoptWork も、Adopt と同じ交錯で LiveTaskKept と AdoptLeavesOne を破らない。
+func TestAdoptWork_不変条件を乱択の交錯で破らない(t *testing.T) {
+	runAdoptTraces(t, true)
+}
+
+// runAdoptTraces は世界の手と mod の押下を交錯させる。work なら作業の記録と AdoptWork、そうでなければタスクの記録と Adopt。
+func runAdoptTraces(t *testing.T, work bool) {
+	t.Helper()
 	reached := &adoptReached{refused: map[string]int{}}
 	defer func() {
 		if reached.adopted == 0 {
@@ -160,7 +179,7 @@ func TestAdopt_不変条件を乱択の交錯で破らない(t *testing.T) {
 	}()
 	for seed := range adoptTraces {
 		r := rand.New(rand.NewPCG(uint64(seed), 3)) // #nosec G115 -- seed は非負
-		w := newAdoptWorld(t, r)
+		w := newAdoptWorld(t, r, work)
 		store := parking.New(w.paths.StateDir())
 		actions := make([]worldAction, 4+r.IntN(8))
 		for i := range actions {
@@ -190,7 +209,12 @@ func TestAdopt_不変条件を乱択の交錯で破らない(t *testing.T) {
 						verdict = w.exited(failures, mod, sessionID, after)
 						return verdict
 					}
-					_, err := store.Adopt(deadSession, deadTask, w.tasks, exited, w.t0)
+					var err error
+					if work {
+						_, err = store.AdoptWork(deadSession, w.works, exited, w.t0)
+					} else {
+						_, err = store.Adopt(deadSession, deadTask, w.tasks, exited, w.t0)
+					}
 					if err != nil {
 						reached.refuse(err)
 						continue
@@ -227,11 +251,11 @@ func TestAdopt_不変条件を乱択の交錯で破らない(t *testing.T) {
 // newAdoptWorld は生きているセッションのタスクの記録 1 つと、動いている daemon (このテストプロセス) を置く。
 // 半分の seed では、daemon がそのセッションを見る前 (記録より古い) に書いた pane の無い status.json から始める。
 // Adopt はこれを「終了した」と読んではいけない。
-func newAdoptWorld(t *testing.T, r *rand.Rand) *adoptWorld {
+func newAdoptWorld(t *testing.T, r *rand.Rand, work bool) *adoptWorld {
 	t.Helper()
 	root := t.TempDir()
 	paths := apppath.New(root, filepath.Join(root, "state"), filepath.Join(root, "config"))
-	w := &adoptWorld{paths: paths, tasks: tasklog.New(paths.StateDir()), cwd: filepath.Join(root, "repo"), live: true, t0: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
+	w := &adoptWorld{paths: paths, tasks: tasklog.New(paths.StateDir()), work: work, works: worklog.New(paths.StateDir()), cwd: filepath.Join(root, "repo"), live: true, t0: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
 	if err := os.MkdirAll(filepath.Join(paths.StateDir()), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +301,9 @@ func (w *adoptWorld) exited(failures chan<- string, mod int, sessionID string, a
 // Adopt が一度も通っていなければ、記録が残りメモは無い。
 func checkAdoptLeavesOne(w *adoptWorld, store parking.Store) string {
 	_, recorded := w.tasks.Get(deadSession, deadTask)
+	if w.work {
+		_, recorded = w.works.Get(deadSession)
+	}
 	memos, err := store.Find("", "")
 	if err != nil {
 		return fmt.Sprintf("Find() error = %v", err)

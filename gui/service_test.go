@@ -9,14 +9,36 @@ import (
 )
 
 func TestDaemonBinFollowsXDGCacheHome(t *testing.T) {
-	t.Setenv("HOME", "/home/u")
-	t.Setenv("XDG_CACHE_HOME", "")
-	if got := daemonBin(); got != "/home/u/.cache/agents-daemon/bin/agents-daemon" {
-		t.Fatalf("XDG_CACHE_HOME が無いとき: %s", got)
+	for _, c := range []struct{ home, cache, want string }{
+		{"/home/u", "", "/home/u/.cache/agents-daemon/bin/agents-daemon"},
+		{"/home/u", "/x/cache", "/x/cache/agents-daemon/bin/agents-daemon"},
+		// 空白だけの値と相対パスは未設定として扱う。
+		{"/home/u", " ", "/home/u/.cache/agents-daemon/bin/agents-daemon"},
+		{"/home/u", "rel/cache", "/home/u/.cache/agents-daemon/bin/agents-daemon"},
+		// HOME が無くても XDG_CACHE_HOME が使えれば決まる。
+		{"", "/x/cache", "/x/cache/agents-daemon/bin/agents-daemon"},
+	} {
+		t.Setenv("HOME", c.home)
+		t.Setenv("XDG_CACHE_HOME", c.cache)
+		if got, err := daemonBin(); err != nil || got != c.want {
+			t.Errorf("HOME=%q XDG_CACHE_HOME=%q: (%q, %v), want %q", c.home, c.cache, got, err, c.want)
+		}
 	}
-	t.Setenv("XDG_CACHE_HOME", "/x/cache")
-	if got := daemonBin(); got != "/x/cache/agents-daemon/bin/agents-daemon" {
-		t.Fatalf("XDG_CACHE_HOME があるとき: %s", got)
+}
+
+// HOME が空か相対パスで XDG の値も使えなければ、置き場は相対パスにならず失敗になる。
+func TestPlacesFailWithoutHome(t *testing.T) {
+	for _, home := range []string{"", "rel"} {
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_CACHE_HOME", " ")
+		t.Setenv("XDG_STATE_HOME", "rel")
+		for name, f := range map[string]func() (string, error){
+			"daemonBin": daemonBin, "stampPath": stampPath, "appPath": appPath, "restorePath": restorePath,
+		} {
+			if got, err := f(); err == nil {
+				t.Errorf("HOME=%q: %s = %q, want error", home, name, got)
+			}
+		}
 	}
 }
 

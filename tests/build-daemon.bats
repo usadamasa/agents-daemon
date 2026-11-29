@@ -46,12 +46,44 @@ teardown() {
   [ ! -d "$LOCK" ]
 }
 
-@test "pid ファイルの無い lock も残骸として扱う" {
+@test "mkdir から時間の経った pid ファイルの無い lock は残骸として扱う" {
   mkdir -p "$LOCK"
+  touch -t 202001010000 "$LOCK"
 
   PATH="$FIXTURE_PATH" run_hook "$BUILD"
   [ "$status" -eq 0 ]
   [[ "$output" == *"stale lock"* ]]
+  [ -x "$BIN" ]
+  [ ! -d "$LOCK" ]
+  [ ! -e "$LOCK.reap" ]
+  [ ! -e "$LOCK.stale" ]
+}
+
+# mkdir と pid の書き込みの間の build の lock を、残骸と読んで消さない。
+@test "作ったばかりの pid ファイルの無い lock は残骸とせず、build せずに残す" {
+  mkdir -p "$LOCK"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"another build"* ]]
+  [ ! -e "$TEST_TMPDIR/go.calls" ]
+  [ -d "$LOCK" ]
+}
+
+@test "時間の経った reap の lock の残骸は消し、その回は build しない" {
+  local dead_pid
+  dead_pid=$(bash -c 'printf "%s" "$$"')
+  mkdir -p "$LOCK" "$LOCK.reap"
+  printf '%s\n' "$dead_pid" >"$LOCK/pid"
+  touch -t 202001010000 "$LOCK.reap"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_TMPDIR/go.calls" ]
+  [ ! -e "$LOCK.reap" ]
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
   [ -x "$BIN" ]
   [ ! -d "$LOCK" ]
 }
@@ -153,6 +185,98 @@ teardown() {
   touch "$TEST_TMPDIR/release"
   wait "$pid" || true
   [[ "$(sed -n 1p "$BUILD_FAILED")" == *"go: released" ]]
+}
+
+# cache の stamp の version は下がらない。新しい plugin が建てた cache へ、古い version の checkout から build を打っても、
+# バイナリと stamp を古いものへ戻さない。
+@test "古い version のソースから建てても cache の stamp の version を下げない" {
+  make_fake_daemon "$TEST_TMPDIR/newer-daemon.calls" "$BIN"
+  printf '%s\n' "9999.1231.9" >"$STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$(<"$STAMP")" = "9999.1231.9" ]
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_TMPDIR/go.calls" ]
+  [ ! -e "$TEST_TMPDIR/newer-daemon.calls" ]
+  [ ! -d "$LOCK" ]
+}
+
+# 新しい stamp だけ残ってバイナリが無い cache で、建てずに終えると daemon が起きないまま残る。
+@test "stamp が新しくてもバイナリが無ければ建てる" {
+  mkdir -p "$BIN_DIR"
+  printf '%s\n' "9999.1231.9" >"$STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [ -x "$BIN" ]
+  [ "$(<"$STAMP")" = "$PLUGIN_VERSION" ]
+}
+
+@test "同じ version の stamp なら建て直す" {
+  mkdir -p "$BIN_DIR"
+  printf '%s\n' "$PLUGIN_VERSION" >"$STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [ -s "$TEST_TMPDIR/go.calls" ]
+  [ "$(<"$STAMP")" = "$PLUGIN_VERSION" ]
+}
+
+# wait_file PATH: PATH が現れるまで最大 10 秒待つ。
+wait_file() {
+  local i
+  for ((i = 0; i < 200; i++)); do
+    [ -e "$1" ] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
+# claimer ROLE OTHER SYNC DEAD HOOKS LOCK: build-lock.sh の claim_lock を別プロセスで走らせ、取れたら SYNC/ROLE.won を置く。
+# lock_is_stale だけを差し替え、相手と揃って残骸 (持ち主 DEAD が死んだ lock) を見た後で、B は A が取り直すまで待つ。
+claimer() {
+  local role="$1" other="$2" sync="$3" dead="$4" hooks="$5"
+  # shellcheck disable=SC2034 # hook-logger.sh と build-lock.sh が読む
+  HOOK_NAME="claimer-$role"
+  # shellcheck disable=SC1091 # Dynamically resolved path
+  source "$hooks/lib/hook-logger.sh"
+  # shellcheck disable=SC2034 # build-lock.sh が読む
+  BUILD_LOCK="$6"
+  # shellcheck disable=SC1091 # Dynamically resolved path
+  source "$hooks/lib/build-lock.sh"
+  # shellcheck disable=SC2329 # build-lock.sh の claim_lock が呼ぶ
+  lock_is_stale() {
+    touch "$sync/$role.saw"
+    wait_file "$sync/$other.saw" || return 1
+    if [ "$role" = B ]; then
+      local i
+      for ((i = 0; i < 200; i++)); do
+        [ -f "$BUILD_LOCK/pid" ] && [ "$(<"$BUILD_LOCK/pid")" != "$dead" ] && break
+        sleep 0.05
+      done
+    fi
+    return 0
+  }
+  if claim_lock; then
+    touch "$sync/$role.won"
+  fi
+}
+
+# 同時の build のうち lock を取れるのは 1 つだけ。2 つの build が同じ残骸の lock を見ても、両方は取れない。
+@test "残骸の lock を 2 つの build が同時に見ても、lock を取れるのは 1 つだけ" {
+  local dead_pid sync="$TEST_TMPDIR/sync" won
+  dead_pid=$(bash -c 'printf "%s" "$$"')
+  mkdir -p "$LOCK" "$sync"
+  printf '%s\n' "$dead_pid" >"$LOCK/pid"
+
+  local script
+  script="$(declare -f wait_file claimer); claimer \"\$@\""
+  bash -c "$script" claimer A B "$sync" "$dead_pid" "$REPO_ROOT/hooks" "$LOCK" &
+  bash -c "$script" claimer B A "$sync" "$dead_pid" "$REPO_ROOT/hooks" "$LOCK" &
+  wait
+
+  won=$(find "$sync" -name '*.won' | wc -l)
+  [ "$won" -le 1 ]
 }
 
 @test "建てられたら前の失敗印を消す" {

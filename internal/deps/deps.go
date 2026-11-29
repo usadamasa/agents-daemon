@@ -20,6 +20,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/deps/graph"
 	"github.com/usadamasa/agents-daemon/internal/deps/handed"
+	"github.com/usadamasa/agents-daemon/internal/deps/names"
 	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
@@ -75,12 +76,12 @@ func build(in input) Deps {
 	d.RexPlacement = d.UpdatedAt != nil && in.Snapshot.RexPlacement
 	cards := collect(in, panes)
 	open := parking.Filter(in.Parking, "", parking.StatusOpen)
-	names := sessionNames(sessionIDs(cards, open, in.Handed), in.SessionNames)
+	display := names.Assign(sessionIDs(cards, open, in.Handed), in.SessionNames)
 	for i := range cards {
-		cards[i].Session = names[cards[i].SessionID]
+		cards[i].Session = display[cards[i].SessionID]
 	}
 	l := locator{locate: in.Locate, cache: map[string]gitrepo.Place{}, recorded: recordedRepos(in.Works, in.Tasks, in.Todos), gitHubRepo: in.GitHubRepo, gitHubRepos: map[string]string{}}
-	d.Repos = arrange(cards, open, handed.Repos(in.Handed), panes, names, in.SessionNames, l)
+	d.Repos = arrange(cards, open, handed.Repos(in.Handed), panes, display, in.SessionNames, l)
 	d.RecentRepos = recentRepos(in.Sessions)
 	d.Graph = graph.Build(graph.Input{
 		Cards:        cards,
@@ -116,9 +117,9 @@ func build(in input) Deps {
 		return key
 	})
 	d.Graph.ColumnOrder = groupByRex(order, d.Graph.Nodes)
-	r := handed.NewResolver(cards, d.Graph.Nodes, names, l.row)
+	r := handed.NewResolver(cards, d.Graph.Nodes, display, l.row)
 	setSessionNodes(d.Graph.Nodes, r)
-	d.Handed = handedMemos(in.Handed, names, panes, r)
+	d.Handed = handedMemos(in.Handed, display, panes, r)
 	return d
 }
 

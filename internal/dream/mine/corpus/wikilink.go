@@ -1,7 +1,6 @@
 package corpus
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"regexp"
@@ -63,21 +62,22 @@ func ProseLines(path string) ([]Line, error) {
 	return out, nil
 }
 
-// ReadLines は path の全行を行番号付きで返す。
+// ReadLines は path の全行を行番号付きで返す。行の区切りは bufio.ScanLines と同じ (末尾の \r を落とす)。
+// 行の長さに上限は置かない。Markdown の 1 行の長さは書き手が決め、長い行で点検ごと止めないため。
 func ReadLines(path string) ([]Line, error) {
-	f, err := os.Open(path) // #nosec G304 -- 呼び手が列挙した memory と skill の *.md
+	data, err := os.ReadFile(path) // #nosec G304 -- 呼び手が列挙した memory と skill の *.md
 	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-
-	var out []Line
-	sc := bufio.NewScanner(f)
-	for n := 1; sc.Scan(); n++ {
-		out = append(out, Line{N: n, Text: sc.Text()})
-	}
-	if err := sc.Err(); err != nil {
 		return nil, fmt.Errorf("%s の読み込み失敗: %w", path, err)
+	}
+	var out []Line
+	text := string(data)
+	for n := 1; text != ""; n++ {
+		line, rest, found := strings.Cut(text, "\n")
+		if !found {
+			rest = ""
+		}
+		out = append(out, Line{N: n, Text: strings.TrimSuffix(line, "\r")})
+		text = rest
 	}
 	return out, nil
 }

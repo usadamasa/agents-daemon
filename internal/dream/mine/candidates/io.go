@@ -1,14 +1,15 @@
 package candidates
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
+	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
 
 // Read は candidates.jsonl を読み Candidate slice を返す。
@@ -61,23 +62,17 @@ func FindByID(path, id string) (*Candidate, error) {
 // Write は cands を outFile に jsonl 形式で書き出す。
 // 親ディレクトリは自動作成する。出力は 1 行 1 candidate。
 // HTML エスケープは無効化 (URL や記号を可読に保つ)。Mine が呼ぶ。
+// stage / adopt が書き直しの途中を読まないよう、一時ファイルからの rename で置き換える。
 func Write(outFile string, cands []Candidate) error {
-	if err := os.MkdirAll(filepath.Dir(outFile), 0o750); err != nil {
-		return err
-	}
-	f, err := os.Create(outFile) // #nosec G304 -- CLI: 明示指定 out path
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	enc := json.NewEncoder(f)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	for _, c := range cands {
 		if err := enc.Encode(c); err != nil {
 			return err
 		}
 	}
-	return nil
+	return statefile.WriteFileAtomic(outFile, ".candidates-*.tmp", buf.Bytes())
 }
 
 // CountByKind は Candidate slice を Kind* ごとに集計する。

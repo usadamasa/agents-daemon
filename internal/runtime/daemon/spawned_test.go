@@ -48,6 +48,10 @@ func TestHousekeep_keepsSpawnedMarks(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(r.spawned.Dir, entries[0].Name()), old, old); err != nil {
 		t.Fatal(err)
 	}
+	// 掃除は pane を一覧できた tick の後だけ消す。
+	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+		t.Fatalf("tick() error = %v", err)
+	}
 	r.housekeep(filepath.Join(dir, "logs", "daemon.log"), now)
 	if _, ok := r.spawned.Get("session:old"); !ok {
 		t.Error("housekeeping が 1 年前の印を消した (印は reaper だけが消す)")

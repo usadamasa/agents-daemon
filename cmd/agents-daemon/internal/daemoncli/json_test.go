@@ -11,7 +11,7 @@ import (
 	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/jsonflag"
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
-	"github.com/usadamasa/agents-daemon/internal/runtime/daemon"
+	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/launch"
 	"github.com/usadamasa/agents-daemon/internal/runtime/verify"
 )
 
@@ -92,10 +92,10 @@ func TestDaemon_json(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--ensure: %v", err)
 	}
-	var rep daemon.EnsureReport
+	var rep launch.Report
 	decode(t, out, &rep)
-	if rep.Action != daemon.EnsureOutsideRex {
-		t.Errorf("action = %q, want %q", rep.Action, daemon.EnsureOutsideRex)
+	if rep.Action != launch.OutsideRex {
+		t.Errorf("action = %q, want %q", rep.Action, launch.OutsideRex)
 	}
 
 	if _, err := runJSON(t, "daemon", "--foreground"); err == nil || !strings.Contains(err.Error(), "--json") {

@@ -11,6 +11,9 @@
 | `TaskLog.tla` | TaskCreate と TaskList の PostToolUse hook がタスクの記録を書く・同期する |
 | `FileNotice.tla` | ファイルを触った tool の結果に、そのファイルに関係するメモを model 向けに添える。並列の tool の hook、呼び出しごとに `park list` で読んだ写しが update までに古くなること、compact |
 | `EdgeBind.tla` | daemon が辺の `session:<名前>` の端点をセッション台帳のセッションに結びつける。CLI の `edge add` / `edge rm` と同じ辺のファイルを交錯して書く |
+| `HandoffTyped.tla` | `Handoff.tla` の送信に「文面は入力欄に打ったが Enter を送らなかった」の結果を足し、宛先の利用者が残った文面を送る・消す |
+| `TaskUpdate.tla` | 作成済みのタスクの status、blockedBy、削除を、TaskUpdate と TaskList の hook が順序の決まらない形で書く |
+| `TaskDir.tla` | タスクの記録を書く hook の `MkdirAll` と `CreateTemp` の間に、daemon の掃除が空のセッションのディレクトリを消す |
 
 どのステップが実装のどこに当たるかは `.tla` のコメントが持つ (ファイルと関数)。
 
@@ -45,9 +48,20 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | | `NoResurrect`: `edge rm` で消した辺を結びつけの書き込みが作り直さない (辺を無い状態から作るのは `edge add` だけ) | `Bind` はロックの中で、辺があるときだけ書き直す |
 | `EdgeBindRaceAdd.cfg` | `BindOnce` が破れる (`violated` を期待) | ロック無しで `edge add` が読んでから書くと、間に結びついた端点を読んだ値 (名前) に戻す |
 | `EdgeBindRaceRemove.cfg` | `NoResurrect` が破れる (`violated` を期待) | ロック無しで結びつけが読んでから書くと、間に `edge rm` で消した辺を作り直す。ロックを取った根拠 |
+| `HandoffTyped.cfg` | `Handoff.cfg` の不変条件 | 実装済み。文面を打った後の失敗は、spawn の `foreground=false` と同じく戻さず handed のまま残す (`tell` が error と一緒に pane を返したとき、`parkhand` が戻さない) |
+| `HandoffTypedRevert.cfg` | `AtMostOneDelivery` が破れる (`violated` を期待) | 以前の実装。文面を打った後の失敗も open に戻すので、取り直した mod の送信と、利用者が残った文面に押す Enter で 2 回届く。`HandoffTyped.cfg` と `TypedMode` だけが違う |
+| `TaskUpdate.cfg` | `StatusConverges`: hook が動き終わった時点で、消していないタスクの記録は本体と同じ status を持つ | 直し方の案。sync は status を進める向きにだけ書く。update はセッションのロックの中で読んで書く。update のロックは実装済み。sync の「進める向き」と「blockedBy の和」は入れていない (status を戻す TaskUpdate を拾えなくなるため。今の sync は一覧の値で置き換える) |
+| | `BlockedConverges`: 同じく blockedBy が本体と同じ | sync は blockedBy の和を取り、update はロックの中で読んで書く |
+| | `DeletedStays`: 同じく、消したタスクの記録が無い | 消した記録の墓標を残し、sync も update も墓標を作り直さない。実装済み (`<task_id>.deleted`) |
+| `TaskUpdateStaleList.cfg` | `StatusConverges` が破れる (`violated` を期待) | 今の sync。TaskList の後の TaskUpdate (completed) の hook が先に書き、古い一覧の sync が pending で置き換える。PostToolUse の入力に順序の材料が無いので残る |
+| `TaskUpdateResurrect.cfg` | `DeletedStays` が破れる (`violated` を期待) | 墓標を入れる前の実装。TaskList の後に消したタスクの記録を、古い一覧の sync が作り直す。`UpdateMode = "locked"` にすると、消す前に呼んだ TaskUpdate の hook が削除の hook の後に動き、記録が無いので base から作り直す経路も出る |
+| `TaskUpdateRace.cfg` | `BlockedConverges` が破れる (`violated` を期待) | update をロック無しで読んで書く、以前の実装 (sync は案のまま)。同じタスクへの並列の TaskUpdate が、片方の blocker を失う。`TaskUpdate.cfg` と `UpdateMode` だけが違う |
+| `TaskDirLock.cfg` | `NoLostWrite`: hook が書こうとした記録を落とさない | 実装済み。セッションのディレクトリの外のロック (`tasks/` のディレクトリへの flock) を hook の `MkdirAll` から rename までは共有で、掃除は排他で取る |
+| `TaskDirNone.cfg` | `NoLostWrite` が破れる (`violated` を期待) | 以前の実装。`MkdirAll` の後、`CreateTemp` の前に掃除が空のディレクトリを消すと、hook は記録を落として exit 0 で終える。`TaskDirLock.cfg` と `Mode` だけが違う |
+| `TaskDirRetry.cfg` | `NoLostWrite` | やり直しの案 (ENOENT で `MkdirAll` から 1 回やり直す)。1 回の書き込みの間に掃除が 1 回しか走らない (`MaxPrunes = 1`) ときだけ成り立つ |
+| `TaskDirRetryTwice.cfg` | `NoLostWrite` が破れる (`violated` を期待) | やり直しの案の限界。やり直しの間にもう 1 回掃除が走ると落とす。掃除の間隔 (1 時間) に頼る |
 
-`HandoffSplit.cfg`、`FileNoticeRace.cfg`、`FileNoticeCompact.cfg`、`EdgeBindRaceAdd.cfg`、`EdgeBindRaceRemove.cfg` 以外の cfg は
-`holds` を期待する。期待と違えば `model-check.sh` は exit 1 にする。
+`violated` を期待する cfg は、`model-check.sh` の登録の行に書いた期待が持つ。期待と違えば `model-check.sh` は exit 1 にする。
 
 同じ不変条件を、実物の Store を goroutine で交錯させる乱択テストが実装に対して持つ (`task test` で回る)。
 モデルは設計を変えるときに先に反例を探す場所で、実装の正しさはテストが持つ。
@@ -76,7 +90,22 @@ mod の側 (取る → 送る → 届かなければ戻す、spawn で前景に�
   (hook の途中にも挟まる) ことにして、実際より広く探している。
 - hook は PostToolUse で、同じターンの並列の tool の hook は順序が決まらないとしている。Claude Code のタスクの id は
   セッションの中で 1 から順に増える整数としている (`tasklog` の cc-premise)。
-- housekeeping (mtime による削除) は置いていない。1 回の受け渡しの間に上の不変条件と絡まないため。
+- `Handoff.tla` は housekeeping (mtime による削除) を置いていない。1 回の受け渡しの間に上の不変条件と絡まないため。
+  掃除がセッションのディレクトリを消す交錯は `TaskDir.tla` が持つ。
+- `Handoff.tla` は終了したセッションの resume を置かない。`LiveTaskKept` はこの前提の下で成り立つ。resume の直後、
+  daemon の次の tick の前は status.json が終了を示したままなので、Adopt が生き返ったセッションのタスクを移しうる
+  (`models/work` の `Dismiss.tla`、`WorkDismissStale.cfg`)。
+- `HandoffTyped.tla` は、打ちかけの文がある宛先へ tell が打たない (`tell` の `typedRemainder`) ことを写す。Enter の送信が
+  失敗と返ったのに届いていた場合は、文面が残った場合と同じ結果 (後から届きうる) に含める。`tell` は文面を打ち終えた後の
+  失敗のときだけ error と一緒に `PaneID` を返し、`SendText` の失敗では返さない。`parkhand` はこれで打ち終えたかを見分ける。
+- `TaskUpdate.tla` はタスク 2 つ、TaskUpdate 3 回、TaskList 2 回で探す。本体のタスクは作成済みで記録もある状態から
+  始める (作成の取りこぼしは `TaskLog.tla` が持つ)。status は pending から completed へ進むだけで、blocker の a と b は
+  完了しない。sync の案 (進める向きと和) はこの 2 つに頼る。status を戻す TaskUpdate があると sync はその戻しを拾えず、
+  TaskList の blockedBy は完了した blocker を載せない (`tasklog` の `sync` のコメントによる。ここでは確かめていない)
+  ので、和を取ると完了した blocker が記録に残り続ける。
+- `TaskDir.tla` は書き込み 2 回、掃除 2 回 (`TaskDirRetry.cfg` は 1 回) で探す。期限の過ぎた記録のファイルを消す段は
+  「始まりの時点でディレクトリは空」に縮める。
+- TLC の結果は cfg の定数での有界の検査で、証明ではない。
 - `EdgeBind.tla` は辺 1 本と、`edge add` と `edge rm` と結びつけを 1 つずつ置く。結びつけるセッションの選び方
   (台帳の first_seen と辺の created_at、`ledger.Pick`) は非決定にし、現れたセッションのどれでも選べることにして広く
   探す。`edge rm` の os.Remove は 1 ステップ。

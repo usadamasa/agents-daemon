@@ -190,7 +190,7 @@ func TestDecline_記録した組には導かない(t *testing.T) {
 	if _, err := s.RemoveByEndpoint("pr:o/r#1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Decline("B", "pr:O/r#2"); err != nil {
+	if _, err := s.DismissPR("pr:O/r#2", []string{"B"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, err := s.AnchorAlone("B", "/b", "", "pr:o/r#2", testNow); ok || err != nil {

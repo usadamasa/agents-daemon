@@ -155,7 +155,7 @@ JSON。`version` だけが必須で、ほかのフィールドは省いてよい
 | フィールド | 読み手 | 意味 |
 | ---------- | ------ | ---- |
 | `version` | dream | `1` |
-| `pii` | `dream harvest` | 記録へ残す前に伏せる規則。`pattern` は Go の正規表現、`replacement` は展開せずそのまま置く。組み込みの規則より先に当てる |
+| `pii` | `dream harvest` | 記録の発言の欄と skill 名へ当てて伏せる規則。`pattern` は Go の正規表現で、空文字列に当たりうるものは拒む。`replacement` は展開せずそのまま置く。組み込みの規則より先に当てる。`cwd` は project を引く鍵なので伏せない |
 | `skillNamePrefixes` | `dream mine` | memory 名との照合で skill 名から外す先頭の語。`team` なら、memory 名の `notes` が skill の `team-notes` に一致する |
 | `skillDirs` | `dream mine`、`dream check` | `--skills-dir` の後に走査する skill の置き場 (`dream mine` は続けて project の `.claude/skills` も走査する)。相対パスは規約のファイルのディレクトリが起点 |
 | `delegates` | dream skill | dream の対象外の話題と、それを担う skill |
@@ -175,7 +175,8 @@ Claude Code の settings の `env` に置く。この plugin は既定値を持�
 ほかに読む環境変数を並べる。どれも無ければ既定の置き場を使う。
 
 - `CLAUDE_CONFIG_DIR`: Claude Code の設定ディレクトリ。無ければ `~/.claude`
-- `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME`: 設定・state・バイナリの置き場。`HOME` は既定の起点
+- `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME`: 設定・state・バイナリの置き場。`HOME` は既定の起点。
+  絶対パスでない値 (相対、空白だけ) は無いものとして扱い、`HOME` も絶対パスでなければ置き場を決められずに失敗する
 - `REX_BIN_PATH`: spawn した session の包みが叩く rex のバイナリ。無ければ PATH と rex の既定の置き場から探す
 - `AGENTS_DAEMON_OPEN_APP`: `0` なら、対話のセッションの開始時に依存図のアプリを開かない (mod が読む)。無ければ開く
 
@@ -263,7 +264,7 @@ task build      # ./bin/ へビルド
 task test       # go test と bats tests/
 task lint       # Go の静的解析 (devShell のツールを使う)
 task vulncheck  # govulncheck の symbol モード (lint が呼び、vulncheck workflow が週次で回す)
-task install    # hook と同じ cache のパスへビルドする
+task install    # hook と同じ cache のパスへビルドする (cache の stamp より古い version の checkout からは建てない)
 claude plugin validate --strict .
 ```
 

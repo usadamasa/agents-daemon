@@ -160,16 +160,17 @@ func findAssociatedSkill(memName, memDescription string, candidateSkills, prefix
 	}
 	// 接頭辞を外した key でもう一度試す (e.g., "standup" → "daily-standup")
 	// これは memory 命名規則が feedback-<topic>-<detail> であることを前提とする。
+	// ここでも一致した skill のうち最も長い名前を選ぶ。
 	for _, s := range candidateSkills {
 		key := extractSkillKey(s, prefixes)
 		if key == "" {
 			continue
 		}
-		if containsAsToken(memName, key) || containsAsToken(memDescription, key) {
-			return s
+		if (containsAsToken(memName, key) || containsAsToken(memDescription, key)) && len(s) > len(longest) {
+			longest = s
 		}
 	}
-	return ""
+	return longest
 }
 
 // containsAsToken は needle が haystack 内に独立した語として現れるかを判定する。

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
@@ -25,6 +26,9 @@ type Stats struct {
 // 既存ファイルの内容と session_id ベースで dedup (last-wins) してから rewrite する。
 //
 // idempotent: 同じ input で複数回叩いても最終ファイル内容は変わらない。
+//
+// 並行の harvest (Stop hook が重なったとき) が互いの record を落とさないよう、日付のファイルを読んでから書くまでを
+// harvest ディレクトリの flock の中で行う。
 func Write(outDir string, records []Record) (Stats, error) {
 	harvestDir := filepath.Join(outDir, "harvest")
 
@@ -34,6 +38,15 @@ func Write(outDir string, records []Record) (Stats, error) {
 		key := recordDateKey(r)
 		buckets[key] = append(buckets[key], r)
 	}
+	if len(buckets) == 0 {
+		return Stats{}, nil
+	}
+
+	unlock, err := lockDir(harvestDir)
+	if err != nil {
+		return Stats{}, err
+	}
+	defer unlock()
 
 	stats := Stats{}
 	for date, recs := range buckets {
@@ -54,21 +67,42 @@ func Write(outDir string, records []Record) (Stats, error) {
 	return stats, nil
 }
 
-// recordDateKey は record を書き込む対象日 (JST の date 文字列)。
-// ts_start がなければ ts_end、それも無ければ今日。
+// lockDir は dir を作って flock で排他に取り、外す関数を返す。ディレクトリ自体を lock するので lock のための
+// ファイルを置かない。
+func lockDir(dir string) (func(), error) {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, fmt.Errorf("%s の作成失敗: %w", dir, err)
+	}
+	f, err := os.Open(dir) // #nosec G304 -- 呼び手が state の固定の置き場を渡す
+	if err != nil {
+		return nil, fmt.Errorf("%s を開けない: %w", dir, err)
+	}
+	fd := int(f.Fd()) // #nosec G115 -- os.File の fd は int に収まる
+	if err := syscall.Flock(fd, syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s の lock 失敗: %w", dir, err)
+	}
+	return func() {
+		_ = syscall.Flock(fd, syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
+}
+
+// recordDateKey は record を書き込む対象日 (UTC の date 文字列)。
+// ts_start がなければ ts_end、それも無ければ今日。走る機械の time zone で同じ record の日付が変わらないよう UTC で決める。
 func recordDateKey(r Record) string {
 	ts := r.TSStart
 	if ts == "" {
 		ts = r.TSEnd
 	}
 	if ts == "" {
-		return time.Now().Format("2006-01-02")
+		return time.Now().UTC().Format("2006-01-02")
 	}
 	t, err := time.Parse(time.RFC3339, ts)
 	if err != nil {
-		return time.Now().Format("2006-01-02")
+		return time.Now().UTC().Format("2006-01-02")
 	}
-	return t.Local().Format("2006-01-02")
+	return t.UTC().Format("2006-01-02")
 }
 
 // readExistingRecords は既存 jsonl から Record を復元する。

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -54,7 +55,8 @@ func Update(o Options) error {
 	return nil
 }
 
-// installed は installed_plugins.json から agents-daemon の install の id と installPath を返す。
+// installed は installed_plugins.json から agents-daemon の install の id と installPath を返す。install が複数あれば
+// error にする。
 func installed(configDir string) (id, installPath string, err error) {
 	file := filepath.Join(configDir, "plugins", "installed_plugins.json")
 	raw, err := os.ReadFile(file) // #nosec G304 -- Claude Code の設定ディレクトリの固定の名前
@@ -69,15 +71,26 @@ func installed(configDir string) (id, installPath string, err error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return "", "", fmt.Errorf("%s を読めない: %w", file, err)
 	}
+	var keys []string
 	for key, entries := range doc.Plugins {
-		if !strings.HasPrefix(key, pluginName+"@") || len(entries) == 0 {
-			continue
+		if strings.HasPrefix(key, pluginName+"@") && len(entries) > 0 {
+			keys = append(keys, key)
 		}
-		path := entries[0].InstallPath
-		if !filepath.IsAbs(path) {
-			return "", "", fmt.Errorf("%s の installPath が絶対パスでない: %q", key, path)
-		}
-		return key, path, nil
 	}
-	return "", "", fmt.Errorf("%s に %s の install が無い", file, pluginName)
+	switch len(keys) {
+	case 0:
+		return "", "", fmt.Errorf("%s に %s の install が無い", file, pluginName)
+	case 1:
+	default:
+		// どれを更新するかを決められない。map の走査順で選ぶと、呼ぶたびに別の install を更新する。
+		sort.Strings(keys)
+		return "", "", fmt.Errorf("%s に %s の install が複数ある (%s)。使わないものを claude plugin uninstall で外す",
+			file, pluginName, strings.Join(keys, "、"))
+	}
+	key := keys[0]
+	path := doc.Plugins[key][0].InstallPath
+	if !filepath.IsAbs(path) {
+		return "", "", fmt.Errorf("%s の installPath が絶対パスでない: %q", key, path)
+	}
+	return key, path, nil
 }

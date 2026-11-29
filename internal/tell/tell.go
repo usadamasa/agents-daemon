@@ -89,7 +89,8 @@ type Runner struct {
 }
 
 // Run は req の文面を宛先のセッションの pane に打つ。送らなかったときは理由を error で返す。pane に何か残るのは
-// 文面を打った後に止めたときだけで、理由に「文面は入力欄に残っている」と書く。
+// 文面を打った後に止めたときだけで、理由に「文面は入力欄に残っている」と書き、Result の PaneID も入れる。それ以外の
+// error では PaneID は空。
 func (r Runner) Run(ctx context.Context, req Request) (Result, error) {
 	req.Text = stripControls(req.Text)
 	if strings.TrimSpace(req.Text) == "" {
@@ -136,8 +137,11 @@ func (r Runner) Run(ctx context.Context, req Request) (Result, error) {
 			return Result{}, fmt.Errorf("宛先のセッションの端末の入力欄に、Enter を押していない打ちかけの文 (%d 文字) があるので送らない (pane %s。その端末で送るか消してから、もう一度押す)", utf8.RuneCountInString(typed), pane.PaneID)
 		}
 	}
-	if err := r.submit(ctx, pane.PaneID, req.Text); err != nil {
-		// 文面を打ちかけた pane は、送れなかった記録にも残す。
+	if typed, err := r.submit(ctx, pane.PaneID, req.Text); err != nil {
+		if !typed {
+			return Result{}, err
+		}
+		// 文面を打った後に止めた pane は、error と一緒に返す。呼び手は文面が入力欄に残っていると読む (parkhand)。
 		return Result{PaneID: pane.PaneID}, err
 	}
 	return Result{PaneID: pane.PaneID}, nil
@@ -192,13 +196,19 @@ func stripControls(text string) string {
 
 // submit は文面と Enter を別々のキーストロークで送る (monitor の再開と同じ作法。まとめて送ると Claude のペースト検知に
 // 引っかかる)。改行かタブを含む文面は bracketed paste で囲む (タブはそのまま打つと Claude Code のキーになる)。
-func (r Runner) submit(ctx context.Context, paneID, text string) error {
+// typed は文面を打ち終えたか。文面を打った後の error は、文面が入力欄に残っている (Enter が届いていた場合も含む)。
+func (r Runner) submit(ctx context.Context, paneID, text string) (typed bool, err error) {
 	if strings.ContainsAny(text, "\n\t") {
 		text = pasteBegin + text + pasteEnd
 	}
 	if err := r.Host.SendText(ctx, paneID, text); err != nil {
-		return fmt.Errorf("pane %s に文面を打てない: %w", paneID, err)
+		return false, fmt.Errorf("pane %s に文面を打てない: %w", paneID, err)
 	}
+	return true, r.enter(ctx, paneID)
+}
+
+// enter は打った文面の後に、pane を読み直してから Enter を送る。
+func (r Runner) enter(ctx context.Context, paneID string) error {
 	sleep, delay := r.Sleep, r.SubmitDelay
 	if sleep == nil {
 		sleep = time.Sleep

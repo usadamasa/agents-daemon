@@ -156,6 +156,43 @@ test("cwd に ' があっても、案内の行を sh が読むと cwd がその�
   expect(selfWaits.before).toEqual({ ref: 'sid:PEER', cwd })
 })
 
+// randomCwd は seed から、sh と JSON で意味を持つ文字 (' の連続、\、"、$、`、改行) を混ぜた cwd を作る (mulberry32)。
+function randomCwd(seed: number): string {
+  let a = seed >>> 0
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const parts = ["'", "''", "\\", '"', '$', '$(x)', '`', '\n', ' ', '%s', 'あ', 'a', '/']
+  return Array.from({ length: 1 + Math.floor(next() * 12) }, () => parts[Math.floor(next() * parts.length)]).join('')
+}
+
+// どの cwd (' を含む) でも、案内の printf の行を sh が読むと、stdin に渡る JSON の cwd は元の文字列になる (#593)。
+test("任意の cwd で、案内の行を sh が読むと cwd がそのまま渡る (#593)", async ($, on) => {
+  const seeds = Array.from({ length: 60 }, (_, i) => i + 1)
+  const cwds = seeds.map(randomCwd)
+  // 同じ宛先へは 1 回しか伝えないので、seed ごとに別のセッションにする。
+  world(on, deps(seeds.map((s, i) => node(`P${s}`, '1', `peer-${s}`, { cwd: cwds[i] }))))
+  await $.session.start(START)
+
+  for (const [i, s] of seeds.entries()) {
+    const cwd = cwds[i]
+    const text = context(await send($, `peer-${s}`))
+    let reqs: [EdgeAddRequest, EdgeAddRequest]
+    try {
+      reqs = edgeAdds(text)
+    } catch (err) {
+      throw new Error(`seed=${s} cwd=${JSON.stringify(cwd)}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    const [peerWaits, selfWaits] = reqs
+    expect({ seed: s, cwd: peerWaits.after.cwd }).toEqual({ seed: s, cwd })
+    expect({ seed: s, cwd: selfWaits.before.cwd }).toEqual({ seed: s, cwd })
+  }
+})
+
 test('同名のセッションに付く末尾の [ref] を落として宛先を当てる', async ($, on) => {
   world(on, deps([node('PEER', '1','edge-cli')]))
   await $.session.start(START)

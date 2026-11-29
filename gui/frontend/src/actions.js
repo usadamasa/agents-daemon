@@ -218,6 +218,10 @@ export async function handOff(memo, to, intent, note, io = defaultIO) {
     // 起きたか分からないメモは戻していない。戻すと押し直しで 2 つ目のセッションが起きる。
     return { ok: false, message: `Created a new rex session in ${name}, but claude did not come to the foreground: ${res.reason}. The memo stays handed (if it did not start, restore with ${reopenHint(memo.id)})` };
   }
+  if (res.status === "handed" && to.route !== "spawn" && res.pane_id) {
+    // 文面は宛先の入力欄に残っている。open に戻して渡し直すと、残った文面と合わせて同じメモが 2 回届く。
+    return { ok: false, message: `Typed into ${name}'s input but could not send: ${res.reason}. The memo stays handed (press Enter in that session to deliver)` };
+  }
   const failed = to.route === "spawn" ? `Could not start a new session in ${name}` : `Could not send to ${name}`;
   const left = res.status === "open" ? "The memo is open again" : `The memo stays handed (restore with ${reopenHint(memo.id)})`;
   return { ok: false, message: `${failed}: ${res.reason}. ${left}` };

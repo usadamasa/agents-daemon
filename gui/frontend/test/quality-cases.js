@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const BASELINE = path.join(here, "fixtures", "quality", "baseline.json");
 
 // depsScene は deps の JSON を renderGraph と同じ手順 (view、partition、placeRefs、frameTree) で線のある図にして描く。
-function depsScene(data, showCompleted) {
+export function depsScene(data, showCompleted) {
   const graph = new Graph(data.graph);
   const { nodes, links, depth } = graph.view(showCompleted);
   const { connected, free } = partition(nodes, links, data.graph.column_order);

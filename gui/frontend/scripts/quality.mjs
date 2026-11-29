@@ -1,8 +1,16 @@
 // 配置の評価の図ごとに、今の指標と基準を並べ、compare の判定を出す。--write で今の値を基準に書く。
-// 使い方: node gui/frontend/scripts/quality.mjs [--write]
+// --deps <file> は `agents-daemon deps` の出力を、完了を隠した図と出した図で測って出す (基準とは比べない)。
+// 使い方: node gui/frontend/scripts/quality.mjs [--write | --deps <file>]
 import fs from "node:fs";
 import { METRICS, compare, measure } from "../src/quality.js";
-import { BASELINE, cases } from "../test/quality-cases.js";
+import { BASELINE, cases, depsScene } from "../test/quality-cases.js";
+
+const depsAt = process.argv.indexOf("--deps");
+if (depsAt >= 0) {
+  const data = JSON.parse(fs.readFileSync(process.argv[depsAt + 1], "utf8"));
+  for (const showCompleted of [false, true]) console.log(`${showCompleted ? "完了を出す" : "完了を隠す"}: ${JSON.stringify(measure(depsScene(data, showCompleted)))}`);
+  process.exit(0);
+}
 
 const baseline = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, "utf8")) : {};
 const now = Object.fromEntries(cases().map(([id, s]) => [id, measure(s)]));

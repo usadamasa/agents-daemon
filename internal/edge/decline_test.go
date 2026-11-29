@@ -153,6 +153,34 @@ func TestPrune_導かないの記録は飛ばした回から保持期間で消�
 	}
 }
 
+// Withdraw は取りやめた PR から導いた辺だけを消し、人の辺は消さない。「導かない」は記録しない
+// (models/prlink の NoDroppedDerived)。
+func TestWithdraw_導いた辺だけを消し記録しない(t *testing.T) {
+	s := New(t.TempDir())
+	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
+	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
+		t.Fatal("導かなかった")
+	}
+	for _, pair := range [][2]Endpoint{
+		{{Ref: "pr:o/r#1", CWD: "/h"}, {Ref: "sid:A", CWD: "/a"}},
+		{{Ref: "pr:o/r#1", CWD: "/h"}, {Ref: "task:H/1", CWD: "/h"}},
+	} {
+		if _, err := s.Withdraw(pair[0], pair[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := refsOf(t, s)
+	if _, found := got[[2]string{"pr:o/r#1", "sid:A"}]; found {
+		t.Error("導いた辺が残っている")
+	}
+	if _, found := got[[2]string{"pr:o/r#1", "task:H/1"}]; !found {
+		t.Error("人の辺を消した")
+	}
+	if _, found := declinedOf(t, s, "pr:o/r#1", "sid:A"); found {
+		t.Error("取りやめで消した組を「導かない」と記録した")
+	}
+}
+
 // 掃除 (Sweep) は edges/.lock の中で辺を読み直し、導いた辺は消さない。人の辺は消し、「導かない」は記録しない
 // (models/prlink の KeepDerived、SweepLocked)。
 func TestSweep_導いた辺を残し人の辺を消す(t *testing.T) {

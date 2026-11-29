@@ -690,19 +690,55 @@ func TestRefresh_branchを切り替えた直後に初めて引いたマージ済
 	}
 }
 
-// 取りやめた PR の辺は掃除しないので、照合は locateTTL のあいだ branch を使い回す (tick ごとに git を起こさない)。
-func TestRefresh_取りやめたPRの照合ではbranchを使い回す(t *testing.T) {
+// 取りやめた PR は導く候補にしないので、branch を引かない (tick ごとに git を起こさない)。
+func TestRefresh_取りやめたPRではbranchを引かない(t *testing.T) {
 	remote := &fakeRemote{states: map[string]string{"pr:o/r#1": "dropped"}, heads: map[string]string{"pr:o/r#1": "feat"}}
 	f, add := newFixture(t, remote)
 	add("pr:o/r#1", "task:H/1")
 	f.sessions.live = []Session{{ID: "A", CWD: "/a"}}
-	f.sessions.places["/a"] = [2]string{"o/r", "main"}
+	f.sessions.places["/a"] = [2]string{"o/r", "feat"}
 
 	for i := range 3 {
 		f.p.Refresh(context.Background(), t0.Add(time.Duration(i)*5*time.Second))
 	}
-	if f.sessions.locates != 1 {
-		t.Errorf("locateTTL の内で branch を %d 回引いた, want 1", f.sessions.locates)
+	if f.sessions.locates != 0 {
+		t.Errorf("取りやめた PR の照合で branch を %d 回引いた, want 0", f.sessions.locates)
+	}
+	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("辺 = %v, want %v", got, want)
+	}
+}
+
+// PR がマージされずに閉じられたら (取りやめ)、導いた辺は消し、導き直さない。人が書いた辺は付け替えるか外すまで残す
+// (models/prlink の NoDroppedDerived)。PR を出した記録のある生きているセッションからも導き直さない。
+func TestRefresh_取りやめたPRから導いた辺を消して導き直さない(t *testing.T) {
+	remote := &fakeRemote{states: map[string]string{"pr:o/r#1": "open"}, heads: map[string]string{"pr:o/r#1": "feat"}}
+	f, add := newFixture(t, remote)
+	add("pr:o/r#1", "task:H/1")
+	f.sessions.live = []Session{{ID: "A", CWD: "/a"}}
+	f.sessions.places["/a"] = [2]string{"o/r", "feat"}
+	f.sessions.issued = map[string][]Session{"pr:o/r#1": {{ID: "A", CWD: "/a"}}}
+
+	f.p.Refresh(context.Background(), t0)
+	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("取りやめの前の辺 = %v, want %v", got, want)
+	}
+
+	remote.states["pr:o/r#1"] = "dropped"
+	for i := range 3 {
+		f.p.Refresh(context.Background(), t0.Add(refstate.RefreshInterval+time.Duration(i)*time.Second))
+	}
+	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("取りやめの後の辺 = %v, want %v", got, want)
+	}
+
+	// 人の辺も外して PR がどの辺にも無くなっても、出した記録から導き直さない。
+	if _, err := f.edges.Remove(edge.Endpoint{Ref: "pr:o/r#1", CWD: "/w"}, edge.Endpoint{Ref: "task:H/1", CWD: "/w"}); err != nil {
+		t.Fatal(err)
+	}
+	f.p.Refresh(context.Background(), t0.Add(refstate.RefreshInterval+time.Minute))
+	if got := edgeKeys(t, f.dir); len(got) != 0 {
+		t.Errorf("取りやめた PR から導き直した: %v", got)
 	}
 }
 

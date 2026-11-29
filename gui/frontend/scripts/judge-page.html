@@ -1,0 +1,232 @@
+<title>依存図の見比べ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* 1 組ずつ順に進む作業台。上に進み具合、中央に図、下に答えの操作を置く。 */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --fg: #1d2430; --muted: #5e6878; --line: #c9cfd8;
+  --edge: #3d4757; --frame: #eef1f5; --accent: #2b5fd9; --accent-fg: #ffffff;
+  --font: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12161c; --panel: #1a2029; --fg: #e4e8ee; --muted: #9aa4b2; --line: #3a4350;
+  --edge: #b9c3d0; --frame: #222a35; --accent: #7aa2ff; --accent-fg: #0e1420; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12161c; --panel: #1a2029; --fg: #e4e8ee; --muted: #9aa4b2; --line: #3a4350;
+  --edge: #b9c3d0; --frame: #222a35; --accent: #7aa2ff; --accent-fg: #0e1420; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); line-height: 1.6; }
+main { max-width: 1200px; margin: 0 auto; padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+h1 { font-size: 1.25rem; margin: 0; text-wrap: balance; }
+.progress { font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.lead { margin: 0; color: var(--muted); max-width: 65ch; }
+.prompt { font-size: 1.05rem; margin: 0; }
+.prompt b { font-family: var(--mono); }
+.views { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.view { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.view h2 { font-size: 0.85rem; letter-spacing: 0.06em; color: var(--muted); margin: 0; }
+.scroll { overflow: auto; max-height: 70vh; }
+svg .frame { fill: var(--frame); stroke: var(--line); stroke-width: 1.5; }
+svg .node { fill: var(--panel); stroke: var(--edge); stroke-width: 1.5; }
+svg .label { fill: var(--fg); font: 600 26px var(--mono); }
+svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg .head { fill: var(--edge); }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+button { font: inherit; padding: 8px 18px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: 0.45; cursor: default; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+legend { padding: 0; margin-bottom: 6px; }
+.scale { display: flex; gap: 6px; flex-wrap: wrap; }
+.scale button { min-width: 2.6em; padding: 6px 0; font-family: var(--mono); }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; max-width: 22em; }
+.note { color: var(--muted); font-size: 0.9rem; margin: 0; }
+textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.8rem; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; }
+@media (prefers-reduced-motion: no-preference) { button { transition: background-color 0.15s; } }
+</style>
+
+<main>
+  <header>
+    <h1>依存図の見比べ</h1>
+    <span class="progress" id="progress"></span>
+  </header>
+  <p class="lead" id="lead">同じ依存の図を、2 通りの配置で描いたものを 1 組ずつ見ます。まず片方だけを見て問いに答え、次に 2 つを並べて読みやすいほうを選びます。どちらが新しい配置かは伏せてあります。</p>
+  <section id="stage"></section>
+  <p class="note" id="store"></p>
+</main>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function () {
+  var pairs = JSON.parse(document.getElementById("data").textContent);
+  var SVG = "http://www.w3.org/2000/svg";
+  var stage = document.getElementById("stage");
+  var answers = {};
+  var db = null;
+  var current = null;
+
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    for (var k in attrs || {}) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function svgEl(tag, attrs) {
+    var e = document.createElementNS(SVG, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  // draw は 1 つの配置を描く。scale は組の 2 つで共通にし、大きさの違いが見えるようにする。
+  function draw(v, scale, id) {
+    var b = v.box;
+    var svg = svgEl("svg", { viewBox: b.join(" "), width: Math.round(b[2] * scale), height: Math.round(b[3] * scale), role: "img", "aria-label": "依存の図" });
+    var defs = svgEl("defs", {});
+    var m = svgEl("marker", { id: id, viewBox: "0 0 4 4", refX: "3.5", refY: "2", markerWidth: "5", markerHeight: "5", orient: "auto-start-reverse" });
+    m.append(svgEl("path", { d: "M0 0 L4 2 L0 4 Z", class: "head" }));
+    defs.append(m);
+    svg.append(defs);
+    v.frames.forEach(function (f) { svg.append(svgEl("rect", { x: f[0], y: f[1], width: f[2], height: f[3], rx: 10, class: "frame" })); });
+    v.paths.forEach(function (d) { svg.append(svgEl("path", { d: d, class: "edge", "marker-end": "url(#" + id + ")" })); });
+    v.nodes.forEach(function (n) {
+      svg.append(svgEl("rect", { x: n[0], y: n[1], width: 240, height: 72, rx: 8, class: "node" }));
+      var t = svgEl("text", { x: n[0] + 120, y: n[1] + 45, "text-anchor": "middle", class: "label" });
+      t.textContent = n[2];
+      svg.append(t);
+    });
+    return svg;
+  }
+
+  function scaleFor(p) {
+    var avail = Math.max(260, Math.min(560, (document.querySelector("main").clientWidth - 64) / 2));
+    return Math.min(0.6, avail / Math.max(p.left.box[2], p.right.box[2]));
+  }
+
+  function panel(title, v, scale, id) {
+    var s = el("section", { class: "view" });
+    s.append(el("h2", {}, title));
+    var wrap = el("div", { class: "scroll" });
+    wrap.append(draw(v, scale, id));
+    s.append(wrap);
+    return s;
+  }
+
+  function next() {
+    var i = pairs.findIndex(function (p) { return !answers[p.token]; });
+    document.getElementById("progress").textContent = Object.keys(answers).length + " / " + pairs.length;
+    if (i < 0) return done();
+    current = { pair: pairs[i], shownAt: performance.now() };
+    showTrace();
+  }
+
+  // showTrace は片側だけを見せ、たどる問いと分かった気分を聞く。もう片側を見る前に答えてもらう。
+  function showTrace() {
+    var p = current.pair;
+    var v = p[p.traced];
+    stage.replaceChildren();
+    var box = el("div", { class: "views" });
+    box.append(panel("図", v, scaleFor(p), "m-" + p.token + "-t"));
+    var q = el("p", { class: "prompt" });
+    q.append("「", el("b", {}, p.from), "」から矢印の向きに線をたどって、「", el("b", {}, p.to), "」に着きますか?");
+    var yesno = el("div", { class: "controls" });
+    var felt = el("fieldset", {});
+    felt.append(el("legend", {}, "この図の依存の流れを、人に説明できると思いますか?"));
+    var scaleRow = el("div", { class: "scale" });
+    var go = el("button", { class: "primary", disabled: "" }, "2 つを並べて見る");
+    for (var n = 1; n <= 7; n++) {
+      (function (n) {
+        var b = el("button", { type: "button", "aria-pressed": "false" }, String(n));
+        b.addEventListener("click", function () {
+          current.felt = n;
+          scaleRow.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+          ready();
+        });
+        scaleRow.append(b);
+      })(n);
+    }
+    var ends = el("div", { class: "ends" });
+    ends.append(el("span", {}, "1 まったくできない"), el("span", {}, "7 すっかりできる"));
+    felt.append(scaleRow, ends);
+    ["着く", "着かない"].forEach(function (label, k) {
+      var b = el("button", { type: "button", "aria-pressed": "false" }, label);
+      b.addEventListener("click", function () {
+        if (current.trace === undefined) current.traceMs = Math.round(performance.now() - current.shownAt);
+        current.trace = k === 0 ? "yes" : "no";
+        yesno.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+        ready();
+      });
+      yesno.append(b);
+    });
+    function ready() { if (current.trace && current.felt) go.removeAttribute("disabled"); }
+    go.addEventListener("click", showPair);
+    stage.append(el("div", { style: "display:flex;flex-direction:column;gap:16px" }));
+    stage.firstChild.append(q, yesno, box, felt, go);
+  }
+
+  // showPair は 2 つを並べ、読みやすいほうを聞く。
+  function showPair() {
+    var p = current.pair;
+    current.pairShownAt = performance.now();
+    var sc = scaleFor(p);
+    stage.replaceChildren();
+    var wrap = el("div", { style: "display:flex;flex-direction:column;gap:16px" });
+    var views = el("div", { class: "views" });
+    views.append(panel("左", p.left, sc, "m-" + p.token + "-l"), panel("右", p.right, sc, "m-" + p.token + "-r"));
+    var controls = el("div", { class: "controls" });
+    [["left", "左が読みやすい"], ["same", "差は無い"], ["right", "右が読みやすい"]].forEach(function (c) {
+      var b = el("button", { type: "button" }, c[1]);
+      b.addEventListener("click", function () { save(c[0]); });
+      controls.append(b);
+    });
+    wrap.append(el("p", { class: "prompt" }, "依存の流れを読み取りやすいのはどちらですか?"), views, controls);
+    stage.append(wrap);
+  }
+
+  function save(choice) {
+    var p = current.pair;
+    var a = { choice: choice, felt: current.felt, trace: current.trace, traceMs: current.traceMs, choiceMs: Math.round(performance.now() - current.pairShownAt), at: new Date().toISOString() };
+    answers[p.token] = a;
+    if (db) {
+      db.collection("judgments").doc(p.token).set(a).catch(function () {
+        document.getElementById("store").textContent = "答えを保存できませんでした。最後に表示する答えの一覧を Claude に貼ってください。";
+      });
+    }
+    next();
+  }
+
+  function done() {
+    stage.replaceChildren();
+    var wrap = el("div", { style: "display:flex;flex-direction:column;gap:12px" });
+    wrap.append(el("p", { class: "prompt" }, "全部の組に答えました。ありがとうございます。"));
+    if (!db) {
+      wrap.append(el("p", { class: "note" }, "この表示では答えを保存できません。下の一覧を Claude に貼ってください。"));
+      var t = el("textarea", { id: "answers", readonly: "" });
+      t.value = JSON.stringify(answers);
+      wrap.append(t);
+    }
+    stage.append(wrap);
+  }
+
+  next();
+  window.claude && window.claude.use("db").then(function (d) {
+    db = d;
+    if (!d) {
+      document.getElementById("store").textContent = "この表示では答えを保存できません。最後に答えの一覧を表示します。";
+      return;
+    }
+    return d.collection("judgments").get().then(function (snap) {
+      var before = Object.keys(answers).length;
+      snap.docs.forEach(function (doc) { if (doc.exists && !answers[doc.id]) answers[doc.id] = doc.data(); });
+      document.getElementById("store").textContent = "答えはこのページに保存されます。途中で閉じても続きから再開できます。";
+      if (Object.keys(answers).length !== before && current && !current.trace) next();
+    });
+  }).catch(function () {
+    document.getElementById("store").textContent = "答えの保存先に接続できませんでした。最後に答えの一覧を表示します。";
+  });
+})();
+</script>

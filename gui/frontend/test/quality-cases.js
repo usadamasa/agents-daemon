@@ -19,6 +19,20 @@ export function depsScene(data, showCompleted) {
   return scene(tree, links, depth);
 }
 
+// freeze は scene を JSON に書ける形 (pos は key → {x, y}、boxes は矩形の並び、edges は before、after、points) にする。
+// thaw はその逆で、measure に渡せる形に戻す。fixture に凍結した形状と、人の評価のページの入力に使う。
+export function freeze(s) {
+  return {
+    pos: Object.fromEntries([...s.pos].map(([k, p]) => [k, { x: p.x, y: p.y }])),
+    boxes: [...s.boxes.values()].map((b) => ({ x: b.x, y: b.y, width: b.width, height: b.height })),
+    edges: s.edges.map((e) => ({ before: e.before, after: e.after, points: e.points.map((p) => ({ x: p.x, y: p.y })) })),
+  };
+}
+
+export function thaw(o) {
+  return { pos: new Map(Object.entries(o.pos)), boxes: new Map(o.boxes.map((b, i) => [`f${i}`, b])), edges: o.edges };
+}
+
 // cases は [id, scene] の並び。
 export function cases() {
   const deps = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "deps.json"), "utf8"));

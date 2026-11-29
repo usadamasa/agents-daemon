@@ -1,9 +1,16 @@
 // 配置の評価の図ごとに、今の指標と基準を並べ、compare の判定を出す。--write で今の値を基準に書く。
 // --deps <file> は `agents-daemon deps` の出力を、完了を隠した図と出した図で測って出す (基準とは比べない)。
-// 使い方: node gui/frontend/scripts/quality.mjs [--write | --deps <file>]
+// --dump <file> は図ごとの形状を JSON ({ id: 凍結した scene }) に書く。変更の前後で書き、judge-page.mjs で人の評価にかける。
+// 使い方: node gui/frontend/scripts/quality.mjs [--write | --deps <file> | --dump <file>]
 import fs from "node:fs";
 import { METRICS, compare, measure } from "../src/quality.js";
-import { BASELINE, cases, depsScene } from "../test/quality-cases.js";
+import { BASELINE, cases, depsScene, freeze } from "../test/quality-cases.js";
+
+const dumpAt = process.argv.indexOf("--dump");
+if (dumpAt >= 0) {
+  fs.writeFileSync(process.argv[dumpAt + 1], `${JSON.stringify(Object.fromEntries(cases().map(([id, s]) => [id, freeze(s)])))}\n`);
+  process.exit(0);
+}
 
 const depsAt = process.argv.indexOf("--deps");
 if (depsAt >= 0) {

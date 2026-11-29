@@ -18,6 +18,9 @@
      つながったまま残る)。FALSE の変種は導いた辺も消す (性質を破る壊れたモデル)。SweepLocked が TRUE なら掃除は
      edges/.lock の中で辺を読み直してから消す。FALSE の変種は tick の始めに読んだ辺で消し、同じ tick で印を付け直した
      辺を人の辺として消す (性質を破る壊れたモデル)。
+   - P がマージされずに閉じられる (取りやめ、closed) と、掃除は tick の始めに読んだ辺のうち導いた辺だけを消す
+     (人の辺は付け替えるか外すまで残す)。SkipDropped が TRUE なら取りやめの P からは導かない。FALSE の変種は
+     導いては次の tick で消すのを繰り返す (性質を破る壊れたモデル)。
    - daemon が見る A の branch は、git で引いた結果 (seen) を使い回した値になりうる (#577)。引くのは導く候補の PR が
      あり A が生きている tick だけ。使い回しの期限 (locateTTL) が切れるのは Expire、ほかの PR の照合で A の cwd を
      引くのは OtherLocate。Locate が引き直す時期を決める。
@@ -48,6 +51,7 @@ CONSTANTS
   CheckSelfWait,  \* 輪になる辺 (selfBefore) を見るか
   KeepDerived,    \* 掃除で導いた辺を残すか
   SweepLocked,    \* 掃除が edges/.lock の中で辺を読み直すか
+  SkipDropped,    \* 取りやめの P から導かないか
   Locate,         \* A の branch を引き直す時期 ("tick" / "ttl" / "first" / "done")
   HoldSweep,      \* 済んだ候補の掃除を 1 tick 遅らせるか
   Decline,        \* 「導かない」を記録する、人が辺を消す経路 ({"cli", "app"} の部分集合)
@@ -62,6 +66,7 @@ ASSUME Decline \subseteq {"cli", "app"}
 
 None == "none"
 Done == {"merged"}
+Dropped == "closed"
 
 VARIABLES
   remote,     \* GitHub の側の P の状態
@@ -90,8 +95,8 @@ vars == <<remote, cache, live, onBranch, seen, fresh, held, prTask, prOwn, selfB
 Decl == <<declined, pending, rmHeld>>
 
 TypeOK ==
-  /\ remote \in {"open", "merged"}
-  /\ cache \in {None, "open", "merged"}
+  /\ remote \in {"open", "merged", Dropped}
+  /\ cache \in {None, "open", "merged", Dropped}
   /\ live \in BOOLEAN
   /\ onBranch \in BOOLEAN
   /\ seen \in BOOLEAN
@@ -144,6 +149,7 @@ Derivable(c, t, o, s, b) ==
   /\ \/ c # None /\ OnEdge(t, o, s) /\ (ByRecord \/ (live /\ b))
      \/ Alone(t, o, s)
   /\ s # "derived"
+  /\ (SkipDropped => c # Dropped)
   /\ (CheckSelfWait => ~selfBefore)
 
 \* 導く条件。「導かない」の記録のある組は飛ばす。
@@ -173,8 +179,10 @@ Tick ==
       s0 == IF DeriveFirst THEN prSid ELSE sweptSid(prSid)
       s1 == IF look /\ CanAnchor(c, t1, o1, s0, b) THEN "derived" ELSE s0
       s2 == IF CheckSelfWait /\ s1 = "derived" /\ selfBefore THEN None ELSE s1
-      \* 掃除。SweepLocked でなければ tick の始めに読んだ辺 (人の辺) のまま消す。
-      s3 == CASE ~DeriveFirst -> s2
+      \* 掃除。SweepLocked でなければ tick の始めに読んだ辺 (人の辺) のまま消す。取りやめの P は、tick の始めに
+      \* 読んだ辺のうち導いた辺だけを消す (この tick で導いた辺は読んだ辺に無い)。
+      s3 == CASE c = Dropped /\ prSid = "derived" /\ s2 = "derived" -> None
+              [] ~DeriveFirst -> s2
               [] ~SweepLocked /\ sweeping /\ prSid = "manual" -> None
               [] OTHER -> sweptSid(s2)
   IN
@@ -246,6 +254,14 @@ Merge ==
   /\ UNCHANGED Daemon
   /\ UNCHANGED Decl
 
+\* PR がマージされずに閉じられる (取りやめ)。
+Close ==
+  /\ remote = "open"
+  /\ remote' = Dropped
+  /\ UNCHANGED <<cache, live, onBranch, prTask, prOwn, selfBefore, prSid, ops, chance, humanRm, loopSeen, daemonLoop>>
+  /\ UNCHANGED Daemon
+  /\ UNCHANGED Decl
+
 \* A が終わる (起き直さない)。
 End ==
   /\ live
@@ -311,7 +327,7 @@ RemovePrSid(via) ==
         /\ UNCHANGED Daemon)
 
 Next ==
-  \/ Tick \/ Expire \/ OtherLocate \/ Merge \/ End
+  \/ Tick \/ Expire \/ OtherLocate \/ Merge \/ Close \/ End
   \/ WriteDecline \/ ForgetDecline
   \/ Switch \/ ToggleTask \/ AddOwn \/ AddSelfBefore \/ AddManual
   \/ \E via \in {"cli", "app"} : RemovePrSid(via)
@@ -324,6 +340,10 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Tick) /\ WF_vars(Expire)
 \* A が自分の PR を待つ辺 (pr:P → task:A/1) があっても同じ。写しが open の間は掃除しないので、導くのが遅れても
 \* 辺は残り、EventuallyAnchored が導くことを持つ。
 PRKept == (chance /\ ~humanRm /\ ~loopSeen) => prSid # None
+
+\* 写しが取りやめになった P から導いた辺は、tick の終わりに残らない (取りやめの PR がセッションを止めて見えない)。
+\* 写しは tick でだけ変わるので、写しが取りやめの間はいつも成り立つ。
+NoDroppedDerived == cache = Dropped => prSid # "derived"
 
 \* daemon は輪になる辺を tick の終わりに残さない。
 NoDaemonLoop == ~daemonLoop
@@ -338,10 +358,10 @@ EventuallyAnchored ==
      => <>(prSid # None \/ ~prTask \/ ~live \/ ~onBranch \/ selfBefore \/ remote # "open" \/ declined \/ pending))
 
 \* 記録で導くとき、P を待つ辺が 1 本も無くても、A が生きている間に人が「導かない」と記録していなければ、いずれ
-\* A とつながる (#610)。A が自分の P を待つ辺がマージの掃除で消えた後も同じ。
+\* A とつながる (#610)。A が自分の P を待つ辺がマージの掃除で消えた後も同じ。取りやめた P は除く。
 EventuallyShown ==
   [](ByRecord /\ live /\ ~prTask /\ ~prOwn /\ ~selfBefore /\ prSid = None /\ ~declined /\ ~pending
-     => <>(prSid # None \/ ~live \/ prTask \/ prOwn \/ selfBefore \/ declined \/ pending))
+     => <>(prSid # None \/ ~live \/ prTask \/ prOwn \/ selfBefore \/ declined \/ pending \/ remote = Dropped))
 
 \* 人が pr:P → sid:A を消したら、人が同じ組を書き直すか、導く条件が途切れて記録が期限切れになるまで、daemon は
 \* その組を導き直さない (#576)。CLI の `edge rm` でもアプリの Unlink でも同じ。

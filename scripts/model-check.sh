@@ -183,6 +183,8 @@ run models/prlink PRLink PRLink.cfg holds
 run models/prlink PRLink PRLinkSweepDerived.cfg violated
 # 掃除が tick の始めに読んだ辺で消すと、同じ tick で導いた印を付け直した人の辺を消す (PRKept の反例)。
 run models/prlink PRLink PRLinkSweepSnapshot.cfg violated
+# 取りやめの PR から導くと、掃除が消した辺を次の tick で導き直す (NoDroppedDerived の反例)。
+run models/prlink PRLink PRLinkDeriveDropped.cfg violated
 # branch を tick ごとに引く形 (使い回しの無い基準)。
 run models/prlink PRLink PRLinkEveryTick.cfg holds
 # 使い回しの期限の間は branch を引き直さないと、切り替えた直後に初めて引いた済んだ PR が辺ごと消える (PRKept の反例、#577 の修正前)。

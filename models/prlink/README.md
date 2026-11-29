@@ -12,7 +12,9 @@ daemon が `pr:P → sid:A` の辺 (P が済まないと A の作業を終えら
 | | `LoopResolved` (liveness): 導いた辺の輪はいずれ解ける | 同上を tick ごとに行う |
 | | `EventuallyAnchored` (liveness): A が P の branch で生きていて P が open の間に、人が「導かない」と記録していなければ、いずれ A とつながる | 写しが無いか open なら引き直して head branch を写し、使い回しの期限が切れたら branch を引き直して導く |
 | | `NoRederive`: 人が `pr:P → sid:A` を消したら、人が同じ組を書き直すか記録が期限切れになるまで導き直さない | CLI の `edge rm` でもアプリの Unlink でも、辺を消すのと同じロックの中で組を記録し、導きは記録のある組を飛ばす。飛ばすたびに記録の保持期間を数え直す |
+| | `NoDroppedDerived`: 写しが取りやめ (マージせずに閉じた) の P から導いた辺は tick の終わりに残らない | 掃除が tick の始めに読んだ辺のうち導いた辺を消し、取りやめの P からは導かない。人の辺は付け替えるか外すまで残す |
 | `PRLinkEveryTick.cfg` | 同上が成り立つ | branch を tick ごとに引く基準の形 |
+| `PRLinkDeriveDropped.cfg` | `NoDroppedDerived` が破れる | 取りやめの P からも導く形。掃除が消した辺を次の tick で導き直し、その tick の掃除は読んだ辺に無い辺を消さない |
 | `PRLinkSweepDerived.cfg` | `PRKept` が破れる | 掃除が導いた辺も消す形。P のマージで `pr:P → sid:A` が消え、P が A から外れる |
 | `PRLinkSweepSnapshot.cfg` | `PRKept` が破れる | 掃除が tick の始めに読んだ辺で消す形。同じ tick で印を付け直した `pr:P → sid:A` を人の辺として消す |
 | `PRLinkStaleBranch.cfg` | `PRKept` が破れる (`violated` を期待) | #577 の修正前の形。branch を切り替えた直後の窓で初めて引いた P がマージ済みだと、古い branch で照合して導けず、同じ tick に `pr:P → task` が消える |
@@ -89,6 +91,7 @@ A の終了後にも辺を導く daemon、終了した A の作業をメモへ�
 | `Tick` の `CanAnchor` | `edge` の `Store.Anchor` (edges/.lock の中で辺の条件を確かめ直す) |
 | `Tick` の `s2` | `edge` の `Store.Unanchor` |
 | `Tick` の `swept` と `sweptSid` | `Poller.sweep` が `edge` の `Store.Sweep` を呼ぶ。edges/.lock の中で辺を読み直し、導いた辺を残す (`SweepLocked`、`KeepDerived`) |
+| `Tick` の取りやめの P の掃除と `SkipDropped` | `Poller.sweep` が取りやめの P から導いた辺に `Store.Withdraw` を呼ぶ。`Poller.candidates` と `lonePRs` は写しが取りやめの P を外す |
 | `Expire` | `locateTTL` (1 分) が過ぎる |
 | `OtherLocate` | ほかの候補の PR を照合するために `Poller.place` が同じ cwd を引く |
 | `Tick` の `CanAnchor` の `~declined` | `Store.Anchor` が `edges/<id>.declined` を見て導きを飛ばし、mtime を進める (`TouchDecline`) |

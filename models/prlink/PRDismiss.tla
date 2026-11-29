@@ -23,7 +23,7 @@ DismissRef ==
         /\ UNCHANGED Daemon)
 
 DismissNext ==
-  \/ Tick \/ Expire \/ OtherLocate \/ Merge \/ End
+  \/ Tick \/ Expire \/ OtherLocate \/ Merge \/ Close \/ End
   \/ WriteDecline \/ ForgetDecline
   \/ Switch \/ ToggleTask \/ AddOwn \/ AddSelfBefore \/ AddManual
   \/ DismissRef

@@ -10,21 +10,21 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/ref"
 )
 
-// declineExt は人が消した sid:S → pr:P の組を「導かない」と記録するファイルの拡張子 (#576)。辺と同じ edges/ に
+// declineExt は人が消した pr:P → sid:S の組を「導かない」と記録するファイルの拡張子 (#576)。辺と同じ edges/ に
 // <辺の id>.declined で置く。拡張子が .json でないので辺の読み手 (readAll) には見えず、Prune が辺と同じ
 // Retention で mtime から消す。手順の性質は models/prlink の NoRederive が持つ。
 const declineExt = ".declined"
 
-// declinePath は記録の置き場。after (pr:) は小文字にそろえ、owner/repo の綴りが違っても同じ記録に当てる (#715)。
+// declinePath は記録の置き場。before (pr:) は小文字にそろえ、owner/repo の綴りが違っても同じ記録に当てる (#715)。
 func declinePath(dir, before, after string) string {
-	return filepath.Join(dir, edgeID(before, strings.ToLower(after))+declineExt)
+	return filepath.Join(dir, edgeID(strings.ToLower(before), after)+declineExt)
 }
 
-// declinable は組が「導かない」を記録する形 (sid:S → pr:P、Anchor が導く形) か。
+// declinable は組が「導かない」を記録する形 (pr:P → sid:S、Anchor が導く形) か。
 func declinable(before, after string) bool {
-	_, isSID := ref.ParseSessionID(before)
-	it, isItem := ref.ParseItem(after)
-	return isSID && isItem && it.Kind == "pr"
+	it, isItem := ref.ParseItem(before)
+	_, isSID := ref.ParseSessionID(after)
+	return isItem && it.Kind == "pr" && isSID
 }
 
 // decline は組を「導かない」と記録する。中身は人が読むための組だけで、読み手は有無と mtime しか見ない。

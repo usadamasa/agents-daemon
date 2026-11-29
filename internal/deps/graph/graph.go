@@ -209,11 +209,16 @@ func (g *builder) linkBlockedBy() {
 }
 
 // linkEdges は辺の記録の端点をノードに解決して辺にする。before 側は末端 (複数ならセッションのノード)、after 側は
-// 根のタスクにつなぐ。note は edge add で書いた補足だけで、daemon が引いた issue / PR の題は参照のノードの題に出す。
+// 根のタスクにつなぐ。daemon が導いた PR からの辺は、PR が済まないとセッションの作業を終えられないことを表すので、
+// after 側も末端につなぐ。note は edge add で書いた補足だけで、daemon が引いた issue / PR の題は参照のノードの題に出す。
 func (g *builder) linkEdges() {
 	for _, e := range g.in.Edges {
 		befores := g.resolve(e.Before, g.sinkHub)
-		afters := g.resolve(e.After, g.roots)
+		pick := g.roots
+		if e.Derived {
+			pick = g.sinkHub
+		}
+		afters := g.resolve(e.After, pick)
 		via := &protocol.EdgeRecord{ID: e.ID, Before: e.Before, After: e.After, Note: e.Note}
 		for _, b := range befores {
 			for _, a := range afters {

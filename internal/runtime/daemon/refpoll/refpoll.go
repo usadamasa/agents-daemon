@@ -112,7 +112,7 @@ func gitLocate(cwd string) (string, string) {
 // 引く端点が無ければ、写しの無い言及を 1 つ引く (dueMention)。1 回に 1 つにして、tick (既定 5 秒) の間隔で gh の呼び出しをばらす。選ぶ順は、まだ引いていないもの、前に引いた
 // 時刻の古いもの、参照の順。gh が失敗したら写しを書かず (済んでいない参照を完了と見せない)、その参照は
 // RefreshInterval のあいだ引かない。失敗の理由は参照ごとに、変わったときだけログに書く (gh が無いような全部に
-// 効く理由は参照の数だけ 1 回ずつ)。引いた後に、PR を出したセッションから PR への辺を導き (anchor)、済んだ参照を
+// 効く理由は参照の数だけ 1 回ずつ)。引いた後に、PR からそれを出したセッションへの辺を導き (anchor)、済んだ参照を
 // before に持つ辺を消す (sweep)。導くのは掃除より前 (models/prlink の PRKept)。nil の Poller は何もしない。
 func (p *Poller) Refresh(ctx context.Context, now time.Time) {
 	if p == nil || p.refs.Dir == "" {
@@ -143,8 +143,8 @@ func (p *Poller) Refresh(ctx context.Context, now time.Time) {
 	p.keepOpen(cached, now)
 }
 
-// anchor は渡す側が上流を書いていない PR に、その PR を出したセッションから PR への辺を導き (#487)、自分の PR を
-// 待つ形になった導いた辺を消す。出したセッションは、PR を出した記録 (gh pr create か gh stack submit / link の出力) があればその持ち主で、
+// anchor は辺に出ている PR から、その PR を出したセッションへの辺を導き (#487)、セッションが PR より前にある形
+// (輪) になった導いた辺を消す。出したセッションは、PR を出した記録 (gh pr create か gh stack submit / link の出力) があればその持ち主で、
 // 終了していても別の branch へ移っていても導く (#575)。記録が無ければ、PR の repo と head branch で動いている
 // 生きているセッションで、合うものが 2 つ以上なら導かない。照合の相手の性質は models/prlink の PRAuthor が持つ。
 // 辺の条件は edge の Anchor が edges/.lock の中で確かめ直す。どの辺にも無い PR は、出した記録の持ち主が生きている
@@ -177,10 +177,10 @@ func (p *Poller) anchor(edges []edge.Edge, cached map[string]refstate.Record, no
 	}
 	removed, err := p.edges.Unanchor()
 	if err != nil {
-		p.log.Logf("自分の PR を待つ形になった導いた辺を消せません: %v", err)
+		p.log.Logf("輪になった導いた辺を消せません: %v", err)
 	}
 	for _, e := range removed {
-		p.log.Logf("辺 %s を消しました: %s → %s (%s が %s を待つ辺と輪になるため)", e.ID, e.Before.Ref, e.After.Ref, e.Before.Ref, e.After.Ref)
+		p.log.Logf("辺 %s を消しました: %s → %s (%s が %s より前にある辺と輪になるため)", e.ID, e.Before.Ref, e.After.Ref, e.After.Ref, e.Before.Ref)
 	}
 }
 
@@ -209,7 +209,7 @@ func lonePRs(edges []edge.Edge, records map[string][]Session) []string {
 	return alone
 }
 
-// anchorAlone はどの辺にも無い PR に、出した記録の持ち主 (ちょうど 1 つで、生きているもの) から PR への辺を導く。
+// anchorAlone はどの辺にも無い PR から、出した記録の持ち主 (ちょうど 1 つで、生きているもの) への辺を導く。
 // 終了したセッションからは導かない。導いた辺はセッションの辺として tick ごとに保持期間を数え直され、セッションの
 // 終了から保持期間で消える。終了後に導くと、作業の記録より長く残る辺になる。
 func (p *Poller) anchorAlone(pr string, issued, live []Session, now time.Time) {
@@ -245,7 +245,7 @@ func (p *Poller) issuer(pr string, rec refstate.Record, issued, live []Session, 
 		return issued[0], "PR を出した記録", true
 	}
 	it, _ := ref.ParseItem(pr)
-	// 済んだ PR の辺はこの tick の sweep で消え、導く機会はここが最後になる。使い回した branch で照合すると
+	// 済んだ PR を待つ人の辺はこの tick の sweep で消え、導く機会はここが最後になる。使い回した branch で照合すると
 	// 切り替えた直後のセッションを見落とすので引き直す (#577、models/prlink の PRKept)。
 	reread := refstate.Done(rec.State)
 	var matched []Session
@@ -261,22 +261,25 @@ func (p *Poller) issuer(pr string, rec refstate.Record, issued, live []Session, 
 	return matched[0], "branch " + rec.HeadBranch, true
 }
 
-// candidates は導く候補の PR: 写しが head branch を持ち、辺の before にあり、どの辺の after にも無いもの。
+// candidates は導く候補の PR: 写しが head branch を持ち、辺の端点にあり、その PR から導いた辺が無いもの。
 func (p *Poller) candidates(edges []edge.Edge, cached map[string]refstate.Record) []string {
-	upstream := map[string]bool{}
+	derived := map[string]bool{}
 	for _, e := range edges {
-		upstream[strings.ToLower(e.After.Ref)] = true
+		if e.Derived {
+			derived[strings.ToLower(e.Before.Ref)] = true
+		}
 	}
 	seen := map[string]bool{}
 	var prs []string
 	for _, e := range edges {
-		pr := e.Before.Ref
-		if seen[pr] || upstream[strings.ToLower(pr)] || cached[pr].HeadBranch == "" {
-			continue
-		}
-		if it, ok := ref.ParseItem(pr); ok && it.Kind == "pr" {
-			seen[pr] = true
-			prs = append(prs, pr)
+		for _, pr := range []string{e.Before.Ref, e.After.Ref} {
+			if seen[pr] || derived[strings.ToLower(pr)] || cached[pr].HeadBranch == "" {
+				continue
+			}
+			if it, ok := ref.ParseItem(pr); ok && it.Kind == "pr" {
+				seen[pr] = true
+				prs = append(prs, pr)
+			}
 		}
 	}
 	sort.Strings(prs)
@@ -343,13 +346,15 @@ func (p *Poller) due(edges []edge.Edge, mentions []mention.Mention, cached map[s
 // だけでなく記録からも消し、書いた側が `edge rm` を覚えていなくても溜まらないようにする。済んだ参照が after に
 // あるだけの辺と、取りやめの参照の辺 (待っていたものは届いていないので、人が付け替えるか `edge rm` する) は残す。写しが済んだ状態に変わったときだけでなく毎回掃くので、済んだ PR へ後から書いた辺も消える
 // (閉じた参照は引き直さないため、変わったときだけだと残り続ける。models/refstate の EdgeRemoved)。
+// PR からそれを出したセッションへ導いた辺は残し、マージ後も PR をセッションにつないでおく。edges は tick の始めに
+// 読んだ辺なので、導いた印の有無は edge の Sweep が edges/.lock の中で読み直す (models/prlink の SweepLocked)。
 func (p *Poller) sweep(edges []edge.Edge, cached map[string]refstate.Record) {
 	for _, e := range edges {
 		state := cached[e.Before.Ref].State
-		if !refstate.Done(state) {
+		if !refstate.Done(state) || e.Derived {
 			continue
 		}
-		removed, err := p.edges.Remove(e.Before, e.After)
+		removed, err := p.edges.Sweep(e.Before, e.After)
 		if err != nil {
 			p.log.Logf("辺 %s を消せません: %v", e.ID, err)
 			continue

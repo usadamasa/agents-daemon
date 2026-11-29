@@ -17,7 +17,7 @@ import (
 // daemon が保持期間より長く止まっていた後に起動しても、起動の掃除と最初の tick (RunForeground の順) は、pane が見えて
 // いるセッションの作業の記録、未完了のタスク、そのセッションを端点に持つ辺を消さない。
 func TestStartup_長く止まった後の起動で生きているセッションの記録を消さない(t *testing.T) {
-	t.Skip("handoff-39: daemon を 7 日以上止めた後に起動すると、起動時の housekeep が最初の tick より先に走り、tick の touchLive が mtime を進める前に、生きているセッションの work、tasks、辺を mtime 7 日超で消す")
+	t.Skip("daemon を 7 日以上止めた後に起動すると、起動時の housekeep が最初の tick より先に走り、tick の touchLive が mtime を進める前に、生きているセッションの work、tasks、辺を mtime 7 日超で消す")
 	now := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 	client := &multiplexerfake.Client{
 		PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) {

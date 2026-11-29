@@ -116,7 +116,7 @@ func TestRecord_各日のspentはその日に増えた額になる(t *testing.T)
 
 // 累計が前の日より小さくなっても (--continue で別の累計から始まる、session ID の再利用)、どの日の spent も負にならない。
 func TestRecord_spentは負にならない(t *testing.T) {
-	t.Skip("misc-80: 日 D1 に累計 10、D2 の最初の書き込みで累計 3 だと、D2 の carried が 10 になり spent が -7 になる。")
+	t.Skip("日 D1 に累計 10、D2 の最初の書き込みで累計 3 だと、D2 の carried が 10 になり spent が -7 になる。")
 	for seed := range spendSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
 		var steps []step
@@ -140,7 +140,7 @@ func TestRecord_spentは負にならない(t *testing.T) {
 
 // 時計が前後しても (日付が戻る描画を挟んでも)、累計が減らないセッションの全日の spent の合計は最後の累計に一致する。
 func TestRecord_時計が戻ってもspentの合計は最後の累計になる(t *testing.T) {
-	t.Skip("misc-80: D2 に累計 8、時計が戻った D1 に 10、また D2 に 12 と書くと、D1 は未来の D2 を繰り越しに数えて spent 2、D2 は前の carried 0 のまま spent 12 になり、合計が 14 になる。")
+	t.Skip("D2 に累計 8、時計が戻った D1 に 10、また D2 に 12 と書くと、D1 は未来の D2 を繰り越しに数えて spent 2、D2 は前の carried 0 のまま spent 12 になり、合計が 14 になる。")
 	for seed := range spendSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
 		var steps []step
@@ -166,7 +166,7 @@ func TestRecord_時計が戻ってもspentの合計は最後の累計になる(t
 
 // 保持期間を過ぎた日の記録を消しても、残っている日の spent はその日に増えた額のままになる (保持期間より長く続くセッションでも)。
 func TestRecord_保持期間を過ぎた日を消しても残る日のspentは変わらない(t *testing.T) {
-	t.Skip("misc-81: 日 0 に累計 10、50 日後の最初の書き込みで累計 20 だと、日 0 の記録を先に消してから繰り越しを数えるので carried が 0 になり、その日の spent が 10 でなく 20 になる。")
+	t.Skip("日 0 に累計 10、50 日後の最初の書き込みで累計 20 だと、日 0 の記録を先に消してから繰り越しを数えるので carried が 0 になり、その日の spent が 10 でなく 20 になる。")
 	for seed := range spendSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
 		steps := randomSteps(r, 30)

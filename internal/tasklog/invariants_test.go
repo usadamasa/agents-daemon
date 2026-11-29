@@ -6,6 +6,7 @@ package tasklog
 // 反例が出たら seed と呼び方を出す。反例が出たらコードを直すか挙動を正当化する。性質を弱めて通さない。
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -132,14 +133,14 @@ func listHook(t *testing.T, base []byte, statuses map[string]string) []byte {
 // TaskList の tool が一覧を取った後に TaskUpdate が status を変えると、2 つの hook がどちらの順で届いても、記録の status は
 // TaskUpdate の後の値になる (古い一覧が status を巻き戻さない)。
 func TestIngest_古いTaskListの一覧が後のTaskUpdateのstatusを巻き戻さない(t *testing.T) {
-	t.Skip("handoff-27: 一覧を取った後の TaskUpdate (status=completed) の hook が先に書き、古い一覧 (pending) の TaskList の hook が後から書くと、sync が一覧の status で上書きして completed を pending に巻き戻す")
+	t.Skip("一覧を取った後の TaskUpdate (status=completed) の hook が先に書き、古い一覧 (pending) の TaskList の hook が後から書くと、sync が一覧の status で上書きして completed を pending に巻き戻す")
 	checkStaleList(t, []string{"in_progress", "completed"})
 }
 
 // TaskList の tool が一覧を取った後に TaskUpdate がタスクを消すと、2 つの hook がどちらの順で届いても、消したタスクの記録は
 // 残らない (古い一覧が作り直さない)。
 func TestIngest_古いTaskListの一覧が消したタスクを作り直さない(t *testing.T) {
-	t.Skip("handoff-27: 一覧を取った後の TaskUpdate (status=deleted) の hook が先に記録を消し、古い一覧の TaskList の hook が後から書くと、一覧に載ったそのタスクを sync が base から作り直す")
+	t.Skip("一覧を取った後の TaskUpdate (status=deleted) の hook が先に記録を消し、古い一覧の TaskList の hook が後から書くと、一覧に載ったそのタスクを sync が base から作り直す")
 	checkStaleList(t, []string{"deleted"})
 }
 
@@ -192,7 +193,7 @@ func checkStaleList(t *testing.T, statuses []string) {
 // 同じタスクへの 2 つの TaskUpdate の addBlockedBy は、片方が読んでから書くまでの間にもう片方が書いても、両方とも
 // 記録に残る。
 func TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る(t *testing.T) {
-	t.Skip("handoff-28: 同じタスクへ addBlockedBy=[a] の hook が記録を読んだ後、書く前に addBlockedBy=[b] の hook が書くと、[a] の hook が読んだ空の blocked_by に a を足して上書きし、b が記録から消える")
+	t.Skip("同じタスクへ addBlockedBy=[a] の hook が記録を読んだ後、書く前に addBlockedBy=[b] の hook が書くと、[a] の hook が読んだ空の blocked_by に a を足して上書きし、b が記録から消える")
 	base := fixture(t, "task-create-alpha")
 	dir := t.TempDir()
 	other := t.TempDir() // cwd を移した先 (鍵を求め直す)
@@ -220,7 +221,7 @@ func TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る(
 
 // TaskList の一覧を取った時点で記録にあり、一覧に無いタスクは、sync の後に残らない。
 func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消える(t *testing.T) {
-	t.Skip("handoff-29: 一覧が空 (または一覧の最大の id より大きい id の記録がある) と、sync は一覧の最大の id より大きい記録を一覧の後に作られたものとみなして残す。空の一覧では newest=0 になり、どの記録も消えない")
+	t.Skip("一覧が空 (または一覧の最大の id より大きい id の記録がある) と、sync は一覧の最大の id より大きい記録を一覧の後に作られたものとみなして残す。空の一覧では newest=0 になり、どの記録も消えない")
 	base := fixture(t, "task-create-alpha")
 	emptyListed := false
 	defer func() {
@@ -253,7 +254,7 @@ func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消�
 // 空になったセッションのディレクトリを Prune が消すのと、そのセッションの最初の TaskCreate の hook が交錯しても、
 // hook はエラーにならず記録が残る。
 func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *testing.T) {
-	t.Skip("handoff-32: 最初の TaskCreate の hook が MkdirAll でセッションのディレクトリを作った後、CreateTemp の前に Prune が空のディレクトリを消すと、CreateTemp が失敗して hook がエラーで返り、記録を落とす (数千回の交錯で数百回目に起きる)")
+	t.Skip("最初の TaskCreate の hook が MkdirAll でセッションのディレクトリを作った後、CreateTemp の前に Prune が空のディレクトリを消すと、CreateTemp が失敗して hook がエラーで返り、記録を落とす (数千回の交錯で数百回目に起きる)")
 	base := fixture(t, "task-create-alpha")
 	const rounds = 3000
 	for round := range rounds {
@@ -296,7 +297,7 @@ func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *
 
 // 終了の確認を通った後に、同じ session ID のセッション (resume) がタスクの記録を書いたら、Dismiss はその記録を消さない。
 func TestDismiss_終了の確認の後に書かれた記録を消さない(t *testing.T) {
-	t.Skip("handoff-22: 終了の確認が通った直後に同じ session_id の resume が TaskUpdate を書くと、確認と削除が別々なので、Dismiss がその書き込みごとタスクの記録を消す")
+	t.Skip("終了の確認が通った直後に同じ session_id の resume が TaskUpdate を書くと、確認と削除が別々なので、Dismiss がその書き込みごとタスクの記録を消す")
 	base := fixture(t, "task-create-alpha")
 	s := quietStore(t.TempDir())
 	mustIngestAt(t, s, createHook(t, base, "1"), t0)
@@ -314,7 +315,7 @@ func TestDismiss_終了の確認の後に書かれた記録を消さない(t *te
 
 // ファイル名に使えると判定した session ID の hook の記録は、tasks/ の下のそのセッションのディレクトリにだけ書かれる。
 func TestIngest_session_IDの記録はtasksの下のセッションのディレクトリに収まる(t *testing.T) {
-	t.Skip("handoff-98: session_id が .. だと pattern ^[A-Za-z0-9._-]+$ を通り、Join(tasks, ..) が state ディレクトリそのものになって、Ingest が <state>/<task_id>.json を書く (. なら tasks/ の直下に書く)")
+	t.Skip("session_id が .. だと pattern ^[A-Za-z0-9._-]+$ を通り、Join(tasks, ..) が state ディレクトリそのものになって、Ingest が <state>/<task_id>.json を書く (. なら tasks/ の直下に書く)")
 	base := fixture(t, "task-create-alpha")
 	const letters = "abcXYZ019._-"
 	for seed := range 300 {
@@ -349,6 +350,180 @@ func TestIngest_session_IDの記録はtasksの下のセッションのディレ�
 		})
 		if err != nil {
 			t.Fatalf("seed %d: %v", seed, err)
+		}
+	}
+}
+
+// prunedFile は Prune の性質のテストで置く記録 1 つ。status が空なら TodoWrite のリスト。
+type prunedFile struct {
+	session, id, status string
+	age                 time.Duration
+	endpoint            bool
+}
+
+func (f prunedFile) String() string {
+	return fmt.Sprintf("%s/%s(%s,%s,endpoint=%v)", f.session, f.id, f.status, f.age, f.endpoint)
+}
+
+// Prune の後に記録が残るかは、status、mtime からの経過、セッションの keepCompleted、辺の端点かで決まる。完了したタスクは
+// keepCompleted のセッションなら経過によらず残り、辺の端点なら Retention まで、それ以外は CompletedRetention まで残る。
+// 未完了のタスクと TodoWrite のリストは Retention まで残る。残る記録の無いセッションのディレクトリは消える。
+func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(t *testing.T) {
+	// 経過は保持期間の境目から 1 時間離して取り、境目の等号には立ち入らない。
+	ages := []time.Duration{time.Hour, CompletedRetention - time.Hour, CompletedRetention + time.Hour, Retention - time.Hour, Retention + time.Hour}
+	statuses := []string{"pending", "in_progress", "completed"}
+	now := t0.Add(30 * 24 * time.Hour)
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), 30)) // #nosec G115 -- seed は非負
+		s := quietStore(t.TempDir())
+		useKeep, useEndpoint := r.IntN(4) != 0, r.IntN(4) != 0
+		keep := map[string]bool{}
+		var files []prunedFile
+		var sessions []string
+		for si := range 1 + r.IntN(3) {
+			session := "s" + strconv.Itoa(si)
+			sessions = append(sessions, session)
+			keep[session] = useKeep && r.IntN(2) == 0
+			if err := os.MkdirAll(filepath.Join(s.Dir, session), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			for ti := range r.IntN(5) {
+				files = append(files, prunedFile{session, strconv.Itoa(ti + 1), statuses[r.IntN(len(statuses))], ages[r.IntN(len(ages))], useEndpoint && r.IntN(2) == 0})
+			}
+			if r.IntN(2) == 0 {
+				files = append(files, prunedFile{session: session, id: "todos", age: ages[r.IntN(len(ages))]})
+			}
+		}
+		for _, f := range files {
+			path := filepath.Join(s.Dir, f.session, f.id+".json")
+			data := fmt.Sprintf(`{"id":%q,"session_id":%q,"status":%q}`, f.id, f.session, f.status)
+			if f.status == "" {
+				data = fmt.Sprintf(`{"session_id":%q,"todos":[]}`, f.session)
+			}
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			setMtime(t, path, now.Add(-f.age))
+		}
+		var keepFn func(string) bool
+		if useKeep {
+			keepFn = func(session string) bool { return keep[session] }
+		}
+		var endpointFn func(string, string) bool
+		if useEndpoint {
+			endpointFn = func(session, id string) bool {
+				return slices.ContainsFunc(files, func(f prunedFile) bool { return f.session == session && f.id == id && f.endpoint })
+			}
+		}
+
+		removed, err := s.Prune(now, keepFn, endpointFn)
+		if err != nil {
+			t.Fatalf("seed %d (%v, keep=%v): Prune() error = %v", seed, files, keep, err)
+		}
+		wantRemoved := 0
+		alive := map[string]bool{}
+		for _, f := range files {
+			var want bool
+			switch {
+			case f.status != "completed":
+				want = f.age < Retention
+			case keep[f.session]:
+				want = true
+			case f.endpoint:
+				want = f.age < Retention
+			default:
+				want = f.age < CompletedRetention
+			}
+			_, statErr := os.Stat(filepath.Join(s.Dir, f.session, f.id+".json"))
+			if got := statErr == nil; got != want {
+				t.Fatalf("seed %d (%v, keep=%v): %v が残ったか = %v, want %v", seed, files, keep, f, got, want)
+			}
+			if want {
+				alive[f.session] = true
+			} else {
+				wantRemoved++
+			}
+		}
+		if removed != wantRemoved {
+			t.Fatalf("seed %d (%v, keep=%v): Prune() = %d, want 消えたファイルの数 %d", seed, files, keep, removed, wantRemoved)
+		}
+		for _, session := range sessions {
+			_, statErr := os.Stat(filepath.Join(s.Dir, session))
+			if exists := statErr == nil; exists != alive[session] {
+				t.Fatalf("seed %d (%v, keep=%v): セッション %s のディレクトリが残ったか = %v, want %v", seed, files, keep, session, exists, alive[session])
+			}
+		}
+	}
+}
+
+// どの順で TaskCreate、TaskUpdate (deleted を含む)、TaskList の hook を記録しても、タスクの記録のファイル名は
+// <中の id>.json になる。
+func TestIngest_タスクの記録のファイル名は中のidと一致する(t *testing.T) {
+	base := fixture(t, "task-create-alpha")
+	ids := []string{"1", "2", "3", "10", "a", "b-2", "X_y"}
+	statuses := []string{"pending", "in_progress", "completed", "deleted"}
+	for seed := range 200 {
+		r := rand.New(rand.NewPCG(uint64(seed), 33)) // #nosec G115 -- seed は非負
+		s := quietStore(t.TempDir())
+		if err := os.MkdirAll(s.Dir, 0o750); err != nil { // 何も書かない列でも走査できるよう、tasks/ を先に作る
+			t.Fatal(err)
+		}
+		var calls []string
+		for i := range 1 + r.IntN(10) {
+			id := ids[r.IntN(len(ids))]
+			session := []string{fixtureSession, "other"}[r.IntN(2)]
+			in := withSession(t, base, session)
+			var hook []byte
+			switch r.IntN(4) {
+			case 0:
+				calls = append(calls, session+" create "+id)
+				hook = createHook(t, in, id)
+			case 1:
+				status := statuses[r.IntN(len(statuses))]
+				calls = append(calls, session+" update "+id+"="+status)
+				hook = updateHook(t, in, map[string]any{"taskId": id, "status": status})
+			case 2:
+				calls = append(calls, session+" update "+id+" addBlockedBy")
+				hook = updateHook(t, in, map[string]any{"taskId": id, "subject": "s" + id, "addBlockedBy": []string{ids[r.IntN(len(ids))]}})
+			default:
+				var listed []map[string]any
+				var listedIDs []string
+				for _, x := range ids {
+					if r.IntN(3) == 0 {
+						listedIDs = append(listedIDs, x)
+						listed = append(listed, map[string]any{"id": x, "subject": "task " + x, "status": statuses[r.IntN(3)], "blockedBy": []string{}})
+					}
+				}
+				calls = append(calls, fmt.Sprintf("%s list %v", session, listedIDs))
+				hook = withTool(t, in, "TaskList", map[string]any{}, map[string]any{"tasks": listed})
+			}
+			if _, err := s.Ingest(hook, t0.Add(time.Duration(i)*time.Second)); err != nil {
+				t.Fatalf("seed %d (%v): Ingest() error = %v", seed, calls, err)
+			}
+		}
+		err := filepath.WalkDir(s.Dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			name := d.Name()
+			if name == todosFile || name[0] == '.' || filepath.Ext(name) != ".json" {
+				return nil
+			}
+			data, err := os.ReadFile(path) // #nosec G304 -- t.TempDir() の下
+			if err != nil {
+				return err
+			}
+			var task record.Task
+			if err := json.Unmarshal(data, &task); err != nil {
+				return fmt.Errorf("%s を読めない: %w", path, err)
+			}
+			if want := strings.TrimSuffix(name, ".json"); task.ID != want {
+				return fmt.Errorf("%s の中の id = %q, want ファイル名の %q", path, task.ID, want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("seed %d (%v): %v", seed, calls, err)
 		}
 	}
 }

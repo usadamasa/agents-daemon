@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NODE_H, NODE_W, layout } from "../src/layout.js";
+import { MARGIN_X, MARGIN_Y, NODE_H, NODE_W, layout } from "../src/layout.js";
+import { fitEdges } from "../src/ports.js";
 import { SEEDS, forSeeds, randomFigure } from "./random.js";
+
+const EPS = 1e-6;
 
 const rect = (b) => ({ left: b.x - b.width / 2, right: b.x + b.width / 2, top: b.y - b.height / 2, bottom: b.y + b.height / 2 });
 const describe = (fig) => JSON.stringify({ frames: fig.tree.frames.map((f) => [f.key, f.parent]), parentOf: [...fig.tree.parentOf], links: fig.links.map((l) => [l.before, l.after]), depth: [...fig.depth] });
@@ -185,5 +188,73 @@ test("layout: 別々の区切りから 1 つの区切りの同じ段へ入る 1 
     const bySource = [...fig.cross].sort((a, b) => pos.get(a.before).x - pos.get(b.before).x);
     const xs = bySource.map((l) => pos.get(l.after).x);
     assert.deepEqual(xs, [...xs].sort((a, b) => a - b), `${JSON.stringify(bySource.map((l) => [l.before, pos.get(l.before).x, l.after, pos.get(l.after).x]))} ${describe(fig)}`);
+  });
+});
+
+// 待ちの輪を含む任意の図で、ノードの箱どうしは重ならない。箱は図の大きさ (width、height) の内側にあり、dagre の辺の
+// 点列は余白 (MARGIN_X、MARGIN_Y) の内側に収まる。はみ出した点列は図の外へ切れて描かれる (#405)。
+test("layout: 任意の図で、ノードの箱は重ならず、箱は図の内側に、辺の点列は余白の内側に収まる", () => {
+  forSeeds(SEEDS, (r) => {
+    const fig = randomFigure(r, { cycles: r.bool(0.3) });
+    const input = describe(fig);
+    const { g, pos, width, height } = layout(fig.tree, fig.links, fig.depth);
+    const boxes = fig.tree.nodes.map((n) => [n.key, rect({ ...pos.get(n.key), width: NODE_W, height: NODE_H })]);
+    for (const [i, [a, p]] of boxes.entries()) {
+      assert.ok(p.left >= 0 && p.top >= 0 && p.right <= width && p.bottom <= height, `${a} ${JSON.stringify(p)} が ${width}x${height} の外 ${input}`);
+      for (const [b, q] of boxes.slice(i + 1)) {
+        const overlap = p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+        assert.ok(!overlap, `${a} と ${b} の箱が重なる ${input}`);
+      }
+    }
+    for (const e of g.edges()) {
+      for (const pt of g.edge(e).points) {
+        const ok = pt.x >= MARGIN_X - EPS && pt.x <= width - MARGIN_X + EPS && pt.y >= MARGIN_Y - EPS && pt.y <= height - MARGIN_Y + EPS;
+        assert.ok(ok, `${e.v}>${e.w} の点 ${JSON.stringify(pt)} が余白の外 (${width}x${height}) ${input}`);
+      }
+    }
+  });
+});
+
+// depth に無いノードがあっても layout は投げない。段を 0 として扱い、dagre へ渡す辺とその段の決め方が揃う。
+// dagre の辺の minlen を段が満たさないと layout が落ち、図が更新されなくなる。
+test("layout: depth に段の無いノードを含む図でも投げない", () => {
+  forSeeds(SEEDS, (r) => {
+    const fig = randomFigure(r, { cycles: r.bool(0.3) });
+    for (const n of fig.tree.nodes) if (r.bool(0.3)) fig.depth.delete(n.key);
+    const input = describe(fig);
+    assert.doesNotThrow(() => layout(fig.tree, fig.links, fig.depth), input);
+  });
+});
+
+// fakeGraph は fitEdges が読む dagre の graph の口だけを持つ写し。
+const fakeGraph = (label, nodes, edges) => ({
+  graph: () => label,
+  nodes: () => [...nodes.keys()],
+  node: (v) => nodes.get(v),
+  edges: () => edges.map((_, i) => i),
+  edge: (i) => edges[i],
+});
+
+// fitEdges は図を縮めず、辺の点列を余白の内側へ収め、ノードと点列を同じだけ動かす (相対の位置を変えない)。
+test("fitEdges: 図を縮めず、点列を余白の内側に収め、ノードと点列を同じだけ動かす", () => {
+  forSeeds(SEEDS, (r) => {
+    const label = { width: r.int(2 * MARGIN_X, 2000), height: r.int(2 * MARGIN_Y, 1500) };
+    const coord = () => ({ x: r.int(-500, 2500), y: r.int(-500, 2000) });
+    const nodes = new Map(Array.from({ length: r.int(1, 5) }, (_, i) => [`n${i}`, coord()]));
+    const edges = Array.from({ length: r.int(0, 5) }, () => ({ points: Array.from({ length: r.int(2, 5) }, coord) }));
+    const before = { ...label };
+    const input = JSON.stringify({ label, nodes: [...nodes], edges });
+    const first = nodes.get("n0");
+    const rel = (p) => ({ x: p.x - first.x, y: p.y - first.y });
+    const relBefore = edges.map((e) => e.points.map(rel));
+    fitEdges(fakeGraph(label, nodes, edges), MARGIN_X, MARGIN_Y);
+    assert.ok(label.width >= before.width && label.height >= before.height, `縮んだ ${JSON.stringify(label)} ${input}`);
+    for (const e of edges) {
+      for (const p of e.points) {
+        const ok = p.x >= MARGIN_X - EPS && p.x <= label.width - MARGIN_X + EPS && p.y >= MARGIN_Y - EPS && p.y <= label.height - MARGIN_Y + EPS;
+        assert.ok(ok, `点 ${JSON.stringify(p)} が余白の外 ${JSON.stringify(label)} ${input}`);
+      }
+    }
+    assert.deepEqual(edges.map((e) => e.points.map(rel)), relBefore, input);
   });
 });

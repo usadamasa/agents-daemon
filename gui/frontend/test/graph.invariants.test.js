@@ -52,6 +52,26 @@ function randomData(r) {
   };
 }
 
+// view の辺の両端は、完了を出すか隠すかに依らず view.nodes にあり、段 (depth) を持つ。folded の無い JSON と
+// folded.nodes の無い JSON (古いバイナリ) でも同じ。端の欠けた辺は描くときに位置を引けず、図の描画が落ちる。
+test("view: 完了の表示と folded の有無に依らず、辺の両端は view のノードにあり段を持つ", () => {
+  forSeeds(SEEDS, (r) => {
+    const data = randomData(r);
+    const variant = r.pick(["folded", "none", "links-only"]);
+    if (variant === "none") delete data.folded;
+    if (variant === "links-only") data.folded = { links: data.folded.links };
+    const input = JSON.stringify({ variant, data });
+    for (const showCompleted of [true, false]) {
+      const { nodes, links, depth } = new Graph(data).view(showCompleted);
+      const keys = new Set(nodes.map((n) => n.key));
+      for (const l of links) {
+        assert.ok(keys.has(l.before) && keys.has(l.after), `${l.before}>${l.after} の端が nodes に無い showCompleted=${showCompleted} ${input}`);
+        assert.ok(depth.has(l.before) && depth.has(l.after), `${l.before}>${l.after} の端に段が無い showCompleted=${showCompleted} ${input}`);
+      }
+    }
+  });
+});
+
 // 完了を隠した図の段は 0 から最大まで欠番が無く、描く辺はどれも段を下へ進む。段が空くと、空いた段をまたぐ辺の
 // 端が 1 点に集まる (#395、#413)。
 test("view: 完了を隠した図の段は 0 から最大まで欠番が無く、描く辺はどれも段を下へ進む (#395)", () => {

@@ -158,7 +158,7 @@ teardown() {
 # cache の stamp の version は下がらない。新しい plugin が建てた cache へ、古い version の checkout から build を打っても、
 # バイナリと stamp を古いものへ戻さない。
 @test "古い version のソースから建てても cache の stamp の version を下げない" {
-  skip "misc-49: build-daemon.sh は cache の stamp と比べずに建てるので、stamp が 9999.1231.9 の cache で plugin.json の version から建てると、バイナリと stamp がともにその古い version に下がる。"
+  skip "build-daemon.sh は cache の stamp と比べずに建てるので、stamp が 9999.1231.9 の cache で plugin.json の version から建てると、バイナリと stamp がともにその古い version に下がる。"
   make_fake_daemon "$TEST_TMPDIR/newer-daemon.calls" "$BIN"
   printf '%s\n' "9999.1231.9" >"$STAMP"
 
@@ -208,7 +208,7 @@ claimer() {
 
 # 同時の build のうち lock を取れるのは 1 つだけ。2 つの build が同じ残骸の lock を見ても、両方は取れない。
 @test "残骸の lock を 2 つの build が同時に見ても、lock を取れるのは 1 つだけ" {
-  skip "misc-50: A と B が同じ残骸を見て、A が release_lock と take_lock で取り直した後に B の release_lock が A の lock を消し、B も take_lock で取る。"
+  skip "A と B が同じ残骸を見て、A が release_lock と take_lock で取り直した後に B の release_lock が A の lock を消し、B も take_lock で取る。"
   local dead_pid sync="$TEST_TMPDIR/sync" won
   dead_pid=$(bash -c 'printf "%s" "$$"')
   mkdir -p "$LOCK" "$sync"

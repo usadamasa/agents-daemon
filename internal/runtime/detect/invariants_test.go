@@ -197,10 +197,120 @@ func TestClassifyTurn_上限の判定はtranscriptの末尾の会話のentryだ�
 	}
 }
 
+// screenPart は画面に置く通知 1 つ。lines は隣り合わせに置く行 (折り返した通知は 2 行)。
+type screenPart struct {
+	name  string
+	lines []string
+}
+
+// 本体の通知の部品。文言は fuzzScreens と同じ本物の形で、ここでは優先順位だけを見る。
+var (
+	partRetrying = []screenPart{
+		{"retrying", []string{"⚠ Session limit reached · Retrying in 3h 12m (5pm) · attempt 4/10"}},
+		{"retrying (折り返し)", []string{"⚠ Session limit reached · Retrying in 3h 12m (5pm) ·", "attempt 4/10"}},
+	}
+	partArmed = []screenPart{
+		{"armed", []string{"Usage limit reached · continuing automatically at 5:00pm · esc or type to cancel"}},
+		{"armed (通知欄)", []string{"⚠ Usage limit reached", "  continuing automatically at 5pm"}},
+	}
+	partStoodDown   = screenPart{"取り消し", []string{"Automatic continue cancelled"}}
+	partResumeReady = []screenPart{
+		{"resume-ready", []string{"Usage limit has reset · press enter to continue"}},
+		{"resume-ready (通知欄)", []string{"  ⚠ Your usage limit has reset", "      Press enter to continue"}},
+	}
+	partLowerPrio  = screenPart{"lower-priority", []string{"Continuing now at lower priority until your limit resets at 5pm."}}
+	partLowerEnded = screenPart{"lower-priority の終わり", []string{"Lower-priority mode ended"}}
+	screenFillers  = []string{"", "❯ ", "$ ls -la", "tool output line", "⏺ Done.", "────────"}
+)
+
+// 画面の通知欄の判定は、通知の組み合わせに対して優先順位 (retrying、取り消しの無い armed、resume-ready、
+// 終わりの無い lower-priority) で決まる。通知の並ぶ順、間の行、行の前後の空白、行を包む色のエスケープでは変わらない。
+// 期待値は部品に付けた名前から決め、正規表現の判定を計算し直さない。
+func TestClassifyScreen_通知の優先順位は並びと飾りに依らない(t *testing.T) {
+	reached := map[Hint]bool{}
+	for seed := range 3000 {
+		r := rand.New(rand.NewPCG(uint64(seed), 8)) // #nosec G115 -- seed は非負
+		var parts []screenPart
+		has := func(p bool, part screenPart) bool {
+			if p {
+				parts = append(parts, part)
+			}
+			return p
+		}
+		retrying := has(r.IntN(4) == 0, partRetrying[r.IntN(len(partRetrying))])
+		armed := has(r.IntN(3) == 0, partArmed[r.IntN(len(partArmed))])
+		stoodDown := has(r.IntN(3) == 0, partStoodDown)
+		resumeReady := has(r.IntN(3) == 0, partResumeReady[r.IntN(len(partResumeReady))])
+		lowerActive := has(r.IntN(3) == 0, partLowerPrio)
+		lowerEnded := has(r.IntN(3) == 0, partLowerEnded)
+		var want Hint
+		switch {
+		case retrying:
+			want = HintNativeRetrying
+		case armed && !stoodDown:
+			want = HintNativeArmed
+		case resumeReady:
+			want = HintResumeReady
+		case lowerActive && !lowerEnded:
+			want = HintLowerPriority
+		default:
+			want = HintNone
+		}
+
+		r.Shuffle(len(parts), func(i, j int) { parts[i], parts[j] = parts[j], parts[i] })
+		var lines []string
+		for _, p := range parts {
+			// 部品の間に無関係な行を挟む。部品の中の行 (折り返し) は隣り合わせのまま。
+			for range r.IntN(4) {
+				lines = append(lines, screenFillers[r.IntN(len(screenFillers))])
+			}
+			for _, l := range p.lines {
+				lines = append(lines, decorateLine(r, l))
+			}
+		}
+		for range r.IntN(3) {
+			lines = append(lines, screenFillers[r.IntN(len(screenFillers))])
+		}
+		screen := strings.Join(lines, "\n")
+		names := make([]string, len(parts))
+		for i, p := range parts {
+			names[i] = p.name
+		}
+		// 全行を読む (0) か、画面の行数以上を読む。
+		n := 0
+		if r.IntN(2) == 0 {
+			n = len(lines) + r.IntN(5)
+		}
+		if got := ClassifyScreen(screen, n); got != want {
+			t.Fatalf("seed %d 通知=%q: ClassifyScreen = %v, want %v\n  screen=%q", seed, names, got, want, screen)
+		}
+		reached[want] = true
+	}
+	for h := HintNone; h <= HintLowerPriority; h++ {
+		if !reached[h] {
+			t.Errorf("%v に一度も至らなかった (入力の生成を見直す)", h)
+		}
+	}
+}
+
+// decorateLine は行の前に空白を、後ろに空白を、行全体に色のエスケープ (CSI) を付ける。
+func decorateLine(r *rand.Rand, line string) string {
+	if r.IntN(3) == 0 {
+		line = strings.Repeat(" ", 1+r.IntN(3)) + line
+	}
+	if r.IntN(3) == 0 {
+		line += strings.Repeat(" ", 1+r.IntN(3))
+	}
+	if r.IntN(3) == 0 {
+		line = "\x1b[1;33m" + line + "\x1b[0m"
+	}
+	return line
+}
+
 // 画面の通知欄の判定は、通知欄より上の行に閉じていないエスケープの開始があっても変わらない
 // (エスケープの除去が行をまたいで通知欄の行を消さない)。
 func TestClassifyScreen_閉じていないエスケープが下の行の判定を変えない(t *testing.T) {
-	t.Skip("runtime-50: 通知欄より上の行に ESC `]` があり、下の行に BEL があると、OSC の除去が改行をまたいで間の通知欄を消し、" +
+	t.Skip("通知欄より上の行に ESC `]` があり、下の行に BEL があると、OSC の除去が改行をまたいで間の通知欄を消し、" +
 		"`Usage limit has reset · press enter to continue` の画面が none になる。")
 	openers := []string{"\x1b]", "\x1bP", "\x1b_", "\x1bX", "\x1b^"}
 	terminators := []string{"\x07", "\x1b\\"}

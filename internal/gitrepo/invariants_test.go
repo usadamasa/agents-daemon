@@ -28,7 +28,7 @@ func isolatedGit(t *testing.T) func(dir string, args ...string) {
 
 // 最初のコミットの前でも後でも、リポジトリの main worktree とその下のディレクトリの Repo は、どちらも main worktree のパスになる。
 func TestLocate_コミット前のリポジトリでもmain_worktreeになる(t *testing.T) {
-	t.Skip("misc-78: 最初のコミットの前のリポジトリでは `rev-parse --abbrev-ref HEAD` が失敗して Locate がゼロ値を返し、Key が cwd ごとに別になる。")
+	t.Skip("最初のコミットの前のリポジトリでは `rev-parse --abbrev-ref HEAD` が失敗して Locate がゼロ値を返し、Key が cwd ごとに別になる。")
 	git := isolatedGit(t)
 	for _, born := range []bool{true, false} {
 		root, err := filepath.EvalSymlinks(t.TempDir())
@@ -54,7 +54,7 @@ func TestLocate_コミット前のリポジトリでもmain_worktreeになる(t 
 
 // submodule の中の Repo は、その submodule の main worktree (作業ツリーのパス) になる。
 func TestLocate_submoduleの中ではその作業ツリーになる(t *testing.T) {
-	t.Skip("misc-78: submodule の common dir は superproject の .git/modules/<name> で、名前が .git でないので Repo が作業ツリーではなく .git/modules/<name> になる。")
+	t.Skip("submodule の common dir は superproject の .git/modules/<name> で、名前が .git でないので Repo が作業ツリーではなく .git/modules/<name> になる。")
 	git := isolatedGit(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -87,7 +87,7 @@ func randomRemote(r *rand.Rand) string {
 
 // ownerRepo が返すのは空か `owner/repo` で、owner と repo はどちらも空でも `.` でも `..` でもない。
 func TestOwnerRepo_owner_repoの各要素はパスの名前になる(t *testing.T) {
-	t.Skip("misc-79: `https://github.com/../..` に対して `../..` を返す (`[\\w.-]+` が `..` にも当たる)。")
+	t.Skip("`https://github.com/../..` に対して `../..` を返す (`[\\w.-]+` が `..` にも当たる)。")
 	fixed := []string{"https://github.com/../..", "git@github.com:./.git"}
 	for seed := range 2000 {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負

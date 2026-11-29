@@ -9,7 +9,7 @@ import (
 
 // installed_plugins.json の中身が同じなら、installed が返す install は何度呼んでも同じ (map の走査順に依らない)。
 func TestInstalled_同じ記録から毎回同じinstallを返す(t *testing.T) {
-	t.Skip("runtime-44: `agents-daemon@a` と `agents-daemon@b` の 2 つの install が並ぶと、map の走査順で " +
+	t.Skip("`agents-daemon@a` と `agents-daemon@b` の 2 つの install が並ぶと、map の走査順で " +
 		"返す id と installPath が呼ぶたびに変わる。")
 	markets := []string{"a", "b", "c", "usadamasa", "local"}
 	for seed := range 100 {

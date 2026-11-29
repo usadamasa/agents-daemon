@@ -47,7 +47,7 @@ var durationFields = []struct {
 
 // Load が採った秒数・分数は、使う側が単位を掛けて time.Duration にしても溢れず、負にならない。
 func TestLoad_時間の設定はDurationにしても溢れない(t *testing.T) {
-	t.Skip("runtime-23: `pollIntervalSeconds: 9223372037` (下限 1 だけを見る) などの大きい値を Load がそのまま採り、" +
+	t.Skip("`pollIntervalSeconds: 9223372037` (下限 1 だけを見る) などの大きい値を Load がそのまま採り、" +
 		"time.Duration に秒を掛けると int64 を溢れて負になる。")
 	edges := []int{1, 59, 3600, 9223372037, 153722868, math.MaxInt32, 9223372036, math.MaxInt64}
 	for seed := range 200 {
@@ -76,7 +76,7 @@ func TestLoad_時間の設定はDurationにしても溢れない(t *testing.T) {
 
 // Load が採った retryMessage は、送った後に入力行へエコーされても、待機明けの通知欄の判定を変えない。
 func TestLoad_再開の文面は通知欄の判定に一致しない(t *testing.T) {
-	t.Skip("runtime-51: `retryMessage: \"usage limit has reset, press enter to continue\"` を Load が採り、" +
+	t.Skip("`retryMessage: \"usage limit has reset, press enter to continue\"` を Load が採り、" +
 		"入力行へエコーされたその文面を ClassifyScreen が resume-ready と読む。")
 	messages := []string{
 		"usage limit has reset, press enter to continue",

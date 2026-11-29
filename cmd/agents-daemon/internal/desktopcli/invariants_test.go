@@ -25,7 +25,7 @@ func (h *openCheckHost) NewSession(ctx context.Context, label, cwd string, argv 
 // resume が rex で開き直すのは、開き直す時点で同じセッションが Desktop で開いていないときだけ
 // (同じセッションを 2 つの process で開かない)。
 func TestResume_Desktopで開いているセッションを開き直さない(t *testing.T) {
-	t.Skip("runtime-103: Find が Desktop のセッションを閉じていると読んだ直後に、利用者が Desktop で同じセッションを開くと、" +
+	t.Skip("Find が Desktop のセッションを閉じていると読んだ直後に、利用者が Desktop で同じセッションを開くと、" +
 		"resume は確かめ直さずに rex で開き直し、同じセッションが 2 つの process で開く。")
 	// Find の 1 回目は閉じている。その後に Desktop で開いた (process が生きている)。
 	calls := 0

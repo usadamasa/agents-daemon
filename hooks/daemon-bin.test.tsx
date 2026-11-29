@@ -32,7 +32,7 @@ function world(on: On, env: Record<string, string>) {
 }
 
 // test の kit に skip が無いので、本物の反例の入力はこの文面を置いて本体を飛ばす。
-const HOME_UNSET_SKIP = 'misc-44: HOME と XDG_CACHE_HOME が未設定だと、daemonBin が `${undefined}/.cache` をそのまま繋いで undefined/.cache/agents-daemon/bin/agents-daemon (相対パス) を返す。'
+const HOME_UNSET_SKIP = 'HOME と XDG_CACHE_HOME が未設定だと、daemonBin が `${undefined}/.cache` をそのまま繋いで undefined/.cache/agents-daemon/bin/agents-daemon (相対パス) を返す。'
 
 const ENVS: Record<string, string>[] = [{ HOME: '/home/u' }, { HOME: '/home/u', XDG_CACHE_HOME: '/xdg/cache' }, { XDG_CACHE_HOME: '/xdg/cache' }, {}]
 

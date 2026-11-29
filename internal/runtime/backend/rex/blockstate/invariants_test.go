@@ -4,6 +4,7 @@ package blockstate
 // 同じ seed で再現できる。
 
 import (
+	"errors"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -162,7 +163,7 @@ func TestCache_child_exitedが最後なら前景は空になる(t *testing.T) {
 // pane が Claude Code の record から状態 (AgentStatus) を取るのは、root の record の owner の pid が前景の process の pid と
 // 等しく、どちらも 0 でないときだけ。pid の欄が欠けた record と process の組 (0 と 0) では record を使わない。
 func TestToPane_recordを使うのはownerと前景のpidが0でなく一致するときだけ(t *testing.T) {
-	t.Skip("runtime-87: record に owner.pid が無く (0)、process の応答の foreground にも pid が無い (0) と、" +
+	t.Skip("record に owner.pid が無く (0)、process の応答の foreground にも pid が無い (0) と、" +
 		"0 == 0 で前景の record と読み、SIGKILL 後の素の shell に残った done の record から Claude の pane と判定する。")
 	pids := []int{0, pidOwn, pidOwnShell}
 	argv0s := []string{"zsh", "claude"}
@@ -191,7 +192,7 @@ func TestToPane_recordを使うのはownerと前景のpidが0でなく一致す�
 // Apply が error を返した行は、cache の pane を変えない。読まない type の行と、cache に無い block の event は
 // error にせず、pane を変えない。
 func TestCache_Applyが退けた行と読み捨てる行はpaneを変えない(t *testing.T) {
-	t.Skip("runtime-85: process_changed の payload の型が一部だけ崩れる (`{\"foreground\":{\"pid\":\"x\",\"argv0\":\"claude\"}}`) と、" +
+	t.Skip("process_changed の payload の型が一部だけ崩れる (`{\"foreground\":{\"pid\":\"x\",\"argv0\":\"claude\"}}`) と、" +
 		"json.Unmarshal が argv0 だけを前景へ書いてから error を返し、pane が変わる。")
 	broken := []string{
 		`{`,
@@ -249,6 +250,66 @@ func TestCache_Applyが退けた行と読み捨てる行はpaneを変えない(t
 				t.Fatalf("seed %d: 読み捨てる行 %s を error にした: %v", seed, line, err)
 			case kind != 0 && !reflect.DeepEqual(before, after):
 				t.Fatalf("seed %d: 退けたか読み捨てた行 %s で pane が %+v から %+v に変わった (行の列 %v)", seed, line, before, after, lines)
+			}
+		}
+	}
+}
+
+// PutView と PutViewFailure と session_destroyed をどう並べても、pane の Location は、その session に置いた view のうち
+// revision が最大のもの (session_destroyed より後に置いたものだけ) から取る。読み直しの応答が入れ違いに届いても
+// 古い revision へ戻らない。LocationReason は、その session への最後の読み取りが失敗だったときだけ空でない。
+func TestCache_viewのrevisionは置いた最大から下がらない(t *testing.T) {
+	sessions := []string{"session:1", "session:2"}
+	block := func(session string) string { return "block:" + session[len("session:"):] }
+	for seed := range uint64(invariantSeeds) {
+		r := rand.New(rand.NewPCG(seed, 86))
+		c := NewCache(nil)
+		for _, s := range sessions {
+			c.Put(Ref{Session: s, Block: block(s)}, &State{Session: s})
+		}
+		maxRev := map[string]int{}
+		failed := map[string]bool{}
+		var ops []string
+		for range 1 + r.IntN(15) {
+			s := sessions[r.IntN(len(sessions))]
+			switch r.IntN(5) {
+			case 0, 1, 2:
+				rev := r.IntN(6)
+				ops = append(ops, s+" view r"+strconv.Itoa(rev))
+				c.PutView(s, sessionView(t, s, "r"+strconv.Itoa(rev), rev, [3]string{"window:1", "w", block(s)}))
+				if cur, ok := maxRev[s]; !ok || rev > cur {
+					maxRev[s] = rev
+				}
+				failed[s] = false
+			case 3:
+				ops = append(ops, s+" failure")
+				c.PutViewFailure(s, errors.New("読めない"))
+				failed[s] = true
+			default:
+				ops = append(ops, s+" destroyed")
+				if _, err := c.Apply([]byte(sessionDestroyedLine(s))); err != nil {
+					t.Fatal(err)
+				}
+				delete(maxRev, s)
+				failed[s] = false
+				// 同じ ID の session の block が後で埋まった形。
+				c.Put(Ref{Session: s, Block: block(s)}, &State{Session: s})
+			}
+			for _, pane := range c.Panes(nil) {
+				s := pane.Location.SessionID
+				if s == "" {
+					s = "session:" + pane.PaneID[len("block:"):]
+				}
+				wantLabel := ""
+				if rev, ok := maxRev[s]; ok {
+					wantLabel = "r" + strconv.Itoa(rev)
+				}
+				if pane.Location.SessionLabel != wantLabel {
+					t.Fatalf("seed %d: %s の label = %q, want %q (操作 %v)", seed, s, pane.Location.SessionLabel, wantLabel, ops)
+				}
+				if (pane.LocationReason != "") != failed[s] {
+					t.Fatalf("seed %d: %s の LocationReason = %q, 最後の読み取りの失敗 = %v (操作 %v)", seed, s, pane.LocationReason, failed[s], ops)
+				}
 			}
 		}
 	}

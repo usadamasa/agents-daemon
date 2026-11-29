@@ -27,7 +27,7 @@ func show(v *string) string {
 
 // StateDir と ConfigFile は、XDG 変数の値によらず agents-daemon の下の絶対パスになる。
 func TestPaths_StateDirとConfigFileは常に絶対パス(t *testing.T) {
-	t.Skip("misc-43: XDG_STATE_HOME=rel (相対パス) を、XDG の仕様のように無視せずそのまま起点にするので、StateDir が cwd に依る相対パス rel/agents-daemon になる。")
+	t.Skip("XDG_STATE_HOME=rel (相対パス) を、XDG の仕様のように無視せずそのまま起点にするので、StateDir が cwd に依る相対パス rel/agents-daemon になる。")
 	for seed := range pathSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
 		state, config := randomXDG(r), randomXDG(r)
@@ -73,7 +73,7 @@ func bashBuildLog(t *testing.T, home string, xdgState *string) string {
 
 // 同じ環境で、Go の StateDir の下の logs/build.log と、bash の hook (daemon-bin.sh) が決める build.log は同じパスになる。
 func TestPaths_StateDirはbashのhookと同じ置き場になる(t *testing.T) {
-	t.Skip("misc-43: XDG_STATE_HOME が空白だけ (\" \") のとき、Go は未設定として ~/.local/state に、bash の ${XDG_STATE_HOME:-...} は空でない値として \" /agents-daemon/...\" にする。")
+	t.Skip("XDG_STATE_HOME が空白だけ (\" \") のとき、Go は未設定として ~/.local/state に、bash の ${XDG_STATE_HOME:-...} は空でない値として \" /agents-daemon/...\" にする。")
 	const home = "/Users/x"
 	fixed := []*string{new(" ")}
 	for i, state := range append(fixed, xdgValues...) {

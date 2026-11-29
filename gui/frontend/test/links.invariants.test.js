@@ -89,3 +89,49 @@ test("文: #N のリンクの repo と種類は、同じ文の番号の合う参
     assert.deepEqual(got, want, text);
   });
 });
+
+// PIECES は segments に渡す本文の部品。リンクになる形、なりかけの形、区切りの記号、日本語を混ぜる。
+const PIECES = ["https://", "http://", "x.example", "/", "//", "a", "b.go", ":12", ".", "..", "~", "#", "#7", "o/r", "pr:", "issue:", "(", ")", "[", "]", "{", "}", ",", " ", "\n", "見る", "@", "+", "-", "_", "'", '"', "<", ">", "`", "&", "?", "!", ";", ":", "0", "123"];
+
+const BASE = "/repo/base";
+
+// randomText は PIECES をつないだ本文と、segments に渡す ctx。
+function randomText(r) {
+  const text = Array.from({ length: r.int(0, 24) }, () => r.pick(PIECES)).join("");
+  const ctx = { githubRepo: () => (r.bool() ? "o/r" : undefined), githubKind: () => r.pick(["pr", "issue", undefined]), base: r.bool() ? BASE : undefined };
+  return { text, ctx, input: JSON.stringify({ text, base: ctx.base }) };
+}
+
+// segments の片をつなぐと元の本文に戻り、どの片も空でない。リンクの target は http(s):// で始まるか、/ で始まる
+// (絶対パスか base に結んだ相対パス)。どの本文でも返る (無限に回らない)。片が欠けたり重なったりすると本文の文字が
+// 消えるか二重に出る。
+test("segments: 任意の本文で、片をつなぐと元に戻り、リンク先は http(s) か / で始まる", () => {
+  forSeeds(SEEDS * 10, (r) => {
+    const { text, ctx, input } = randomText(r);
+    const segs = segments(text, ctx);
+    assert.equal(segs.map((s) => s.text).join(""), text, input);
+    for (const s of segs) {
+      assert.ok(s.text.length > 0, `空の片 ${input}`);
+      if (s.target === undefined) continue;
+      assert.ok(/^https?:\/\//.test(s.target) || s.target.startsWith("/"), `target ${JSON.stringify(s.target)} ${input}`);
+      if (s.target.startsWith("/") && !s.target.startsWith(`${BASE}/`)) assert.ok(s.text.startsWith(s.target), `絶対パスが本文に無い ${JSON.stringify(s)} ${input}`);
+    }
+  });
+});
+
+// http(s) のリンク先は、URL として読めて host を持つ。読めない URL はリンクに見えても開けない。
+test("segments: 任意の本文で、http(s) のリンク先は host を持つ URL として読める", { skip: "本文 `http://.` の URL は末尾の . を外して target が `http://` になり、host の無い開けないリンクになる (`https://[` なども同じ)" }, () => {
+  forSeeds(SEEDS * 10, (r) => {
+    const { text, ctx, input } = randomText(r);
+    for (const s of segments(text, ctx)) {
+      if (!/^https?:/.test(s.target ?? "")) continue;
+      let host = "";
+      try {
+        host = new URL(s.target).host;
+      } catch {
+        // 読めなければ host は空のまま。
+      }
+      assert.notEqual(host, "", `target ${JSON.stringify(s.target)} ${input}`);
+    }
+  });
+});

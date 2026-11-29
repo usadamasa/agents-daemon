@@ -11,7 +11,7 @@ import (
 
 // open の写しは、記録の checked_at がいつであっても、今から RefreshInterval 経てば引き直す時期になる。
 func TestDue_openの写しは今からRefreshInterval以内に引き直す(t *testing.T) {
-	t.Skip("handoff-65: checked_at が今より先 (写しを書いた後に壁時計を戻した) だと、Due は checked_at + RefreshInterval まで false を返し続け、open の PR を引き直さない")
+	t.Skip("checked_at が今より先 (写しを書いた後に壁時計を戻した) だと、Due は checked_at + RefreshInterval まで false を返し続け、open の PR を引き直さない")
 	for seed := range 500 {
 		r := rand.New(rand.NewPCG(uint64(seed), 65)) // #nosec G115 -- seed は非負
 		checked := t0.Add(time.Duration(r.IntN(240)-120) * time.Minute)

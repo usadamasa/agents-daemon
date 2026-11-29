@@ -1,11 +1,14 @@
 package daemonstate
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -64,10 +67,73 @@ func TestAcquireLock_並行の取得で持ち主は高々1つで離せば取り�
 	}
 }
 
+const exitedSeeds = 300
+
+// SessionExited が nil を返すのは、PID ファイルの daemon が生きていて、その daemon 自身が after より後に書いた
+// status.json に、セッションの pane が 1 つも無いときだけ。それ以外の組み合わせはどれも理由を返す。
+func TestSessionExited_nilは今のdaemonが後に書いたstatusにpaneが無いときだけ(t *testing.T) {
+	me := os.Getpid()
+	dead := deadPID(t)
+	after := time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)
+	const target = "s-target"
+	for seed := range exitedSeeds {
+		r := rand.New(rand.NewPCG(uint64(seed), 40)) // #nosec G115 -- seed は非負
+		p := apppath.New(t.TempDir(), "", "")
+
+		// PID ファイル: 無い、壊れている、終了した process、このテストの process (動いている daemon の役)。
+		// 境目の組み合わせを十分に引けるよう、動いている daemon と今の daemon の status.json は半分の確率で選ぶ。
+		pidKind := []int{0, 1, 2, 3, 3, 3}[r.IntN(6)]
+		switch pidKind {
+		case 1:
+			writeTestFile(t, p.PIDFile(), "not-a-pid\n")
+		case 2:
+			writeTestFile(t, p.PIDFile(), strconv.Itoa(dead)+"\n")
+		case 3:
+			writeTestFile(t, p.PIDFile(), strconv.Itoa(me)+"\n")
+		}
+		daemonAlive := pidKind == 3
+
+		// status.json: 無い、今の daemon が書いた、別の pid が書いた。
+		snapKind := []int{0, 1, 1, 2}[r.IntN(4)]
+		at := after.Add(time.Duration(r.IntN(3)-1) * time.Second)
+		var panes []PaneStatus
+		var sids []string
+		hasTarget := false
+		for i := range r.IntN(4) {
+			sid := []string{target, "s-other", ""}[r.IntN(3)]
+			hasTarget = hasTarget || sid == target
+			sids = append(sids, sid)
+			panes = append(panes, PaneStatus{PaneID: fmt.Sprint("b", i), SessionID: sid})
+		}
+		switch snapKind {
+		case 1:
+			writeSnapshotWith(t, p, me, at, panes)
+		case 2:
+			writeSnapshotWith(t, p, me+100000, at, panes)
+		}
+
+		err := SessionExited(p, target, after)
+		want := daemonAlive && snapKind == 1 && at.After(after) && !hasTarget
+		if (err == nil) != want {
+			t.Fatalf("seed %d: pid=%d snap=%d at=%s pane の session=%q: SessionExited error = %v, want nil=%v",
+				seed, pidKind, snapKind, at.Sub(after), sids, err, want)
+		}
+	}
+}
+
+func writeSnapshotWith(t *testing.T, p apppath.Paths, pid int, at time.Time, panes []PaneStatus) {
+	t.Helper()
+	data, err := json.Marshal(StatusSnapshot{PID: pid, UpdatedAt: at, Panes: panes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, p.StatusFile(), string(data))
+}
+
 // Stop が SIGTERM を送るのは daemon (lock を持つ process) だけ。PID ファイルに残った pid が daemon でない別の process に
 // 使い回されていても、その process を止めない。
 func TestStop_daemonでないprocessへsignalを送らない(t *testing.T) {
-	t.Skip("runtime-38: daemon が PID ファイルを残して死に、その pid が別の process (ここでは sleep) に使い回されると、" +
+	t.Skip("daemon が PID ファイルを残して死に、その pid が別の process (ここでは sleep) に使い回されると、" +
 		"PIDAlive は signal 0 だけで生きていると読み、Stop がその process へ SIGTERM を送って止める。")
 	root := t.TempDir()
 	p := apppath.New(root, filepath.Join(root, "state"), "")

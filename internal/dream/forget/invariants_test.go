@@ -2,10 +2,14 @@ package forget
 
 import (
 	"fmt"
+	"io/fs"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -195,6 +199,237 @@ func TestRun_memoryの中身でリンク元の点検が止まらない(t *testin
 		})
 		if _, err := Run(Opts{MemoryDir: mem, Names: []string{"target"}}); err != nil {
 			t.Fatalf("seed=%d line=%d bytes: %v", seed, len(long), err)
+		}
+	}
+}
+
+// fileState はファイル 1 つの中身と属性。ディレクトリは dir を真にする。
+type fileState struct {
+	dir   bool
+	body  string
+	mode  os.FileMode
+	mtime int64
+}
+
+// snapshotTree は root 配下の全パスの状態を返す。
+func snapshotTree(t *testing.T, root string) map[string]fileState {
+	t.Helper()
+	out := map[string]fileState{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		st := fileState{dir: d.IsDir(), mode: info.Mode(), mtime: info.ModTime().UnixNano()}
+		if !d.IsDir() {
+			b, err := os.ReadFile(p) // #nosec G304 -- テストの一時ディレクトリ
+			if err != nil {
+				return err
+			}
+			st.body = string(b)
+		}
+		out[p] = st
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// forgetTree は root/a/b/memory を memory ディレクトリにして、その中と外に .md を置く。memory 同士の [[name]] と
+// 索引も置く。大小違いの MEMORY と、名前が .md のディレクトリは置かない (別のテストが見る)。
+func forgetTree(t *testing.T, r *rand.Rand) (root, mem string) {
+	t.Helper()
+	root = t.TempDir()
+	mem = filepath.Join(root, "a", "b", "memory")
+	files := map[string]string{
+		filepath.Join(root, "a", "x.md"):           "outside",
+		filepath.Join(root, "a", "b", "x.md"):      "outside",
+		filepath.Join(mem, "sub", "y.md"):          "nested",
+		filepath.Join(mem, "MEMORY.md"):            "- [x](x.md)\n- [y](y.md)\n- [z](z.md)\n",
+		filepath.Join(mem, "notes.txt"):            "not md",
+		filepath.Join(mem, "sub", "MEMORY.md"):     "nested index",
+		filepath.Join(root, "a", "b", "MEMORY.md"): "outside index",
+	}
+	for _, m := range []string{"x", "y", "z"} {
+		if r.IntN(4) != 0 {
+			files[filepath.Join(mem, m+".md")] = "---\nname: " + m + "\n---\n[[x]] と [[y]] を見る。\n"
+		}
+	}
+	for p, body := range files {
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root, mem
+}
+
+// forgetNames は memory の名前、外へ出る名前、索引の名前、無い名前を混ぜて 1〜3 個引く。
+func forgetNames(r *rand.Rand) []string {
+	pool := []string{"x", "y", "z", "x.md", "y.md", "../x", "../../x", "../x.md", "sub/y", "sub", "", ".md",
+		"MEMORY", "MEMORY.md", "sub/MEMORY", "../MEMORY", "notes.txt", "notes", "missing", "/x", "./y"}
+	names := make([]string, 1+r.IntN(3))
+	for i := range names {
+		names[i] = pool[r.IntN(len(pool))]
+	}
+	return names
+}
+
+// forget が消すのは memory ディレクトリ直下の *.md の通常ファイルだけで、MEMORY.md、サブディレクトリの中、
+// memory ディレクトリの外、.md でないファイル、ディレクトリは消さない。索引の MEMORY.md 以外のファイルの中身も
+// 変えない。
+func TestRun_消すのはmemoryディレクトリ直下のmdファイルだけ(t *testing.T) {
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), 6)) // #nosec G115 -- seed は非負
+		root, mem := forgetTree(t, r)
+		names := forgetNames(r)
+		before := snapshotTree(t, root)
+		_, _ = Run(Opts{MemoryDir: mem, Names: names})
+		after := snapshotTree(t, root)
+		index := filepath.Join(mem, "MEMORY.md")
+		for p, st := range before {
+			now, ok := after[p]
+			if !ok {
+				if st.dir || filepath.Dir(p) != mem || filepath.Ext(p) != ".md" || p == index {
+					t.Fatalf("seed=%d names=%q: %s が消えた", seed, names, p)
+				}
+				continue
+			}
+			if p != index && !st.dir && now.body != st.body {
+				t.Fatalf("seed=%d names=%q: %s の中身が変わった", seed, names, p)
+			}
+		}
+		if len(after) > len(before) {
+			t.Fatalf("seed=%d names=%q: ファイルが増えた", seed, names)
+		}
+	}
+}
+
+// --dry-run は、どの名前を渡されても memory ディレクトリとその周りのどのファイルも変えない (消さない、
+// 中身も権限も mtime も変えない)。
+func TestRun_dry_runはどのファイルも変えない(t *testing.T) {
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), 7)) // #nosec G115 -- seed は非負
+		root, mem := forgetTree(t, r)
+		names := forgetNames(r)
+		before := snapshotTree(t, root)
+		_, _ = Run(Opts{MemoryDir: mem, Names: names, DryRun: true})
+		after := snapshotTree(t, root)
+		if !reflect.DeepEqual(before, after) {
+			for p, st := range before {
+				if after[p] != st {
+					t.Fatalf("seed=%d names=%q: --dry-run で %s が変わった (%+v → %+v)", seed, names, p, st, after[p])
+				}
+			}
+			t.Fatalf("seed=%d names=%q: --dry-run でファイルが増えた", seed, names)
+		}
+	}
+}
+
+// forget が索引を書き直している間に MEMORY.md を読んでも、書き直す前か後のどちらかの全体が見える。
+func TestRun_索引の書き直しの途中を見せない(t *testing.T) {
+	t.Skip("forget が数 MB の MEMORY.md を書き直している間に読むと、空か途中までの索引が見える。" +
+		"pruneIndex が os.WriteFile で切り詰めてから書き、一時ファイルからの rename で置き換えないため")
+	var filler strings.Builder
+	for i := range 200000 {
+		fmt.Fprintf(&filler, "- [f%d](f%d.md)\n", i, i)
+	}
+	newIndex := filler.String()
+	oldIndex := "- [a](a.md)\n" + newIndex
+	mem := t.TempDir()
+	index := filepath.Join(mem, "MEMORY.md")
+	put := func(path, body string) {
+		tmp := path + ".tmp"
+		if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(index, oldIndex)
+	stop := make(chan struct{})
+	bad := make(chan string, 1)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			b, err := os.ReadFile(index) // #nosec G304 -- テストの一時ディレクトリ
+			if err != nil {
+				continue
+			}
+			if s := string(b); s != oldIndex && s != newIndex {
+				select {
+				case bad <- fmt.Sprintf("%d byte の索引が見えた (前 %d byte、後 %d byte)", len(s), len(oldIndex), len(newIndex)):
+				default:
+				}
+				return
+			}
+		}
+	})
+	for range 30 {
+		put(index, oldIndex)
+		put(filepath.Join(mem, "a.md"), "body")
+		if _, err := Run(Opts{MemoryDir: mem, Names: []string{"a"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(stop)
+	wg.Wait()
+	select {
+	case msg := <-bad:
+		t.Fatal(msg)
+	default:
+	}
+}
+
+// --project を絶対パスで渡しても、Claude Code の規則の canonical name で渡しても、同じ memory を消す対象にする。
+func TestRun_絶対パスとcanonical_nameのprojectで同じmemoryを引く(t *testing.T) {
+	letters := "abcXYZ019_.-"
+	for seed := range 100 {
+		r := rand.New(rand.NewPCG(uint64(seed), 8)) // #nosec G115 -- seed は非負
+		segs := make([]string, 1+r.IntN(4))
+		for i := range segs {
+			var b strings.Builder
+			b.WriteByte("abc"[r.IntN(3)])
+			for range r.IntN(6) {
+				b.WriteByte(letters[r.IntN(len(letters))])
+			}
+			segs[i] = b.String()
+		}
+		abs := "/" + strings.Join(segs, "/")
+		// Claude Code が projects 配下に作るディレクトリ名 (/、_、. を - にする)。
+		canonical := strings.Map(func(c rune) rune {
+			if strings.ContainsRune("/_.", c) {
+				return '-'
+			}
+			return c
+		}, abs)
+		claudeDir := t.TempDir()
+		mem := filepath.Join(claudeDir, "projects", canonical, "memory")
+		if err := os.MkdirAll(mem, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(mem, "v.md"), []byte("body"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{filepath.Join(mem, "v.md")}
+		for _, project := range []string{abs, canonical} {
+			res, err := Run(Opts{ClaudeDir: claudeDir, Project: project, Names: []string{"v"}, DryRun: true})
+			if err != nil || !slices.Equal(res.Paths, want) {
+				t.Fatalf("seed=%d project=%q: Paths = %v, %v (want %v)", seed, project, res.Paths, err, want)
+			}
 		}
 	}
 }

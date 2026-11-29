@@ -223,7 +223,25 @@ func checkTick(cfg config.Config, st step, tr tickResult) string {
 	if msg := checkSend(cfg, st, tr); msg != "" {
 		return msg
 	}
+	if msg := checkWaitMonotone(tr); msg != "" {
+		return msg
+	}
 	return checkState(st, tr)
+}
+
+// checkWaitMonotone は同じ待機の間 (前後とも待機中の tick) の単調性。起床時刻は手前へ戻らず、試行回数は減らない
+// (待っている間に別の上限が来ても試行回数を持ち越す)。試行回数を 0 へ戻せるのは監視へ戻るときだけ。
+func checkWaitMonotone(tr tickResult) string {
+	if tr.pre.Status != StatusWaiting || tr.post.Status != StatusWaiting {
+		return ""
+	}
+	switch {
+	case tr.post.WaitUntil.Before(tr.pre.WaitUntil):
+		return "待機の間に起床時刻が手前へ戻った"
+	case tr.post.Attempts < tr.pre.Attempts:
+		return "待機の間に試行回数が減った"
+	}
+	return ""
 }
 
 // checkRead は読む順に関する不変条件。画面を読むのは待機明けで transcript が上限のときだけ。
@@ -356,7 +374,7 @@ func parsedLimitEntry(t *testing.T, uuid string, at, resetsAt time.Time) Turn {
 // 待機明けに読んだ transcript の末尾が、待機に入った後に当たった別の上限で、その解除がまだ先なら送らない
 // (送ると解除前の上限の画面へ再開の文面を打つ)。entry に uuid の欄が無くても同じ。
 func TestTick_待機明けに解除がまだ先の上限へ送らない(t *testing.T) {
-	t.Skip("runtime-08: uuid の欄が無い上限の entry 2 つ (待機の根拠と、待っている間に当たった次の上限) では、" +
+	t.Skip("uuid の欄が無い上限の entry 2 つ (待機の根拠と、待っている間に当たった次の上限) では、" +
 		"TurnUUID と entry.UUID が空同士で等しく、次の上限の解除が未来でも待ち直さずに送る。")
 	base := time.Date(2026, 8, 28, 7, 0, 0, 0, time.UTC)
 	uuids := []string{"", "", uuidLimit, uuidLimit2}
@@ -419,7 +437,7 @@ func (l *inputLine) sendKeys(keys ...string) {
 
 // 再開の分割送信 (esc、文面、Enter) のどこかが失敗しても、後の再送で送られる依頼はどれも再開の文面 1 つだけになる。
 func TestTick_再送の依頼は再開の文面1つだけ(t *testing.T) {
-	t.Skip("runtime-17: 文面の送信が成功して Enter の送信が失敗すると、30 秒後の再送が残った文面の後ろへもう 1 度打ち、" +
+	t.Skip("文面の送信が成功して Enter の送信が失敗すると、30 秒後の再送が残った文面の後ろへもう 1 度打ち、" +
 		"`Continue where you left off.Continue where you left off.` が 1 つの依頼として送られる (Escape が入力行を消さない前提)。")
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 4)) // #nosec G115 -- seed は非負
@@ -474,6 +492,49 @@ func TestTick_再送の依頼は再開の文面1つだけ(t *testing.T) {
 				t.Fatalf("seed %d (dismissMenu=%v): 依頼 %q が再開の文面 1 つでない (送信の失敗 %v、依頼 %q)",
 					seed, cfg.DismissMenu, got, failures, line.submitted)
 			}
+		}
+	}
+}
+
+// doctor と inspect が説明に使う Decide の判断は、daemon が監視中の pane の最初の tick で実際に取る遷移と一致する。
+// 待機に入ると言った entry でだけ待機に入り、待たないと言った entry ではその理由の Outcome を返す。
+func TestDecide_監視中の最初のtickの遷移と一致する(t *testing.T) {
+	want := map[Plan]Outcome{
+		PlanNone: OutcomeMonitoring, PlanWait: OutcomeWaiting, PlanWeeklyFar: OutcomeWeeklyCap,
+		PlanStale: OutcomeStaleTurn, PlanHardCap: OutcomeHardCap,
+	}
+	reached := map[Plan]bool{}
+	base := time.Date(2026, 8, 28, 7, 35, 0, 0, time.UTC)
+	for seed := range 3000 {
+		r := rand.New(rand.NewPCG(uint64(seed), 5)) // #nosec G115 -- seed は非負
+		now := base.Add(time.Duration(r.IntN(48*3600)) * time.Second)
+		turn := randomTurn(r, now)
+		if turn.Entry == nil {
+			continue
+		}
+		cfg := randomConfig(r)
+		cfg.HandleTransient = true // Decide は handleTransient を見ない (呼ぶ側が先に外す)
+		client := &multiplexerfake.Client{}
+		deps := Deps{Client: client, Config: cfg, Sleep: func(time.Duration) {}, Turns: func(string) Turn { return turn }}
+		ps := &PaneState{}
+
+		plan := Decide(detect.ClassifyTurn(turn.Entry), turn.Entry, now)
+		outcome, err := Tick(context.Background(), deps, newTestPane(multiplexer.AgentStatusIdle, true), ps, now)
+		reached[plan] = true
+		if err != nil || outcome != want[plan] {
+			t.Fatalf("seed %d: Decide = %v なのに最初の tick は %v (err %v)\n  now=%v entry=%+v state=%+v",
+				seed, plan.ID(), outcome, err, now, turn.Entry, *ps)
+		}
+		if (ps.Status == StatusWaiting) != (plan == PlanWait) {
+			t.Fatalf("seed %d: Decide = %v なのに tick の後の状態が %+v", seed, plan.ID(), *ps)
+		}
+		if len(client.Calls) != 0 {
+			t.Fatalf("seed %d: 監視中の最初の tick で pane を操作した: %v", seed, client.Calls)
+		}
+	}
+	for plan := range want {
+		if !reached[plan] {
+			t.Errorf("Decide が %v を一度も返さなかった (入力の生成を見直す)", plan.ID())
 		}
 	}
 }

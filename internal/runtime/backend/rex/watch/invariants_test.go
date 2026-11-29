@@ -334,7 +334,7 @@ func TestWatcher_Fillの後に見える状態はFillが読んだ状態より古�
 
 // Fill の後の同期で、server が Sync の seq までの event を届けなくても、利用者の pane の読み取り (Panes) は待たされ続けない。
 func TestWatcher_Syncのseqまでのeventが届かなくてもPanesを止めない(t *testing.T) {
-	t.Skip("runtime-82: block_created の Fill の後の Sync の応答の seq に、まだ届かない event (届くのが 1 時間後) が含まれると、" +
+	t.Skip("block_created の Fill の後の Sync の応答の seq に、まだ届かない event (届くのが 1 時間後) が含まれると、" +
 		"drain が w.mu を持ったまま期限無しに待ち、Panes (daemon の tick の PaneList) が止まる。")
 	srv := controltest.New(t)
 	srv.Reply("server.version", map[string]any{})
@@ -389,6 +389,55 @@ func TestWatcher_Syncのseqまでのeventが届かなくてもPanesを止めな�
 	case <-got:
 	case <-time.After(3 * time.Second):
 		t.Fatal("Sync の seq までの event が届かない間、Panes が 3 秒より長く待たされた")
+	}
+}
+
+// 購読を張れない失敗が続く間、張り直しの間隔は最初の間隔以上、max(maxBackoff, 最初の間隔) 以下で、下がらない。
+// 健全な購読 (1 分以上) の後に最初へ戻ることと上限への張り付きは、時計を差し替えられず数秒で回せないので確かめていない。
+func TestWatcher_張り直しの間隔は最初の間隔と上限の間で下がらない(t *testing.T) {
+	for seed := range 20 {
+		r := rand.New(rand.NewPCG(uint64(seed), 84)) // #nosec G115 -- seed は非負
+		initial := time.Duration(50+r.IntN(950)) * time.Microsecond
+		const want = 6
+		var (
+			mu    sync.Mutex
+			waits []time.Duration
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		subscribe := func(context.Context) (*api.Subscription, error) { return nil, fmt.Errorf("張れない") }
+		w := New(subscribe, Reads{}, initial)
+		done := w.Run(ctx, func(_ string, args ...any) {
+			mu.Lock()
+			defer mu.Unlock()
+			if d, ok := args[0].(time.Duration); ok {
+				waits = append(waits, d)
+			}
+			if len(waits) == want {
+				cancel()
+			}
+		})
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			cancel()
+			t.Fatalf("seed %d: 張り直しが %d 回に届かない", seed, want)
+		}
+		cancel()
+		mu.Lock()
+		got := append([]time.Duration(nil), waits...)
+		mu.Unlock()
+		if len(got) < want {
+			t.Fatalf("seed %d: 張り直しの記録が %d 回しか無い", seed, len(got))
+		}
+		upper := max(maxBackoff, initial)
+		for i, d := range got {
+			if d < initial || d > upper {
+				t.Fatalf("seed %d: %d 回目の間隔 %s が [%s, %s] の外 (列 %v)", seed, i, d, initial, upper, got)
+			}
+			if i > 0 && d < got[i-1] {
+				t.Fatalf("seed %d: 失敗が続く間に間隔が %s から %s へ下がった (列 %v)", seed, got[i-1], d, got)
+			}
+		}
 	}
 }
 

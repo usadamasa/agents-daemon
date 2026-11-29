@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +47,7 @@ func gitRepoWithOrigin(t *testing.T, dir, ownerRepo string, commit bool) {
 // タスクの題の素の #N は、記録の cwd と repo の鍵がどの組でも、依存図 (deps) の表示の鍵と daemon (refpoll) が題を引く
 // 鍵が同じ owner/repo に補われる。
 func TestMentions_依存図とdaemonは同じ記録から同じ言及の鍵を導く(t *testing.T) {
-	t.Skip("handoff-44: タスクの記録の cwd が git で引ける repo A で、記録の repo の鍵が別の repo B のとき、deps は cwd から引いた A の owner/repo で #N を補い、refpoll は記録の鍵 B の owner/repo で引くので、表示の鍵と引いた題の鍵が食い違う。cwd が commit の無い repo で記録の鍵が空のときも、deps は o/c#5 を出し、refpoll は何も引かない")
+	t.Skip("タスクの記録の cwd が git で引ける repo A で、記録の repo の鍵が別の repo B のとき、deps は cwd から引いた A の owner/repo で #N を補い、refpoll は記録の鍵 B の owner/repo で引くので、表示の鍵と引いた題の鍵が食い違う。cwd が commit の無い repo で記録の鍵が空のときも、deps は o/c#5 を出し、refpoll は何も引かない")
 	root := testEnv(t)
 	repoA, repoB, repoC := filepath.Join(root, "src", "a"), filepath.Join(root, "src", "b"), filepath.Join(root, "src", "c")
 	gitRepoWithOrigin(t, repoA, "o/a", true)
@@ -84,10 +85,100 @@ func TestMentions_依存図とdaemonは同じ記録から同じ言及の鍵を�
 	}
 }
 
+// dismissEndpoints は task dismiss の検査で辺の端点に使う参照。
+var dismissEndpoints = []string{"sid:A", "sid:B", "task:s/1", "pr:o/r#1", "pr:o/r#2", "issue:o/r#3"}
+
+// task dismiss が辺を消すのは、対象が済んだ (merged か closed の) issue / PR か終了を確かめられたセッションのときだけで、
+// 消すのは対象を端点に持つ辺だけ。終了を確かめられないセッションの作業の記録も消さない。
+func TestDismiss_消えるのは済んだ参照か終了したセッションの辺だけ(t *testing.T) {
+	refStates := []string{"", refstate.StateOpen, refstate.StateDropped, refstate.StateMerged, refstate.StateClosed}
+	targets := []string{"sid:A", "pr:o/r#1", "pr:o/r#2", "issue:o/r#3"}
+	removedSome, keptSome := 0, 0
+	defer func() {
+		if removedSome == 0 || keptSome == 0 {
+			t.Errorf("辺を消した回 %d、消さなかった回 %d (どちらも 1 回以上要る。入力の生成を見直す)", removedSome, keptSome)
+		}
+	}()
+	for seed := range 30 {
+		r := rand.New(rand.NewPCG(uint64(seed), 90)) // #nosec G115 -- seed は非負
+		dir := t.TempDir()
+		edges := edge.New(dir)
+		for range 1 + r.IntN(5) {
+			before, after := dismissEndpoints[r.IntN(len(dismissEndpoints))], dismissEndpoints[r.IntN(len(dismissEndpoints))]
+			if before != after {
+				addEdge(t, edges, before, after)
+			}
+		}
+		withWork := r.IntN(2) == 0
+		if withWork {
+			writeFile(t, filepath.Join(dir, "work", "A.json"), `{"session_id":"A","cwd":"/w","repo":"/w","subject":"s","turns":1,"prs":["pr:o/r#1"],"started_at":"2026-10-18T09:00:00Z","updated_at":"2026-10-18T09:00:00Z"}`)
+		}
+		states := map[string]string{}
+		refs := refstate.New(dir)
+		for _, it := range targets[1:] {
+			st := refStates[r.IntN(len(refStates))]
+			states[it] = st
+			if st != "" {
+				if err := refs.Put(refstate.Record{Ref: it, State: st, CheckedAt: testEdgeTime}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		alive := r.IntN(2) == 0
+		exited := func(string, time.Time) error {
+			if alive {
+				return errors.New("生きている")
+			}
+			return nil
+		}
+		target := targets[r.IntN(len(targets))]
+		prior, err := edges.Find("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = dismiss(dir, tasklog.New(dir), worklog.New(dir), edges, "viewer", target, exited, time.Now())
+		var allowed bool
+		if target == "sid:A" {
+			allowed = !alive
+		} else {
+			allowed = refstate.Done(states[target])
+		}
+		left, err := edges.Find("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept := map[string]bool{}
+		for _, e := range left {
+			kept[e.ID] = true
+		}
+		for _, e := range prior {
+			touched := e.Before.Ref == target || e.After.Ref == target
+			switch {
+			case kept[e.ID]:
+				if touched && allowed {
+					t.Fatalf("seed %d: 消せる対象 %s (状態 %q、生きているか %v) を端点に持つ辺 %s → %s が残った", seed, target, states[target], alive, e.Before.Ref, e.After.Ref)
+				}
+				if touched {
+					keptSome++
+				}
+			case !touched:
+				t.Fatalf("seed %d: 対象 %s を端点に持たない辺 %s → %s を消した", seed, target, e.Before.Ref, e.After.Ref)
+			case !allowed:
+				t.Fatalf("seed %d: 消せない対象 %s (状態 %q、生きているか %v) を端点に持つ辺 %s → %s を消した", seed, target, states[target], alive, e.Before.Ref, e.After.Ref)
+			default:
+				removedSome++
+			}
+		}
+		if _, ok := worklog.New(dir).Get("A"); withWork && !ok && (target != "sid:A" || alive) {
+			t.Fatalf("seed %d: 対象 %s (生きているか %v) で A の作業の記録が消えた", seed, target, alive)
+		}
+	}
+}
+
 // 済んだ PR を task dismiss で外すと、daemon の tick がどこで割り込んでも、PR を出したセッションから外した PR への辺は
 // 残らない (外した後に導き直さない)。
 func TestDismiss_外したPRへの辺をtickが導き直さない(t *testing.T) {
-	t.Skip("handoff-10: task dismiss の RemoveByEndpoint が PR を端点に持つ辺を消した後、Decline を書く前に refpoll の tick が走ると、PR がどの辺にも無く出したセッションが生きているので AnchorAlone が sid → pr を書き、後から書いた Decline はその辺を消さない")
+	t.Skip("task dismiss の RemoveByEndpoint が PR を端点に持つ辺を消した後、Decline を書く前に refpoll の tick が走ると、PR がどの辺にも無く出したセッションが生きているので AnchorAlone が sid → pr を書き、後から書いた Decline はその辺を消さない")
 	const (
 		sessionID = "A"
 		pr        = "pr:o/r#1"

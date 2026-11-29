@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +18,7 @@ import (
 // Open が開くのは、http か https の URL と、開いても何も起動しない在るパス (ファイルとフォルダ) だけ。
 // `open` が起動するもの (.app、実行できるファイル、.command) は本文から渡されても開かない。
 func TestOpen_起動するものは開かない(t *testing.T) {
-	t.Skip("misc-57: 在る絶対パスなら通すので、本文に書かれた /…/x.app、実行権のあるファイル、x.command を `open` に渡し、アプリやスクリプトが起動する。")
+	t.Skip("在る絶対パスなら通すので、本文に書かれた /…/x.app、実行権のあるファイル、x.command を `open` に渡し、アプリやスクリプトが起動する。")
 	dir := t.TempDir()
 	app := filepath.Join(dir, "x.app")
 	if err := os.Mkdir(app, 0o750); err != nil {
@@ -62,7 +64,7 @@ func TestLoadRestore_一致して新しいものだけを返し必ず消す(t *t
 
 // restore.json の置き場には、書き込みの途中で落ちた一時ファイル (.restore.*.json) が、次の保存と読み込みの後に残らない。
 func TestRestore_書きかけの一時ファイルが残らない(t *testing.T) {
-	t.Skip("misc-72: saveRestore の CreateTemp と Rename の間で落ちた .restore.*.json は、saveRestore も loadRestore も daemon の housekeeping も消さず、残り続ける。")
+	t.Skip("saveRestore の CreateTemp と Rename の間で落ちた .restore.*.json は、saveRestore も loadRestore も daemon の housekeeping も消さず、残り続ける。")
 	dir := filepath.Join(t.TempDir(), "gui")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -83,6 +85,242 @@ func TestRestore_書きかけの一時ファイルが残らない(t *testing.T) 
 	}
 	if len(left) != 0 {
 		t.Fatalf("一時ファイルが残る: %v", left)
+	}
+}
+
+// placeEnv は置き場を決める環境変数の組。nil は未設定。
+type placeEnv struct {
+	home, xdgCache *string
+}
+
+func (e placeEnv) String() string {
+	show := func(v *string) string {
+		if v == nil {
+			return "(未設定)"
+		}
+		return fmt.Sprintf("%q", *v)
+	}
+	return "HOME=" + show(e.home) + " XDG_CACHE_HOME=" + show(e.xdgCache)
+}
+
+func strp(s string) *string { return &s }
+
+// placeEnvs は HOME の候補と XDG_CACHE_HOME の候補 (未設定、空、絶対、末尾の `/`、相対、空白) の全部の組を返す。
+func placeEnvs(homes ...*string) []placeEnv {
+	caches := []*string{nil, strp(""), strp("/xdg/cache"), strp("/xdg/cache/"), strp("rel/cache"), strp(" ")}
+	var envs []placeEnv
+	for _, h := range homes {
+		for _, c := range caches {
+			envs = append(envs, placeEnv{home: h, xdgCache: c})
+		}
+	}
+	return envs
+}
+
+// hooksDir は hooks/ の絶対パス。
+func hooksDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.Abs(filepath.Join("..", "hooks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// placeEnviron は e を exec の環境にする。
+func (e placeEnv) environ() []string {
+	env := []string{"PATH=" + os.Getenv("PATH")}
+	if e.home != nil {
+		env = append(env, "HOME="+*e.home)
+	}
+	if e.xdgCache != nil {
+		env = append(env, "XDG_CACHE_HOME="+*e.xdgCache)
+	}
+	return env
+}
+
+// goPlaces は e の環境で、アプリ (gui/service.go と gui/upgrade.go) の daemonBin、stampPath、appPath を返す。
+func goPlaces(t *testing.T, e placeEnv) [3]string {
+	t.Helper()
+	for k, v := range map[string]*string{"HOME": e.home, "XDG_CACHE_HOME": e.xdgCache} {
+		t.Setenv(k, "")
+		if v == nil {
+			if err := os.Unsetenv(k); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			t.Setenv(k, *v)
+		}
+	}
+	return [3]string{daemonBin(), stampPath(), appPath()}
+}
+
+// bashPlaces は e の環境で hook と同じ `set -euo pipefail` の下に hooks/lib/daemon-bin.sh を source し、DAEMON_BIN、
+// GUI_STAMP、GUI_APP を返す。source が失敗すれば error。Taskfile.yml の install (hooks/build-daemon.sh) も同じ定義を使う。
+func bashPlaces(t *testing.T, e placeEnv) ([3]string, error) {
+	t.Helper()
+	script := `set -euo pipefail; SCRIPT_DIR="$1"; source "$1/lib/daemon-bin.sh"; printf '%s\n%s\n%s\n' "$DAEMON_BIN" "$GUI_STAMP" "$GUI_APP"`
+	cmd := exec.Command("bash", "-c", script, "bash", hooksDir(t)) // #nosec G204 -- script は定数で、値は位置引数で渡る
+	cmd.Env = e.environ()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return [3]string{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("bash の出力 %q", out)
+	}
+	return [3]string{lines[0], lines[1], lines[2]}, nil
+}
+
+// modBin は e の環境で mod の hooks/daemon-bin.ts の daemonBin を node で呼び、返したパスを返す。
+// $.env.get は未設定の変数に undefined を返す。
+func modBin(t *testing.T, e placeEnv) string {
+	t.Helper()
+	env := map[string]string{}
+	if e.home != nil {
+		env["HOME"] = *e.home
+	}
+	if e.xdgCache != nil {
+		env["XDG_CACHE_HOME"] = *e.xdgCache
+	}
+	envJSON, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `const m = await import(process.argv[1]); const env = JSON.parse(process.argv[2]);
+process.stdout.write(await m.daemonBin({ env: { get: async (k) => env[k] } }))`
+	cmd := exec.Command("node", "--input-type=module", "-e", script, filepath.Join(hooksDir(t), "daemon-bin.ts"), string(envJSON)) // #nosec G204 -- script は定数で、値は位置引数で渡る
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, stderr.String())
+	}
+	return string(out)
+}
+
+// samePlace は 2 つのパスが同じ置き場を指すか (`//` や末尾の `/` の違いは同じとみなす)。
+func samePlace(a, b string) bool {
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// checkDaemonBinPlaces は envs の各環境で、バイナリの置き場を 4 か所 (bash の daemon-bin.sh、それを使う Taskfile.yml の
+// install、mod の daemon-bin.ts、アプリの daemonBin) が同じパスにするかを確かめる。
+func checkDaemonBinPlaces(t *testing.T, envs []placeEnv) {
+	t.Helper()
+	for _, e := range envs {
+		g := goPlaces(t, e)
+		b, err := bashPlaces(t, e)
+		if err != nil {
+			t.Errorf("%v: bash が置き場を決められない (%v)。アプリ %q", e, err, g[0])
+			continue
+		}
+		m := modBin(t, e)
+		if !samePlace(g[0], b[0]) || !samePlace(g[0], m) {
+			t.Errorf("%v: アプリ %q、bash %q、mod %q", e, g[0], b[0], m)
+		}
+	}
+}
+
+// バイナリの置き場は、同じ環境変数の組に対して、bash の hook と Taskfile.yml の install (daemon-bin.sh)、mod
+// (daemon-bin.ts)、アプリ (gui/service.go) が同じパスにする。
+func TestDaemonBin_4か所の実装が同じ環境で同じ置き場を返す(t *testing.T) {
+	// Taskfile.yml の install は hooks/build-daemon.sh を呼び、build-daemon.sh は daemon-bin.sh の DAEMON_BIN へ置く。
+	taskfile, err := os.ReadFile(filepath.Join("..", "Taskfile.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	install, _, _ := strings.Cut(strings.SplitN(string(taskfile), "\n  install:\n", 2)[1], "\n  gui:")
+	build, err := os.ReadFile(filepath.Join(hooksDir(t), "build-daemon.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct{ in, text string }{
+		{install, "- hooks/build-daemon.sh"},
+		{string(build), `source "$SCRIPT_DIR/lib/daemon-bin.sh"`},
+		{string(build), `mv "$tmp_bin" "$DAEMON_BIN"`},
+	} {
+		if !strings.Contains(want.in, want.text) {
+			t.Fatalf("install の経路に %q が無い", want.text)
+		}
+	}
+	checkDaemonBinPlaces(t, placeEnvs(strp("/home/u"), strp("/home/a b")))
+}
+
+// HOME が空か未設定の環境でも、4 か所の実装はバイナリの置き場を同じパスにする。
+func TestDaemonBin_HOMEが無くても4か所の実装が同じ置き場を返す(t *testing.T) {
+	t.Skip("HOME が空だと、アプリは filepath.Join が空を捨てて .cache/agents-daemon/bin/agents-daemon (相対パス) に、bash と mod は " +
+		"/.cache/agents-daemon/bin/agents-daemon にする。HOME が未設定だと、bash は set -u で止まり、アプリは .cache/… に、mod は undefined/.cache/… にする。")
+	checkDaemonBinPlaces(t, placeEnvs(nil, strp("")))
+}
+
+// アプリの stamp (agent-tasks.version) と .app の置き場は、同じ環境変数の組に対して、daemon-bin.sh の GUI_STAMP と GUI_APP と
+// 同じパスになる。
+func TestGUIPlaces_stampとアプリの置き場はbashと同じ(t *testing.T) {
+	checkGUIPlaces(t, placeEnvs(strp("/home/u"), strp("/home/a b")))
+}
+
+// HOME が空か未設定の環境でも、アプリの stamp と .app の置き場は daemon-bin.sh の GUI_STAMP と GUI_APP と同じパスになる。
+func TestGUIPlaces_HOMEが無くてもstampとアプリの置き場はbashと同じ(t *testing.T) {
+	t.Skip("HOME が空だと、appPath は filepath.Join が空を捨てて Applications/agent-tasks.app (相対パス) に、bash の GUI_APP は " +
+		"/Applications/agent-tasks.app にする。HOME が未設定だと bash は set -u で止まる。")
+	checkGUIPlaces(t, placeEnvs(strp(""), nil))
+}
+
+// checkGUIPlaces は envs の各環境で、アプリの stampPath と appPath が daemon-bin.sh の GUI_STAMP と GUI_APP と同じかを確かめる。
+func checkGUIPlaces(t *testing.T, envs []placeEnv) {
+	t.Helper()
+	for _, e := range envs {
+		g := goPlaces(t, e)
+		b, err := bashPlaces(t, e)
+		if err != nil {
+			t.Errorf("%v: bash が置き場を決められない (%v)。アプリ stamp %q、app %q", e, err, g[1], g[2])
+			continue
+		}
+		if !samePlace(g[1], b[1]) || !samePlace(g[2], b[2]) {
+			t.Errorf("%v: stamp アプリ %q bash %q、app アプリ %q bash %q", e, g[1], b[1], g[2], b[2])
+		}
+	}
+}
+
+var (
+	// frontendCall はフロントエンドがバイナリのサブコマンドを走らせる呼び出し (io.run、io.park、daemon.run、daemon.park)。
+	frontendCall = regexp.MustCompile(`\b(?:io|daemon)\.(?:run|park)\(`)
+	// frontendLiteralCall は frontendCall のうち、command を文字列の定数で渡すもの。
+	frontendLiteralCall = regexp.MustCompile(`\b(?:io|daemon)\.(?:run|park)\(\s*"([^"]*)"`)
+)
+
+// フロントエンドが Daemon.Run へ渡す command は、どの呼び出しでも文字列の定数で、Go の commands の鍵に含まれる
+// (含まれないと、その操作は画面から押しても「呼べないコマンド」で必ず失敗する)。
+func TestRun_フロントエンドが渡すcommandはcommandsの鍵に含まれる(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("frontend", "src", "*.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	for _, f := range files {
+		src, err := os.ReadFile(f) // #nosec G304 -- frontend/src の固定の glob
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := frontendCall.FindAllIndex(src, -1)
+		literal := frontendLiteralCall.FindAllSubmatch(src, -1)
+		if len(all) != len(literal) {
+			t.Errorf("%s: command を定数で渡さない呼び出しがあり、commands の鍵と突き合わせられない (%d 件中 %d 件が定数)", f, len(all), len(literal))
+		}
+		for _, m := range literal {
+			calls++
+			if _, ok := commands[string(m[1])]; !ok {
+				t.Errorf("%s: %q は commands に無い", f, m[1])
+			}
+		}
+	}
+	if calls == 0 {
+		t.Fatal("フロントエンドの呼び出しを 1 つも拾えない")
 	}
 }
 
@@ -124,7 +362,7 @@ func randomVersion(r *rand.Rand) string {
 // 同じ stamp のファイルと同じ自分の version で、アプリの newer (readStamp で読む) と bash の version_older (`$(<file)` で読む) は
 // 同じ判定をする。newer が真なのは version_older が 0 (古い) を返すときだけ。
 func TestNewer_bashのversion_olderと同じ判定をする(t *testing.T) {
-	t.Skip("misc-47: 末尾に空白のある stamp `1.2.3 ` を、readStamp は TrimSpace してから比べて新しいと判定し、version_older は空白の残った欄を数でないとして 2 を返す。int64 を超える欄 `1.2.99999999999999999999` も、newer は Atoi の失敗で偽、version_older は溢れた値で比べて 0 を返す。")
+	t.Skip("末尾に空白のある stamp `1.2.3 ` を、readStamp は TrimSpace してから比べて新しいと判定し、version_older は空白の残った欄を数でないとして 2 を返す。int64 を超える欄 `1.2.99999999999999999999` も、newer は Atoi の失敗で偽、version_older は溢れた値で比べて 0 を返す。")
 	fixed := [][2]string{{"1.2.2", "1.2.3 \n"}, {"1.2.2", "1.2.99999999999999999999\n"}}
 	dir := t.TempDir()
 	for seed := range 300 {

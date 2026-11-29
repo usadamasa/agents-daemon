@@ -305,7 +305,7 @@ func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) 
 
 // Remove がエラー無しで返った参照の組の辺は、ファイル名と中身の id が食い違っていても、その後の Find に出ない。
 func TestRemove_成功で返った組の辺はFindに残らない(t *testing.T) {
-	t.Skip("handoff-04: 名前 x.json で中身の id が edgeID(組) の辺のファイルがあると、Remove は id から引いたパスを消そうとして ErrNotExist になり、辺を残したまま removed=false の成功で返る")
+	t.Skip("名前 x.json で中身の id が edgeID(組) の辺のファイルがあると、Remove は id から引いたパスを消そうとして ErrNotExist になり、辺を残したまま removed=false の成功で返る")
 	before, after := "issue:usadamasa/agents-daemon#1", "sid:s2"
 	s := New(t.TempDir())
 	e := Edge{ID: edgeID(before, after), Before: Endpoint{Ref: before, CWD: "/w", Repo: "/w"}, After: Endpoint{Ref: after, CWD: "/w", Repo: "/w"}, CreatedAt: testNow}
@@ -317,6 +317,284 @@ func TestRemove_成功で返った組の辺はFindに残らない(t *testing.T) 
 	}
 	if left, _ := s.Find("", ""); len(left) != 0 {
 		t.Fatalf("Remove が成功で返った組 %s → %s の辺が残った: %+v", before, after, left)
+	}
+}
+
+// unanchorRefs は Unanchor の検査で端点に使う参照。sid → pr と pr → 同じセッションを組めば、自分の PR を待つ輪になる。
+var unanchorRefs = []string{"sid:A", "sid:B", "pr:o/r#1", "pr:o/r#2", "task:A/1", "task:B/1"}
+
+// 人が書いた辺と導いた辺をどう混ぜても、Unanchor は人が書いた辺 (導いた印の無い辺) を消さず、消すのは導いた sid: の辺だけ。
+func TestUnanchor_人が書いた辺は消さない(t *testing.T) {
+	humanLoops, unanchored := 0, 0
+	defer func() {
+		if humanLoops == 0 || unanchored == 0 {
+			t.Errorf("人が書いた輪 %d 回、導いた辺の消去 %d 回 (どちらも 1 回以上要る。入力の生成を見直す)", humanLoops, unanchored)
+		}
+	}()
+	for seed := range 25 {
+		r := rand.New(rand.NewPCG(uint64(seed), 7)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		var ops []string
+		for step := range 3 + r.IntN(6) {
+			now := testNow.Add(time.Duration(step) * time.Minute)
+			if r.IntN(3) == 0 {
+				sessionID, pr := []string{"A", "B"}[r.IntN(2)], unanchorRefs[2+r.IntN(2)]
+				ops = append(ops, "anchor "+sessionID+" "+pr)
+				if _, _, err := s.AnchorAlone(sessionID, "/w", "/w", pr, now); err != nil {
+					t.Fatalf("seed %d (%v): AnchorAlone() error = %v", seed, ops, err)
+				}
+				continue
+			}
+			before, after := unanchorRefs[r.IntN(len(unanchorRefs))], unanchorRefs[r.IntN(len(unanchorRefs))]
+			if before == after {
+				continue
+			}
+			ops = append(ops, "add "+before+" "+after)
+			_, _ = s.Add(Endpoint{Ref: before, CWD: "/w"}, Endpoint{Ref: after, CWD: "/w"}, "人", now)
+		}
+		prior, err := s.Find("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waits := map[[2]string]bool{}
+		for _, e := range prior {
+			waits[[2]string{e.Before.Ref, owner(e.After.Ref)}] = true
+		}
+		for _, e := range prior {
+			if id, ok := strings.CutPrefix(e.Before.Ref, "sid:"); ok && !e.Derived && waits[[2]string{e.After.Ref, id}] {
+				humanLoops++
+			}
+		}
+		removed, err := s.Unanchor()
+		if err != nil {
+			t.Fatalf("seed %d (%v): Unanchor() error = %v", seed, ops, err)
+		}
+		unanchored += len(removed)
+		for _, e := range removed {
+			if !e.Derived || !strings.HasPrefix(e.Before.Ref, "sid:") {
+				t.Fatalf("seed %d (%v): 導いた sid: の辺でない %s → %s (derived %v) を消した", seed, ops, e.Before.Ref, e.After.Ref, e.Derived)
+			}
+		}
+		left, err := s.Find("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range prior {
+			if !e.Derived && !containsID(left, e.ID) {
+				t.Fatalf("seed %d (%v): 人が書いた辺 %s → %s を消した", seed, ops, e.Before.Ref, e.After.Ref)
+			}
+		}
+	}
+}
+
+// anchorPRs は同じ PR の owner/repo の綴りの変種。anchorOthers は人が書く辺のもう一方の端点。
+var (
+	anchorPRs    = []string{"pr:o/r#1", "pr:O/r#1", "pr:o/R#1", "pr:O/R#1"}
+	anchorOthers = []string{"task:H/1", "issue:o/r#2", "session:peer", "task:A/2", "sid:A"}
+)
+
+// 人が書く辺をどの綴りで重ねても、Anchor(A, P) が書くのは P が辺の before にあり、P を after に持つ辺も P → A の辺も
+// 無いときだけ。参照は owner/repo の大文字小文字を区別せずに比べる。
+func TestAnchor_導く条件は綴りに依らない(t *testing.T) {
+	anchored, refused := 0, 0
+	defer func() {
+		if anchored == 0 || refused == 0 {
+			t.Errorf("導いた回 %d、導かなかった回 %d (どちらも 1 回以上要る。入力の生成を見直す)", anchored, refused)
+		}
+	}()
+	for seed := range 40 {
+		r := rand.New(rand.NewPCG(uint64(seed), 6)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		var ops []string
+		for step := range 3 + r.IntN(6) {
+			now := testNow.Add(time.Duration(step) * time.Minute)
+			pr := anchorPRs[r.IntN(len(anchorPRs))]
+			other := anchorOthers[r.IntN(len(anchorOthers))]
+			before, after := pr, other
+			if r.IntN(2) == 0 {
+				before, after = other, pr
+			}
+			if strings.HasPrefix(before, "sid:") {
+				// sid: → pr を人が消すと「導かない」の記録が残る。その組の性質は別の検査が持つので、ここでは書かない。
+				continue
+			}
+			switch r.IntN(3) {
+			case 0:
+				ops = append(ops, "add "+before+" "+after)
+				_, _ = s.Add(Endpoint{Ref: before, CWD: "/w"}, Endpoint{Ref: after, CWD: "/w"}, "人", now)
+			case 1:
+				ops = append(ops, "rm "+before+" "+after)
+				_, _ = s.Remove(Endpoint{Ref: before, CWD: "/w"}, Endpoint{Ref: after, CWD: "/w"})
+			default:
+				prior, err := s.Find("", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				inBefore, inAfter, waitsOwn := false, false, false
+				for _, e := range prior {
+					inAfter = inAfter || strings.EqualFold(e.After.Ref, pr)
+					if strings.EqualFold(e.Before.Ref, pr) {
+						inBefore = true
+						waitsOwn = waitsOwn || e.After.Ref == "sid:A" || strings.HasPrefix(e.After.Ref, "task:A/")
+					}
+				}
+				want := inBefore && !inAfter && !waitsOwn
+				ops = append(ops, "anchor "+pr)
+				_, ok, err := s.Anchor("A", "/w", "/w", pr, now)
+				if err != nil {
+					t.Fatalf("seed %d (%v): Anchor() error = %v", seed, ops, err)
+				}
+				if ok != want {
+					t.Fatalf("seed %d (%v): Anchor(A, %s) が書いたか %v (書くべきか %v。before に有るか %v、after に有るか %v、自分を待つか %v)", seed, ops, pr, ok, want, inBefore, inAfter, waitsOwn)
+				}
+				if ok {
+					anchored++
+				} else {
+					refused++
+				}
+			}
+		}
+	}
+}
+
+// pruneRefs は掃除の検査で辺の端点に使う参照。
+var pruneRefs = []string{"sid:a", "sid:b", "task:a/1", "task:c/1", "pr:o/r#1", "issue:o/r#2"}
+
+// Touch と Prune をどう重ねても、Prune は最後の更新から Retention 以上経ったファイルだけを消し、ロックは消さない。
+// Touch は当てた辺の mtime だけを進め、ファイルの中身を変えない。
+func TestPrune_消えるのは保持期間を過ぎたファイルだけでTouchは中身を変えない(t *testing.T) {
+	ages := []time.Duration{0, Retention - time.Second, Retention, Retention + time.Second}
+	type file struct {
+		name    string
+		edge    *Edge
+		content []byte
+		mtime   time.Time
+	}
+	pruned := 0
+	defer func() {
+		if pruned == 0 {
+			t.Errorf("Prune が一度もファイルを消さなかった (入力の生成を見直す)")
+		}
+	}()
+	for seed := range 200 {
+		r := rand.New(rand.NewPCG(uint64(seed), 11)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		now := testNow
+		files := map[string]*file{}
+		place := func(name string, e *Edge, content []byte) {
+			path := filepath.Join(s.Dir, name)
+			if e != nil {
+				if err := write(s.Dir, *e); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(path, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path) // #nosec G304 -- テストの一時ディレクトリ配下
+			if err != nil {
+				t.Fatal(err)
+			}
+			mtime := now.Add(-ages[r.IntN(len(ages))])
+			if err := os.Chtimes(path, mtime, mtime); err != nil {
+				t.Fatal(err)
+			}
+			files[name] = &file{name: name, edge: e, content: data, mtime: mtime}
+		}
+		for range 1 + r.IntN(5) {
+			before, after := pruneRefs[r.IntN(len(pruneRefs))], pruneRefs[r.IntN(len(pruneRefs))]
+			if before == after {
+				continue
+			}
+			e := &Edge{ID: edgeID(before, after), Before: Endpoint{Ref: before, CWD: "/w"}, After: Endpoint{Ref: after, CWD: "/w"}, CreatedAt: now}
+			place(e.ID+".json", e, nil)
+		}
+		place(edgeID("sid:a", "pr:o/r#1")+declineExt, nil, []byte("sid:a pr:o/r#1\n"))
+		place(".edge.123", nil, []byte("{"))
+		place(lockFile, nil, nil)
+		var ops []string
+		for range 1 + r.IntN(4) {
+			now = now.Add([]time.Duration{0, time.Second, time.Hour}[r.IntN(3)])
+			switch r.IntN(3) {
+			case 0:
+				ids := []string{[]string{"a", "b", "c"}[r.IntN(3)]}
+				ops = append(ops, fmt.Sprintf("touch-sessions %v", ids))
+				if err := s.TouchSessions(ids, now); err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range files {
+					if f.edge == nil {
+						continue
+					}
+					for _, end := range []string{f.edge.Before.Ref, f.edge.After.Ref} {
+						if end == "sid:"+ids[0] || strings.HasPrefix(end, "task:"+ids[0]+"/") {
+							f.mtime = now
+						}
+					}
+				}
+			case 1:
+				refs := map[string]bool{pruneRefs[r.IntN(len(pruneRefs))]: true}
+				ops = append(ops, fmt.Sprintf("touch-before %v", refs))
+				if err := s.TouchBefore(refs, now); err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range files {
+					if f.edge != nil && refs[f.edge.Before.Ref] {
+						f.mtime = now
+					}
+				}
+			default:
+				ops = append(ops, "prune")
+				removed, err := s.Prune(now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := 0
+				for name, f := range files {
+					if name != lockFile && now.Sub(f.mtime) >= Retention {
+						delete(files, name)
+						want++
+					}
+				}
+				pruned += removed
+				if removed != want {
+					t.Fatalf("seed %d (%v): Prune() が消した数 %d、保持期間を過ぎたファイル %d", seed, ops, removed, want)
+				}
+			}
+		}
+		entries, err := os.ReadDir(s.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left := map[string]bool{}
+		for _, entry := range entries {
+			left[entry.Name()] = true
+			if files[entry.Name()] == nil {
+				t.Fatalf("seed %d (%v): 消えるはずの %s が残った", seed, ops, entry.Name())
+			}
+		}
+		for name, f := range files {
+			if !left[name] {
+				t.Fatalf("seed %d (%v): 保持期間内の %s が消えた", seed, ops, name)
+			}
+			path := filepath.Join(s.Dir, name)
+			data, err := os.ReadFile(path) // #nosec G304 -- テストの一時ディレクトリ配下
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != string(f.content) {
+				t.Fatalf("seed %d (%v): %s の中身が変わった", seed, ops, name)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name != lockFile && !info.ModTime().Equal(f.mtime) {
+				t.Fatalf("seed %d (%v): %s の mtime が %v (期待 %v)", seed, ops, name, info.ModTime(), f.mtime)
+			}
+		}
 	}
 }
 

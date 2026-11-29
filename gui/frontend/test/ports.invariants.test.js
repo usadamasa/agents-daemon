@@ -60,6 +60,47 @@ test("spreadPorts: 同じノードの端は辺の幅の内側に離れて並び�
   });
 });
 
+// 同じノードの同じ側に付く n 本の端は、ノードの幅を n+1 等分した点にちょうど 1 本ずつ置かれる (等間隔で、左から
+// 順に並べると厳密に増える)。spreadPorts は入力の点列を書き換えない。書き換えると dagre の graph の点列が
+// 次の描画へ持ち越される。
+test("spreadPorts: layout で配置した任意の図で、端は幅を等分した点に 1 本ずつ置かれ、入力の点列は変わらない", () => {
+  forSeeds(SEEDS / 3, (r) => {
+    const fig = randomFigure(r, { cycles: r.bool(0.3) });
+    const { g, pos, boxes, back } = layout(fig.tree, fig.links, fig.depth);
+    const drawn = [...fig.links.filter((l) => g.hasEdge(l.before, l.after)).map((l) => ({ ...l, points: g.edge(l.before, l.after).points })), ...back];
+    const snapshot = JSON.stringify(drawn);
+    const spread = spreadPorts(drawn, pos, NODE_W, NODE_H, { frames: [...boxes.values()], pad: FRAME_PAD });
+    const input = JSON.stringify({ links: fig.links, depth: [...fig.depth], parentOf: [...fig.tree.parentOf] });
+    assert.equal(JSON.stringify(drawn), snapshot, `入力の点列が変わった ${input}`);
+    for (const [keyOf, endOf] of [
+      [(e) => e.after, (pts) => pts.length - 1],
+      [(e) => e.before, () => 0],
+    ]) {
+      const groups = new Map();
+      for (const e of spread) groups.set(keyOf(e), [...(groups.get(keyOf(e)) ?? []), e]);
+      for (const [key, group] of groups) {
+        const c = pos.get(key);
+        const n = group.length;
+        const got = group.map((e) => e.points[endOf(e.points)].x).sort((a, b) => a - b);
+        const want = Array.from({ length: n }, (_, i) => c.x - NODE_W / 2 + (NODE_W * (i + 1)) / (n + 1));
+        for (const [i, x] of got.entries()) assert.ok(Math.abs(x - want[i]) < EPS, `${key} の端 ${JSON.stringify(got)} が等分点 ${JSON.stringify(want)} でない ${input}`);
+      }
+    }
+  });
+});
+
+// 点が 2 つ未満の辺が混じっても spreadPorts は投げない。dagre は辺に 3 点以上を返すので、図の経路では起きない。
+test("spreadPorts: 点が 1 つの辺が混じっても投げない", { skip: "点が 1 つの辺では端の隣の点 pts[next] が undefined になり、anchor.y を読んで TypeError で落ちる (dagre は辺に 3 点以上を返すので、図の経路では起きない)" }, () => {
+  forSeeds(SEEDS, (r) => {
+    const pos = new Map([
+      ["a", { x: 200, y: 100 }],
+      ["b", { x: r.int(0, 600), y: 300 }],
+    ]);
+    const edges = [{ before: "a", after: "b", points: Array.from({ length: r.int(1, 2) }, () => ({ x: r.int(0, 600), y: r.int(100, 300) })) }];
+    assert.doesNotThrow(() => spreadPorts(edges, pos, NODE_W, NODE_H), JSON.stringify(edges));
+  });
+});
+
 // 同じノードから出る辺どうしは、ノードの下の区間 (始点から 3 区間) で交わらない。点列は app.js と同じ経路
 // (layout の後に spreadPorts) で作る (#756、#758)。
 // 今のコードは seed=69 で落ちるので skip にしている (2000 の seed のうち 14 件)。n2 から出る n2→n9 と n2→n5 は

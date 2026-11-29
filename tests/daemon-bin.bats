@@ -114,9 +114,38 @@ random_version() {
   done
 }
 
+# stamp_current が真になる stamp のファイルと plugin の version の組では、hook が同じファイルを `$(<file)` で読んで渡す
+# daemon_bin_serves も真になる (ensure-daemon が建て直さないと決めたバイナリを、ingest の hook が古いとして飛ばさない)。
+@test "stamp_current が真なら、同じ stamp を読んだ daemon_bin_serves も真" {
+  local seed stamp version content rc
+  local -a tails=($'\n' '' $' \n' $'\n\n' ' ')
+  local -a broken=(garbage 1..2 '' .1 1.)
+  log_skip() { :; }
+  stamp="$BATS_TEST_TMPDIR/stamp"
+  for ((seed = 0; seed < 300; seed++)); do
+    RANDOM=$seed
+    random_version
+    content=$RV
+    if ((RANDOM % 5 == 0)); then
+      content=${broken[RANDOM % ${#broken[@]}]}
+    fi
+    content+=${tails[RANDOM % ${#tails[@]}]}
+    random_version
+    version=$RV
+    printf '%s' "$content" >"$stamp"
+    stamp_current "$stamp" "$version" || continue
+    rc=0
+    daemon_bin_serves "$(<"$stamp")" "$version" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      printf 'seed %s: stamp %q と version %s で stamp_current は真、daemon_bin_serves は %s\n' "$seed" "$content" "$version" "$rc" >&2
+      return 1
+    fi
+  done
+}
+
 # version_older は、欄を任意の桁の 10 進の数として比べる全順序と同じ答えを返す (int64 を超える欄でも)。
 @test "version_older は欄を任意の桁の数として比べた順序と一致する" {
-  skip "misc-46: 欄が 2^63 以上の 1.9223372036854775808 を、10# の算術が負の数へあふれさせて 1.1 より古いと判定する。"
+  skip "欄が 2^63 以上の 1.9223372036854775808 を、10# の算術が負の数へあふれさせて 1.1 より古いと判定する。"
   local seed a b want got
   for ((seed = 0; seed < 300; seed++)); do
     RANDOM=$seed

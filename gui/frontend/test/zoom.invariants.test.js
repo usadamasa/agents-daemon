@@ -1,7 +1,48 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_ZOOM, MIN_ZOOM, WHEEL_GAP_MS, fitZoom, scaledFrame, wheelZoomer } from "../src/zoom.js";
+import { MAX_ZOOM, MIN_ZOOM, WHEEL_GAP_MS, centerOffset, clampZoom, fitZoom, scaledFrame, scrollAfterZoom, stepZoom, topOffset, wheelZoomer } from "../src/zoom.js";
 import { SEEDS, forSeeds } from "./random.js";
+
+// clampZoom はどの数 (NaN と無限を含む) でも MIN_ZOOM から MAX_ZOOM の間を返し、範囲の内の値はそのまま返す。
+// stepZoom で 1 段拡大して 1 段縮小すると、上限で止まらない限り元の拡大率へ戻る。
+test("clampZoom と stepZoom: 拡大率は範囲に収まり、範囲の内の値は変えず、1 段の往復で元へ戻る", () => {
+  forSeeds(SEEDS * 10, (r) => {
+    const z = r.pick([NaN, Infinity, -Infinity, 0, -1, r.next() * 5 - 1, MIN_ZOOM + r.next() * (MAX_ZOOM - MIN_ZOOM), MIN_ZOOM, MAX_ZOOM]);
+    const c = clampZoom(z);
+    assert.ok(c >= MIN_ZOOM && c <= MAX_ZOOM, `clampZoom(${z})=${c}`);
+    if (z >= MIN_ZOOM && z <= MAX_ZOOM) assert.equal(c, z);
+    const dir = r.pick([1, -1]);
+    const step = stepZoom(c, dir);
+    assert.ok(step >= MIN_ZOOM && step <= MAX_ZOOM, `stepZoom(${c}, ${dir})=${step}`);
+    if (dir > 0 ? step < MAX_ZOOM : step > MIN_ZOOM) {
+      assert.ok(Math.abs(stepZoom(step, -dir) - c) < 1e-12, `${c} → ${step} → ${stepZoom(step, -dir)}`);
+    }
+  });
+});
+
+// scrollAfterZoom のスクロール量は 0 以上で、スクロールできる幅 (余白と枠の長さから見える長さを引いたもの) を超えない。
+// スクロールの端で止まらない限り、pointer が指していた図の点は、拡大率を変えた後も同じ画面位置に残る。
+test("scrollAfterZoom: スクロール量は 0 からスクロールできる幅の間にあり、端で止まらなければ指した点が同じ画面位置に残る", () => {
+  forSeeds(SEEDS * 10, (r) => {
+    const offset = r.pick([centerOffset, topOffset]);
+    const content = r.int(1, 5000);
+    const view = r.int(50, 3000);
+    const from = clampZoom(r.next() * 2);
+    const to = clampZoom(r.next() * 2);
+    const span = (z) => offset(content * z, view) + content * z;
+    const maxScroll = (z) => Math.max(0, span(z) - view);
+    const scroll = r.next() * maxScroll(from);
+    const pointer = r.next() * view;
+    const got = scrollAfterZoom(scroll, pointer, from, to, content, view, offset);
+    const input = JSON.stringify({ offset: offset.name, content, view, from, to, scroll, pointer, got });
+    assert.ok(got >= 0 && got <= maxScroll(to) + 1e-9, input);
+    // 図の上の点 (図の長さに対する割合) が画面のどこに出るか。
+    const fraction = (scroll + pointer - offset(content * from, view)) / (content * from);
+    const screen = offset(content * to, view) + fraction * content * to - got;
+    const pinned = got < 1e-9 || got > maxScroll(to) - 1e-9;
+    if (!pinned) assert.ok(Math.abs(screen - pointer) < 1e-6, `指した点が ${screen} へ動く ${input}`);
+  });
+});
 
 // fitZoom の拡大率は MIN_ZOOM から 100% の間にあり、下限で止まらない大きさなら、その拡大率で包んだ枠が見える領域に
 // 収まる (#535、#536)。

@@ -9,8 +9,10 @@ package parking
 // 反例が出たら seed と操作者の番号を出す。反例が出たらコードを直すか挙動を正当化する。性質を弱めて通さない。
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -227,7 +229,7 @@ func TestAdd_置き直した組はどれもsourcesに残る(t *testing.T) {
 // Set の呼び方 (from を付けるか、どの status から) がどう並んでも、handed へ書き換わるのは open のメモだけで、
 // 渡した後のメモの宛先が別の宛先に書き換わらない。
 func TestSet_handedへ移るのはopenのメモだけ(t *testing.T) {
-	t.Skip("handoff-14: handed のメモへ from を付けずに Set(status=handed, to=別の宛先) を打つと、status を確かめずに宛先を書き換え、同じメモが 2 つ目の宛先へ渡る")
+	t.Skip("handed のメモへ from を付けずに Set(status=handed, to=別の宛先) を打つと、status を確かめずに宛先を書き換え、同じメモが 2 つ目の宛先へ渡る")
 	statuses := []string{StatusOpen, StatusHanded, StatusDiscarded}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 14)) // #nosec G115 -- seed は非負
@@ -262,7 +264,7 @@ func TestSet_handedへ移るのはopenのメモだけ(t *testing.T) {
 // 終了の確認を通った後に、同じ session ID のセッション (resume) が記録を書いたら、Adopt と AdoptWork はその記録を
 // 消さない。確かめた終了より後の書き込みは、生きているセッションのもの。
 func TestAdopt_終了の確認の後に書かれた記録を消さない(t *testing.T) {
-	t.Skip("handoff-22: 終了の確認が通った直後に同じ session_id の resume が TaskUpdate や UserPromptSubmit を書くと、確認と削除が別のロック取得なので、Adopt と AdoptWork がその書き込みごと記録を消す")
+	t.Skip("終了の確認が通った直後に同じ session_id の resume が TaskUpdate や UserPromptSubmit を書くと、確認と削除が別のロック取得なので、Adopt と AdoptWork がその書き込みごと記録を消す")
 	const sessionID = "S"
 	at := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 	t.Run("Adopt", func(t *testing.T) {
@@ -303,6 +305,312 @@ func TestAdopt_終了の確認の後に書かれた記録を消さない(t *test
 			t.Fatalf("終了の確認の後に resume が書いた作業の記録が消えた (%+v, %v)", got, ok)
 		}
 	})
+}
+
+// openKeysUnique は open のメモの (repo、正規化した title) が一意かを見て、重なった鍵を返す。
+func openKeysUnique(items []Item) string {
+	seen := map[[2]string]string{}
+	for _, it := range items {
+		if it.Status != StatusOpen {
+			continue
+		}
+		key := [2]string{it.Repo, normalize(it.Title)}
+		if other, ok := seen[key]; ok {
+			return fmt.Sprintf("open のメモ %s と %s が同じ鍵 %v を持つ", other, it.ID, key)
+		}
+		seen[key] = it.ID
+	}
+	return ""
+}
+
+// 並行の add に Set (捨てる、取る)、Withdraw、DiscardBefore が混ざっても、open のメモの (repo、正規化した title) は
+// どの時点でも一意。
+func TestAdd_並行に置いても同じ鍵のopenのメモは1つ(t *testing.T) {
+	titles := []string{"同じ メモ", " 同じ  メモ ", "別のメモ"}
+	repos := []string{testRepo, "/src/other"}
+	for seed := range 40 {
+		s := New(t.TempDir())
+		failures := make(chan string, 64)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		stop := make(chan struct{})
+		for w := range 4 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				r := rand.New(rand.NewPCG(uint64(seed), uint64(w+1))) // #nosec G115 -- seed と w は非負
+				<-start
+				for range 6 {
+					session := "s" + strconv.Itoa(r.IntN(2))
+					switch op := r.IntN(6); {
+					case op < 3:
+						if _, err := s.add(repos[r.IntN(len(repos))], aside(titles[r.IntN(len(titles))]), OriginPlaced, Source{SessionID: session, CWD: testRepo, At: testNow.Add(-time.Duration(r.IntN(60)) * 24 * time.Hour)}); err != nil {
+							failures <- fmt.Sprintf("add() error = %v", err)
+							return
+						}
+					case op == 3:
+						open, _ := s.Find("", StatusOpen)
+						if len(open) > 0 {
+							it := open[r.IntN(len(open))]
+							if r.IntN(2) == 0 {
+								_, _, _ = s.Set(it.ID, StatusDiscarded, StatusOpen, "")
+							} else {
+								_, _, _ = s.Set(it.ID, StatusHanded, StatusOpen, ToSession("S"))
+							}
+						}
+					case op == 4:
+						open, _ := s.Find("", StatusOpen)
+						if len(open) > 0 {
+							_, _ = s.Withdraw(open[r.IntN(len(open))].ID, session)
+						}
+					default:
+						if _, err := s.DiscardBefore(testNow.Add(-30 * 24 * time.Hour)); err != nil {
+							failures <- fmt.Sprintf("DiscardBefore() error = %v", err)
+							return
+						}
+					}
+				}
+			}()
+		}
+		watched := make(chan struct{})
+		go func() {
+			defer close(watched)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if msg := openKeysUnique(readDir(s.Dir)); msg != "" {
+					failures <- "途中の読み: " + msg
+					return
+				}
+			}
+		}()
+		close(start)
+		wg.Wait()
+		close(stop)
+		<-watched
+		close(failures)
+		for msg := range failures {
+			t.Fatalf("seed %d: %s", seed, msg)
+		}
+		if msg := openKeysUnique(readDir(s.Dir)); msg != "" {
+			t.Fatalf("seed %d: %s", seed, msg)
+		}
+	}
+}
+
+// Withdraw が通るのは、メモが open で、sources のセッションが全部呼び手のときだけ。通らなければメモは書き換わらず、
+// 通れば discarded になる。
+func TestWithdraw_通るのは呼び手だけが置いたopenのメモだけ(t *testing.T) {
+	sessions := []string{"s1", "s2"}
+	statuses := []string{StatusOpen, StatusHanded, StatusDiscarded}
+	withdrawn := 0
+	defer func() {
+		if withdrawn == 0 {
+			t.Errorf("Withdraw が一度も通らなかった (入力の生成を見直す)")
+		}
+	}()
+	for seed := range 150 {
+		r := rand.New(rand.NewPCG(uint64(seed), 18)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		var placers []string
+		var id string
+		for range 1 + r.IntN(3) {
+			p := sessions[r.IntN(len(sessions))]
+			placers = append(placers, p)
+			id = mustAdd(t, s, testRepo, aside("メモ"), source(p, "")).ID
+		}
+		status := statuses[r.IntN(len(statuses))]
+		to := ""
+		if status == StatusHanded {
+			to = ToSession("S9")
+		}
+		if _, _, err := s.Set(id, status, "", to); err != nil {
+			t.Fatal(err)
+		}
+		caller := sessions[r.IntN(len(sessions))]
+		onlyCaller := true
+		for _, p := range placers {
+			onlyCaller = onlyCaller && p == caller
+		}
+		want := status == StatusOpen && onlyCaller
+		_, err := s.Withdraw(id, caller)
+		got, gerr := s.Get(id)
+		if gerr != nil {
+			t.Fatal(gerr)
+		}
+		if (err == nil) != want {
+			t.Fatalf("seed %d: 置いた %v、status %s、呼び手 %s で Withdraw の error = %v (通るべきか %v)", seed, placers, status, caller, err, want)
+		}
+		wantStatus := status
+		if want {
+			wantStatus = StatusDiscarded
+			withdrawn++
+		}
+		if got.Status != wantStatus {
+			t.Fatalf("seed %d: 置いた %v、status %s、呼び手 %s で Withdraw の後の status が %s (期待 %s)", seed, placers, status, caller, got.Status, wantStatus)
+		}
+	}
+}
+
+// DiscardBefore と取る操作 (Set(handed, from=open)) がどう交錯しても、取れたメモは discarded にならず、
+// DiscardBefore が捨てたメモは取れていない。初めから handed や discarded のメモには触れない。
+func TestDiscardBefore_取ったメモを捨てない(t *testing.T) {
+	old := testNow.Add(-40 * 24 * time.Hour)
+	cutoff := testNow.Add(-30 * 24 * time.Hour)
+	statuses := []string{StatusOpen, StatusOpen, StatusHanded, StatusDiscarded}
+	claimedSome, discardedSome := 0, 0
+	defer func() {
+		if claimedSome == 0 || discardedSome == 0 {
+			t.Errorf("取れた回数 %d、捨てた回数 %d (どちらも 1 回以上要る。入力の生成を見直す)", claimedSome, discardedSome)
+		}
+	}()
+	for seed := range 100 {
+		r := rand.New(rand.NewPCG(uint64(seed), 19)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		initial := map[string]string{}
+		var ids []string
+		for i := range 2 + r.IntN(4) {
+			id := mustAdd(t, s, testRepo, aside("メモ "+strconv.Itoa(i)), Source{SessionID: "s1", CWD: testRepo, At: old}).ID
+			st := statuses[r.IntN(len(statuses))]
+			to := ""
+			if st == StatusHanded {
+				to = ToSession("S0")
+			}
+			if _, _, err := s.Set(id, st, "", to); err != nil {
+				t.Fatal(err)
+			}
+			initial[id] = st
+			ids = append(ids, id)
+		}
+		var claimed sync.Map
+		var discarded []Item
+		var discardErr error
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i, id := range ids {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if _, _, err := s.Set(id, StatusHanded, StatusOpen, ToSession("S"+strconv.Itoa(i+1))); err == nil {
+					claimed.Store(id, true)
+				}
+			}()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			discarded, discardErr = s.DiscardBefore(cutoff)
+		}()
+		close(start)
+		wg.Wait()
+		if discardErr != nil {
+			t.Fatal(discardErr)
+		}
+		gone := map[string]bool{}
+		for _, it := range discarded {
+			gone[it.ID] = true
+			discardedSome++
+			if initial[it.ID] != StatusOpen {
+				t.Fatalf("seed %d: 初めから %s のメモ %s を DiscardBefore が捨てた", seed, initial[it.ID], it.ID)
+			}
+			if _, ok := claimed.Load(it.ID); ok {
+				t.Fatalf("seed %d: 取れたメモ %s を DiscardBefore も捨てた", seed, it.ID)
+			}
+		}
+		for _, id := range ids {
+			got, err := s.Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, wasClaimed := claimed.Load(id)
+			switch {
+			case wasClaimed:
+				claimedSome++
+				if got.Status != StatusHanded {
+					t.Fatalf("seed %d: 取れたメモ %s の status が %s (gone %v)", seed, id, got.Status, gone[id])
+				}
+			case initial[id] == StatusHanded && got.Status != StatusHanded:
+				t.Fatalf("seed %d: 初めから handed のメモ %s が %s になった", seed, id, got.Status)
+			}
+		}
+	}
+}
+
+// Prune が消すのは、経過が OpenRetention 以上のファイルと、ClosedRetention 以上で open でないメモ・読めないメモ・
+// 一時ファイルだけ。ロックのファイルはどれだけ古くても消さない。返す数は消えたファイルの数。
+func TestPrune_消えるのは保持期間を過ぎたファイルだけ(t *testing.T) {
+	ages := []time.Duration{0, ClosedRetention - time.Second, ClosedRetention, ClosedRetention + time.Second, OpenRetention - time.Second, OpenRetention, OpenRetention + 24*time.Hour}
+	statuses := []string{StatusOpen, StatusHanded, StatusDiscarded}
+	type file struct {
+		name, kind string
+		age        time.Duration
+	}
+	for seed := range 60 {
+		r := rand.New(rand.NewPCG(uint64(seed), 20)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		now := time.Now()
+		var files []file
+		for i := range 1 + r.IntN(5) {
+			st := statuses[r.IntN(len(statuses))]
+			id := mustAdd(t, s, testRepo, aside("メモ "+strconv.Itoa(i)), source("s1", "")).ID
+			to := ""
+			if st == StatusHanded {
+				to = ToSession("S")
+			}
+			if _, _, err := s.Set(id, st, "", to); err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, file{id + ".json", st, ages[r.IntN(len(ages))]})
+		}
+		if r.IntN(2) == 0 {
+			files = append(files, file{"broken.json", "broken", ages[r.IntN(len(ages))]})
+			if err := os.WriteFile(filepath.Join(s.Dir, "broken.json"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r.IntN(2) == 0 {
+			files = append(files, file{".item.123", "temp", ages[r.IntN(len(ages))]})
+			if err := os.WriteFile(filepath.Join(s.Dir, ".item.123"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		files = append(files, file{lockFile, "lock", ages[r.IntN(len(ages))]})
+		for _, f := range files {
+			setMtime(t, filepath.Join(s.Dir, f.name), now.Add(-f.age))
+		}
+		removed, err := s.Prune(now)
+		if err != nil {
+			t.Fatalf("seed %d: Prune() error = %v", seed, err)
+		}
+		gone := 0
+		for _, f := range files {
+			_, statErr := os.Stat(filepath.Join(s.Dir, f.name))
+			isGone := errors.Is(statErr, os.ErrNotExist)
+			var want bool
+			switch {
+			case f.kind == "lock":
+				want = false
+			case f.age >= OpenRetention:
+				want = true
+			case f.age >= ClosedRetention:
+				want = f.kind != StatusOpen
+			}
+			if isGone != want {
+				t.Fatalf("seed %d: %s (%s、経過 %v) が消えたか %v (消えるべきか %v)\n  files: %+v", seed, f.name, f.kind, f.age, isGone, want, files)
+			}
+			if isGone {
+				gone++
+			}
+		}
+		if removed != gone {
+			t.Fatalf("seed %d: Prune() が返した数 %d と消えたファイルの数 %d が違う", seed, removed, gone)
+		}
+	}
 }
 
 // checkHandoff は 1 つのメモについて、全 mod が止まった後の不変条件を見て、破れていればその説明を返す。

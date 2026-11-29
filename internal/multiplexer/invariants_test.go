@@ -7,7 +7,7 @@ import (
 
 // IsClaudeAgent は Agent が claude の process を指すときだけ真になる。名前の一部に claude を含む別のプログラムでは真にならない。
 func TestIsClaudeAgent_別のプログラムの名前で真にならない(t *testing.T) {
-	t.Skip("runtime-78: Agent が `claude-notes` や `not-claude-tool` のような、名前の一部に claude を含む別のプログラムでも、" +
+	t.Skip("Agent が `claude-notes` や `not-claude-tool` のような、名前の一部に claude を含む別のプログラムでも、" +
 		"strings.Contains の部分一致で真になる。")
 	claude := []string{"claude", "claude-code"}
 	others := []string{"bash", "", "zsh", "vim", "claude-notes", "not-claude-tool", "claudette", "myclaude"}

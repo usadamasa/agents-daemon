@@ -2,7 +2,10 @@ package stage
 
 import (
 	"fmt"
+	"io/fs"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,6 +28,72 @@ func randomAbsProject(r *rand.Rand) string {
 		segs[i] = b.String()
 	}
 	return "/" + strings.Join(segs, "/")
+}
+
+// escapingPath は "/" で始まり、.. を ups 個と普通の要素を混ぜたパスの形の文字列を引く。
+func escapingPath(r *rand.Rand, ups int) string {
+	segs := []string{}
+	for range ups {
+		segs = append(segs, "..")
+	}
+	for range r.IntN(2) {
+		segs = append(segs, "p")
+	}
+	r.Shuffle(len(segs), func(i, j int) { segs[i], segs[j] = segs[j], segs[i] })
+	return "/" + strings.Join(append(segs, "x"), "/")
+}
+
+// stage が作るファイルとディレクトリは、どの --project と --date でも cwd/tmp/dream (とその親の cwd/tmp) の中だけになる。
+func TestRun_projectとdateが何でもレポートをtmp_dreamの外へ書かない(t *testing.T) {
+	t.Skip("--project=-/../../x と --date 2026-01-01 で、レポートを cwd/tmp/dream の外の cwd/tmp/x.md へ書く。" +
+		"reportPath が project と date を検証せずに filepath.Join へ渡し、Join が .. を解くため")
+	check := func(t *testing.T, project, date string) {
+		t.Helper()
+		root := t.TempDir()
+		cwd := filepath.Join(root, "l1", "l2", "l3", "l4", "cwd")
+		if err := os.MkdirAll(cwd, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		before := map[string]bool{}
+		walk := func() map[string]bool {
+			out := map[string]bool{}
+			if err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+				out[p] = true
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		for p := range walk() {
+			before[p] = true
+		}
+		_, _ = Run(Opts{Project: project, Date: date, CandidatesFile: filepath.Join(root, "none.jsonl"), Cwd: cwd})
+		tmp := filepath.Join(cwd, "tmp")
+		dreamDir := filepath.Join(tmp, "dream")
+		for p := range walk() {
+			if before[p] || p == tmp || p == dreamDir || strings.HasPrefix(p, dreamDir+string(filepath.Separator)) {
+				continue
+			}
+			t.Fatalf("project=%q date=%q: cwd/tmp/dream の外に %s ができた", project, date, p)
+		}
+	}
+	check(t, "-/../../x", "2026-01-01")
+	for seed := range 200 {
+		r := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 -- seed は非負
+		// .. の合計は 4 以下に抑え、root の外へは出さない。
+		pUps := r.IntN(4)
+		dUps := r.IntN(5 - pUps)
+		project := "-tmp-proj"
+		if r.IntN(4) != 0 {
+			project = "-" + escapingPath(r, pUps)
+		}
+		date := "2026-01-01"
+		if r.IntN(2) == 0 {
+			date = escapingPath(r, dUps)
+		}
+		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) { check(t, project, date) })
+	}
 }
 
 // mine が書いた candidates を、stage は --project を絶対パスで渡しても mine と同じ規則の名前で渡しても同じ project として引く (#703)。

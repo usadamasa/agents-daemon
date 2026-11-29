@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/policy"
@@ -115,6 +116,108 @@ func TestScanSessionFile_PIIの規則は記録のどの欄にも効く(t *testin
 		}
 		if strings.Contains(string(out), name) {
 			t.Fatalf("seed=%d rule=%q: 記録に伏せる対象が残る: %s", seed, name, out)
+		}
+	}
+}
+
+// transcriptLine は 1 行分の entry を json.Marshal で組む。
+func transcriptLine(t *testing.T, entry map[string]any) string {
+	t.Helper()
+	b, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// randomUserText は a、b、c、空白、非 ASCII、feedback の語を混ぜた text を引く。# や @ は使わない
+// (meta の判定と組み込みの PII の規則に当てないため)。
+func randomUserText(r *rand.Rand, maxRunes int) string {
+	parts := []string{"a", "b", "c", " ", "あ", "日", "やめて", "却下", "そうじゃなくて"}
+	var b strings.Builder
+	n := r.IntN(maxRunes + 1)
+	for utf8.RuneCountInString(b.String()) < n {
+		b.WriteString(parts[r.IntN(len(parts))])
+	}
+	return b.String()
+}
+
+// 記録の user_prompts、feedback_signals.quote、failed_invocations.user_reaction は伏せた後の text から作り、
+// 規則の pattern に当たる文字列を含まない。件数と長さは上限 (prompt 10 件・各 200 rune、quote 300 rune、
+// reaction 200 rune) に収まる。
+// 規則の replacement は pattern と text に現れない文字だけで作る。伏せた後に pattern が残れば、その欄は伏せる前の
+// text から作られている。
+func TestScanSessionFile_記録の発言の欄は伏せた後のtextから上限の内で作る(t *testing.T) {
+	const sid = "s"
+	const ts = "2026-07-19T10:00:00+09:00"
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), 5)) // #nosec G115 -- seed は非負
+		var rules []policy.PIIRule
+		for i := range 1 + r.IntN(3) {
+			var p strings.Builder
+			for range 1 + r.IntN(3) {
+				p.WriteByte("abc"[r.IntN(3)])
+			}
+			rules = append(rules, policy.PIIRule{Name: fmt.Sprintf("r%d", i), Pattern: p.String(), Replacement: "[" + "XYZ"[i:i+1] + "]"})
+		}
+		m, err := newMasker(rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		user := func(text string) string {
+			var content any = text
+			if r.IntN(2) == 0 {
+				content = []map[string]string{{"type": "text", "text": text}, {"type": "tool_result", "text": "abc"}}
+			}
+			return transcriptLine(t, map[string]any{
+				"type": "user", "sessionId": sid, "cwd": "/w", "timestamp": ts, "message": map[string]any{"content": content},
+			})
+		}
+		skill := func(name string) string {
+			return transcriptLine(t, map[string]any{
+				"type": "assistant", "sessionId": sid, "timestamp": ts,
+				"message": map[string]any{"content": []map[string]any{{"type": "tool_use", "name": "Skill", "input": map[string]string{"skill": name}}}},
+			})
+		}
+		// skill の直後に feedback の発言を置き、quote と user_reaction が必ずできるようにする。
+		lines := []string{skill("s0"), user("却下 " + randomUserText(r, 450))}
+		for i := range r.IntN(20) {
+			if r.IntN(3) == 0 {
+				lines = append(lines, skill(fmt.Sprintf("s%d", i)))
+				continue
+			}
+			lines = append(lines, user(randomUserText(r, 450)))
+		}
+		path := writeJSONLTest(t, t.TempDir(), sid+".jsonl", lines)
+		rec, err := scanSessionFile(path, m)
+		if err != nil || rec == nil {
+			t.Fatalf("seed=%d: scanSessionFile = %+v, %v", seed, rec, err)
+		}
+		if len(rec.FeedbackSignals) == 0 || len(rec.FailedInvocations) == 0 {
+			t.Fatalf("seed=%d: feedback の欄ができていない: %+v", seed, rec)
+		}
+		checkField := func(field, s string, limit int) {
+			t.Helper()
+			if n := utf8.RuneCountInString(s); n > limit {
+				t.Fatalf("seed=%d rules=%+v: %s が %d rune (上限 %d): %q", seed, rules, field, n, limit, s)
+			}
+			for _, rule := range rules {
+				if strings.Contains(s, rule.Pattern) {
+					t.Fatalf("seed=%d rules=%+v: %s %q が規則 %s の pattern %q を含む", seed, rules, field, s, rule.Name, rule.Pattern)
+				}
+			}
+		}
+		if len(rec.UserPrompts) > maxUserPrompts {
+			t.Fatalf("seed=%d: user_prompts が %d 件 (上限 %d)", seed, len(rec.UserPrompts), maxUserPrompts)
+		}
+		for _, p := range rec.UserPrompts {
+			checkField("user_prompts", p, 200)
+		}
+		for _, f := range rec.FeedbackSignals {
+			checkField("feedback_signals.quote", f.Quote, 300)
+		}
+		for _, f := range rec.FailedInvocations {
+			checkField("failed_invocations.user_reaction", f.UserReaction, 200)
 		}
 	}
 }

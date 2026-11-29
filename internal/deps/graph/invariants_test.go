@@ -366,10 +366,239 @@ func TestBuild_完了を隠した図は残ったノードの間の到達関係�
 	}
 }
 
+// checkLinks は links の両端が keys にあり、同じ組が 2 本無く、自分自身への辺が無いかを見て、破れの説明を返す。
+func checkLinks(keys map[string]bool, links [][2]string) string {
+	seen := map[[2]string]bool{}
+	for _, l := range links {
+		switch {
+		case !keys[l[0]] || !keys[l[1]]:
+			return fmt.Sprintf("辺 %s → %s の端点がノードに無い", l[0], l[1])
+		case l[0] == l[1]:
+			return fmt.Sprintf("自分自身への辺 %s がある", l[0])
+		case seen[l]:
+			return fmt.Sprintf("辺 %s → %s が 2 本ある", l[0], l[1])
+		}
+		seen[l] = true
+	}
+	return ""
+}
+
+func nodeKeys(g Graph) map[string]bool {
+	keys := map[string]bool{}
+	for _, n := range g.Nodes {
+		keys[n.Key] = true
+	}
+	return keys
+}
+
+// Links の両端は必ず Nodes にあり、同じ組の辺は 1 本で、自分自身への辺は無い。
+func TestBuild_線の両端はノードにあり重複も自己辺も無い(t *testing.T) {
+	forEachBuild(t, func(_ Input, g Graph) string {
+		return checkLinks(nodeKeys(g), pairsOf(g.Links))
+	})
+}
+
+// longestInto は links の上で key に入る最長の経路の辺の数。key の上流に輪があれば ok は false。
+func longestInto(links [][2]string, key string, onPath map[string]bool) (int, bool) {
+	if onPath[key] {
+		return 0, false
+	}
+	onPath[key] = true
+	defer delete(onPath, key)
+	best := 0
+	for _, l := range links {
+		if l[1] != key {
+			continue
+		}
+		d, ok := longestInto(links, l[0], onPath)
+		if !ok {
+			return 0, false
+		}
+		best = max(best, d+1)
+	}
+	return best, true
+}
+
+// causeRank は原因の鎖で先に選ぶ上流の順 (止まっているもの、作業中のもの、それ以外)。
+func causeRank(state string) int {
+	switch state {
+	case StateQuestion, StatePermission, StateLimit, StateError, StateDropped:
+		return 0
+	case StateWorking:
+		return 1
+	}
+	return 2
+}
+
+// ノードの Downstream、Deadlock、Halted、Stuck、Depth (上流に輪が無いとき) は Links から読み直した値と一致する。
+// BlockedBy は open な直接の上流を止まっているもの、作業中のものの順に選んでさかのぼり、上流が尽きたところで止まる鎖。
+func TestBuild_ノードの数え上げはLinksから読み直した値と一致する(t *testing.T) {
+	cyclic, chains := 0, 0
+	forEachBuild(t, func(_ Input, g Graph) string {
+		links := pairsOf(g.Links)
+		state := map[string]string{}
+		for _, n := range g.Nodes {
+			state[n.Key] = n.State
+		}
+		open := func(k string) bool { return state[k] != StateCompleted && state[k] != StateExternal }
+		for _, n := range g.Nodes {
+			down := reachFrom(links, n.Key)
+			inCycle := false
+			for _, l := range links {
+				inCycle = inCycle || (l[1] == n.Key && (l[0] == n.Key || down[l[0]]))
+			}
+			halted := causeRank(n.State) == 0
+			if inCycle {
+				cyclic++
+			}
+			switch {
+			case n.Downstream != len(down):
+				return fmt.Sprintf("%s の Downstream %d、下流のノード %d 個", n.Key, n.Downstream, len(down))
+			case n.Deadlock != inCycle:
+				return fmt.Sprintf("%s の Deadlock %v、輪の中か %v", n.Key, n.Deadlock, inCycle)
+			case n.Halted != halted:
+				return fmt.Sprintf("%s (state %s) の Halted %v", n.Key, n.State, n.Halted)
+			case n.Stuck != (halted || (inCycle && n.State != StateCompleted)):
+				return fmt.Sprintf("%s (state %s、輪 %v) の Stuck %v", n.Key, n.State, inCycle, n.Stuck)
+			}
+			if d, ok := longestInto(links, n.Key, map[string]bool{}); ok && n.Depth != d {
+				return fmt.Sprintf("%s の Depth %d、上流の最長の経路 %d", n.Key, n.Depth, d)
+			}
+			if len(n.BlockedBy) > 0 {
+				chains++
+			}
+			visited := map[string]bool{n.Key: true}
+			cur := n.Key
+			for i := 0; ; i++ {
+				best := -1
+				for _, l := range links {
+					if l[1] == cur && !visited[l[0]] && open(l[0]) && (best < 0 || causeRank(state[l[0]]) < best) {
+						best = causeRank(state[l[0]])
+					}
+				}
+				if i == len(n.BlockedBy) {
+					if best >= 0 {
+						return fmt.Sprintf("%s の BlockedBy %v が、さかのぼれる上流のある %s で止まった", n.Key, n.BlockedBy, cur)
+					}
+					break
+				}
+				next := n.BlockedBy[i]
+				direct := false
+				for _, l := range links {
+					direct = direct || (l[0] == next && l[1] == cur)
+				}
+				switch {
+				case !direct:
+					return fmt.Sprintf("%s の BlockedBy %v の %s は %s の直接の上流でない", n.Key, n.BlockedBy, next, cur)
+				case visited[next] || !open(next):
+					return fmt.Sprintf("%s の BlockedBy %v の %s (state %s) は選べない上流", n.Key, n.BlockedBy, next, state[next])
+				case causeRank(state[next]) != best:
+					return fmt.Sprintf("%s の BlockedBy %v の %s (state %s) より先に選ぶ上流がある", n.Key, n.BlockedBy, next, state[next])
+				}
+				visited[next] = true
+				cur = next
+			}
+		}
+		return ""
+	})
+	if cyclic == 0 || chains == 0 {
+		t.Errorf("輪の中のノード %d 個、BlockedBy を持つノード %d 個 (どちらも 1 以上要る。入力の生成を見直す)", cyclic, chains)
+	}
+}
+
+// 完了を隠した図のノードは全部の図のノードの部分集合で、畳んだ辺の両端はその図のノードにあり、同じ組の辺は全部の図に無い。
+// その図の段は、両端が見える辺と畳んだ辺で数え直した最長の経路の辺の数 (上流に輪が無いとき)。
+func TestBuild_完了を隠した図はノードの部分集合で段を数え直す(t *testing.T) {
+	foldedLinks := 0
+	forEachBuild(t, func(_ Input, g Graph) string {
+		all := nodeKeys(g)
+		shown := map[string]bool{}
+		for _, n := range g.Folded.Nodes {
+			if !all[n.Key] {
+				return fmt.Sprintf("完了を隠した図のノード %s が全部の図に無い", n.Key)
+			}
+			if shown[n.Key] {
+				return fmt.Sprintf("完了を隠した図にノード %s が 2 つある", n.Key)
+			}
+			shown[n.Key] = true
+		}
+		direct := map[[2]string]bool{}
+		var view [][2]string
+		for _, p := range pairsOf(g.Links) {
+			direct[p] = true
+			if shown[p[0]] && shown[p[1]] {
+				view = append(view, p)
+			}
+		}
+		var folded [][2]string
+		for _, l := range g.Folded.Links {
+			p := [2]string{l.Before, l.After}
+			if direct[p] {
+				return fmt.Sprintf("畳んだ辺 %s → %s と同じ組の辺が全部の図にある", p[0], p[1])
+			}
+			folded = append(folded, p)
+			view = append(view, p)
+		}
+		foldedLinks += len(folded)
+		if msg := checkLinks(shown, folded); msg != "" {
+			return "完了を隠した図の " + msg
+		}
+		for _, n := range g.Folded.Nodes {
+			if d, ok := longestInto(view, n.Key, map[string]bool{}); ok && n.Depth != d {
+				return fmt.Sprintf("完了を隠した図の %s の段 %d、その図の辺で数えた最長の経路 %d", n.Key, n.Depth, d)
+			}
+		}
+		return ""
+	})
+	if foldedLinks == 0 {
+		t.Error("畳んだ辺が一度もできなかった (入力の生成を見直す)")
+	}
+}
+
+// 別々の時刻に読んだ材料が食い違っても (タスクの記録はあるがカードが無い、blockedBy の blocker の記録が無い)、Build は
+// panic せず、ノードの無い端点に線を引かない。
+func TestBuild_食い違った材料でも無いノードに線を引かない(t *testing.T) {
+	dropped, dangling := 0, 0
+	for seed := range buildCount {
+		r := rand.New(rand.NewPCG(uint64(seed), 86)) // #nosec G115 -- seed は非負
+		in := randomInput(r)
+		for i := range in.Tasks {
+			if r.IntN(3) == 0 {
+				in.Tasks[i].BlockedBy = append(in.Tasks[i].BlockedBy, "9")
+				dangling++
+			}
+		}
+		cards := in.Cards[:0:0]
+		for _, c := range in.Cards {
+			if r.IntN(4) == 0 {
+				dropped++
+				continue
+			}
+			cards = append(cards, c)
+		}
+		in.Cards = cards
+		var g Graph
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					t.Fatalf("seed %d: Build が panic した: %v\n材料:%s", seed, p, describe(in))
+				}
+			}()
+			g = Build(in)
+		}()
+		if msg := checkLinks(nodeKeys(g), pairsOf(g.Links)); msg != "" {
+			t.Fatalf("seed %d: %s\n材料:%s", seed, msg, describe(in))
+		}
+	}
+	if dropped == 0 || dangling == 0 {
+		t.Errorf("落としたカード %d、記録の無い blocker %d (どちらも 1 以上要る)", dropped, dangling)
+	}
+}
+
 // KeyLess は、端点に書ける key のどの 3 つ組でも厳密弱順序 (非反射、推移、比べられないことの推移) になり、
 // ノードと辺の並びが入力の順に依らない。
 func TestKeyLess_端点のkeyの上で厳密弱順序になる(t *testing.T) {
-	t.Skip("handoff-80: session:team/9 < session:team/10 (数で比べる)、session:team/10 < session:team/1x、session:team/1x < session:team/9 (文字列で比べる) と巡り、sort.Slice に渡る並びが map の走査の順で変わる")
+	t.Skip("session:team/9 < session:team/10 (数で比べる)、session:team/10 < session:team/1x、session:team/1x < session:team/9 (文字列で比べる) と巡り、sort.Slice に渡る並びが map の走査の順で変わる")
 	dirs := []string{"task:S/", "todo:S/", "session:team/", "issue:o/"}
 	suffixes := []string{"9", "10", "1x", "1", "01", "2", "r#9", "a"}
 	key := func(r *rand.Rand) string { return dirs[r.IntN(len(dirs))] + suffixes[r.IntN(len(suffixes))] }

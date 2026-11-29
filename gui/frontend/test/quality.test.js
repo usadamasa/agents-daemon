@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { METRICS, compare, measure } from "../src/quality.js";
+
+// 指標ごとに、その指標だけが動く小さな形状を手で組む。ノードは 240x72 (NODE_W、NODE_H)。
+const node = (x, y) => ({ x, y });
+const edge = (before, after, ...xy) => ({ before, after, points: xy.map(([x, y]) => ({ x, y })) });
+const rect = (left, top, right, bottom) => ({ x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top });
+const shape = ({ pos = {}, boxes = [], edges = [] }) => ({ pos: new Map(Object.entries(pos)), boxes: new Map(boxes.map((b, i) => [`f${i}`, b])), edges });
+
+test("measure は辺どうしの交差を数え、port で触れるだけの辺の組は数えない", () => {
+  const pos = { a: node(0, 0), b: node(400, 0), c: node(0, 300), d: node(400, 300) };
+  const crossed = shape({ pos, edges: [edge("a", "d", [0, 36], [400, 264]), edge("b", "c", [400, 36], [0, 264])] });
+  const parallel = shape({ pos, edges: [edge("a", "c", [0, 36], [0, 264]), edge("b", "d", [400, 36], [400, 264])] });
+  const shared = shape({ pos, edges: [edge("a", "c", [0, 36], [0, 264]), edge("a", "d", [0, 36], [400, 264])] });
+  assert.equal(measure(crossed).crossings, 1);
+  assert.equal(measure(parallel).crossings, 0);
+  assert.equal(measure(shared).crossings, 0);
+});
+
+test("measure はノードどうしと、入れ子でない枠どうしの重なりを数える", () => {
+  const nodes = shape({ pos: { a: node(0, 0), b: node(100, 0), c: node(1000, 0) } });
+  assert.equal(measure(nodes).overlap, 1);
+  const nested = shape({ boxes: [rect(0, 0, 500, 500), rect(10, 10, 200, 200)] });
+  assert.equal(measure(nested).overlap, 0);
+  const siblings = shape({ boxes: [rect(0, 0, 200, 200), rect(150, 0, 400, 200)] });
+  assert.equal(measure(siblings).overlap, 1);
+});
+
+test("measure は両端のどちらも含まない枠を通る辺を数え、端のある枠と脇を通るだけの枠は数えない", () => {
+  const pos = { a: node(0, 0), b: node(0, 600) };
+  const through = rect(-200, 200, 200, 400);
+  const own = rect(-200, -100, 200, 100);
+  const beside = rect(300, 200, 600, 400);
+  const s = shape({ pos, boxes: [through, own, beside], edges: [edge("a", "b", [0, 36], [0, 564])] });
+  assert.equal(measure(s).unrelatedFrames, 1);
+});
+
+test("measure は辺の区間の横の長さを足す", () => {
+  const s = shape({ pos: { a: node(0, 0), b: node(150, 400) }, edges: [edge("a", "b", [0, 36], [100, 136], [50, 236], [150, 364])] });
+  assert.equal(measure(s).travel, 250);
+});
+
+test("measure は辺が横の進む向きを逆にする回数を数え、間の縦の区間は飛ばす", () => {
+  const pos = { a: node(0, 0), b: node(100, 400) };
+  const back = shape({ pos, edges: [edge("a", "b", [0, 36], [180, 136], [180, 236], [100, 364])] });
+  const forward = shape({ pos, edges: [edge("a", "b", [0, 36], [60, 136], [60, 236], [100, 364])] });
+  assert.equal(measure(back).foldbacks, 1);
+  assert.equal(measure(forward).foldbacks, 0);
+});
+
+test("measure は枠の上下の線のそばにある折れ点を、端の隣でも途中でも数える", () => {
+  const pos = { a: node(0, 0), b: node(600, 800) };
+  const frame = rect(-200, -100, 200, 100);
+  const other = rect(220, 200, 900, 400);
+  // 端の隣の折れ点が自分の枠の下辺 (y=100) に乗り、途中の折れ点が無関係な枠の下辺 (y=400) から 3px にある。
+  const near = shape({ pos, boxes: [frame, other], edges: [edge("a", "b", [0, 36], [0, 100], [250, 397], [600, 764])] });
+  const clear = shape({ pos, boxes: [frame, other], edges: [edge("a", "b", [0, 36], [0, 150], [250, 470], [600, 764])] });
+  assert.equal(measure(near).borderBends, 2);
+  assert.equal(measure(clear).borderBends, 0);
+});
+
+test("measure は水平に近い区間と折れ点を数える", () => {
+  const s = shape({ pos: { a: node(0, 0), b: node(500, 400) }, edges: [edge("a", "b", [0, 36], [0, 100], [500, 120], [500, 364])] });
+  const m = measure(s);
+  assert.equal(m.flats, 1);
+  assert.equal(m.bends, 2);
+});
+
+test("measure は面積を、ノードと枠と辺を囲む矩形で出す", () => {
+  const s = shape({ pos: { a: node(120, 36) }, boxes: [rect(0, 0, 300, 100)], edges: [edge("a", "a", [120, 72], [400, 200])] });
+  assert.equal(measure(s).area, 400 * 200);
+});
+
+test("compare は指標を METRICS の順に比べ、最初に差の出た指標で勝ちを決める", () => {
+  const base = Object.fromEntries(METRICS.map((k) => [k, 0]));
+  const fewerCrossings = { ...base, crossings: 1, travel: 900 };
+  const shorter = { ...base, crossings: 2, travel: 100 };
+  assert.deepEqual(compare(fewerCrossings, shorter), { better: "a", metric: "crossings" });
+  assert.deepEqual(compare(shorter, fewerCrossings), { better: "b", metric: "crossings" });
+  assert.deepEqual(compare(base, { ...base }), { better: null, metric: null });
+  assert.ok(METRICS.indexOf("overlap") < METRICS.indexOf("crossings"));
+  assert.ok(METRICS.indexOf("unrelatedFrames") < METRICS.indexOf("travel"));
+});

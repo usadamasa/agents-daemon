@@ -468,6 +468,11 @@ test("open の PR の箱: 先頭の段を副題に出し、段ごとにタスク
     assert.equal(dot(3), "st icon pr-draft");
     assert.ok(card(3).classList.contains("draft"), card(3).className);
     assert.equal(card(3).classList.contains("drop"), false);
+    // Draft でも CI を待っている間は印を跳ねさせる。塗りは Draft のまま。
+    assert.ok(card(3).classList.contains("bounce"), card(3).className);
+    assert.equal(card(3).classList.contains("working"), false);
+    // 先頭が直す段なら、CI の待ちより直すことを見せる。
+    assert.equal(card(1).classList.contains("bounce"), false);
     assert.equal(sub(4), "CI running · PR #4 · o/r");
     assert.equal(dot(4), "st working icon pr-open");
     assert.ok(["working", "bounce"].every((c) => card(4).classList.contains(c)), card(4).className);

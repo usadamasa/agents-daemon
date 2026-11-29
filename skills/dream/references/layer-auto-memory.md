@@ -92,8 +92,8 @@ stage の行き先表が `skill_body` で「skill 本体へ統合」と埋めて
 ## 削除の方法
 
 memory ディレクトリは Claude Code 組み込みの sandbox 保護で **bash の `rm` が
-`Operation not permitted` になる**ため、`agents-daemon dream forget <name>...` を使う。MEMORY.md の索引行も
-同時に除去される。消す前に `--dry-run` で対象を確認する。
+`Operation not permitted` になる**ため、`agents-daemon dream forget <name>...` を使う。MEMORY.md の索引からも
+消した memory へのリンクが同時に除去される。消す前に `--dry-run` で対象を確認する。
 
 `rm` そのものを `sandbox.excludedCommands` に足さない。`rm` を sandbox の外に出すと OS の保護を捨てる範囲が
 広すぎる。`dream forget` は削除できる範囲を memory ディレクトリ直下の `.md` に閉じているので、こちらだけを

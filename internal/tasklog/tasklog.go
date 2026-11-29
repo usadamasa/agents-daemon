@@ -3,9 +3,14 @@
 //
 //	tasks/<session_id>/<task_id>.json   タスク 1 つ (1 タスク 1 ファイル)
 //	tasks/<session_id>/todos.json       TodoWrite のリスト全体
+//	tasks/<session_id>/<task_id>.deleted TaskUpdate (status=deleted) で消したタスクの墓標
 //
-// 1 タスク 1 ファイルにするのは、同じセッションの Task 系ツールが並列で走っても別のタスクなら
-// 別のファイルになり、読み直して書く処理が取り合わないため。
+// 書き込みは lockedSession (セッションのディレクトリと tasks/ のディレクトリへの flock) の中で読んでから書く。並列の
+// TaskUpdate が互いの更新を失わず、Prune が書きかけのセッションのディレクトリを消さない。
+//
+// 墓標は、消した後に古い TaskList の一覧の hook が届いても、そのタスクを作り直させない。PostToolUse の入力には
+// 一覧を取った時点と更新の前後を比べる材料 (時刻や連番) が無いので、古い一覧が status を巻き戻すのは防げない。
+// cc-premise: 2.1.332 hooks PostToolUse の入力に時刻と連番は無い。tool_use_id と duration_ms はあるが、docs は順序を述べていない
 //
 // 記録の書式は record が持つ。
 //
@@ -22,6 +27,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
@@ -44,6 +50,9 @@ const (
 
 // todosFile は TodoWrite のリスト全体を置くファイル名。タスクのファイル (<task_id>.json) と区別する。
 const todosFile = "todos.json"
+
+// deletedExt は TaskUpdate (status=deleted) で消したタスクの墓標 (<task_id>.deleted) の拡張子。
+const deletedExt = ".deleted"
 
 // Store は tasks/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
@@ -88,7 +97,7 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 	if err := json.Unmarshal(input, &in); err != nil {
 		return Result{}, fmt.Errorf("hook 入力の JSON を読めない: %w", err)
 	}
-	if !statefile.ValidSessionID(in.SessionID) {
+	if !validSession(in.SessionID) {
 		return Result{Tool: in.ToolName}, fmt.Errorf("session ID %q はファイル名に使えない", in.SessionID)
 	}
 	switch in.ToolName {
@@ -99,18 +108,79 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 	res := Result{Tool: in.ToolName, SessionID: in.SessionID, AgentID: in.AgentID}
 	w := &writer{dir: filepath.Join(s.Dir, in.SessionID), in: in, now: now, repoKey: s.repoKey}
 	var err error
-	switch in.ToolName {
-	case "TaskCreate":
-		err = w.create()
-	case "TaskUpdate":
-		err = w.update()
-	case "TaskList":
-		err = w.sync()
-	default:
-		err = w.todos()
+	// repo の鍵 (git) はロックの外で求める。ロックの中で要ると分かったら書かずに抜け、求めてからやり直す。
+	for range 2 {
+		w.written, w.removed, w.needKey = 0, 0, false
+		err = s.lockedSession(in.SessionID, func() error {
+			switch in.ToolName {
+			case "TaskCreate":
+				return w.create()
+			case "TaskUpdate":
+				return w.update()
+			case "TaskList":
+				return w.sync()
+			default:
+				return w.todos()
+			}
+		})
+		if !errors.Is(err, errNeedKey) {
+			break
+		}
+		w.repo, w.keyed = w.repoKey(in.CWD), true
 	}
 	res.Written, res.Removed = w.written, w.removed
 	return res, err
+}
+
+// errNeedKey は、ロックの中で repo の鍵が要ると分かり、書かずに抜けたこと。
+var errNeedKey = errors.New("repo の鍵を求めてからやり直す")
+
+// validSession は session ID が tasks/ の下の 1 段のディレクトリ名になるか。`.` と `..` はファイル名の文字だけなら
+// 通るが、tasks/ そのものか親を指す。
+func validSession(id string) bool {
+	return statefile.ValidSessionID(id) && id != "." && id != ".."
+}
+
+// lockedSession は tasks/ のディレクトリを共有で、tasks/<session_id>/ のディレクトリを排他でロックして fn を呼ぶ。
+// ロックはディレクトリそのものに取り、ロックのファイルを置かない (記録の置き場の外に何も書かない)。
+// セッションのロックは同じセッションの hook と削除を直列にし、読んでから書くまでの間に別の書き込みを挟ませない
+// (models/handoff の TaskUpdate)。tasks/ のロックは Prune が排他で取り、ディレクトリを作ってから書き終えるまでの間に
+// 空のディレクトリを消させない (models/handoff の TaskDirLock)。
+func (s Store) lockedSession(sessionID string, fn func() error) error {
+	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+		return fmt.Errorf("tasks の作成に失敗: %w", err)
+	}
+	unlockAll, err := flock(s.Dir, syscall.LOCK_SH)
+	if err != nil {
+		return err
+	}
+	defer unlockAll()
+	dir := filepath.Join(s.Dir, sessionID)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("tasks/%s の作成に失敗: %w", sessionID, err)
+	}
+	unlock, err := flock(dir, syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
+// flock はディレクトリ dir のロックを how で取り、外す関数を返す。
+func flock(dir string, how int) (func(), error) {
+	f, err := os.Open(dir) // #nosec G304 -- tasks/ 配下の検証済みのパス
+	if err != nil {
+		return nil, fmt.Errorf("ロックを開けない: %w", err)
+	}
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("ロックを取れない: %w", err)
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
 }
 
 // List は全セッションのタスクを返す。壊れたファイルは読み飛ばす。
@@ -149,8 +219,10 @@ type writer struct {
 	written, removed int
 	repoKey          func(cwd string) string
 	// repo と keyed は in.CWD の鍵を 1 回の hook 入力で 1 回だけ求めて覚える (TaskList は全件を書くため)。
-	repo  string
-	keyed bool
+	// 鍵はロックの外で求める (Ingest)。needKey はロックの中で鍵が要るのにまだ求めていないこと。立つと write は書かない。
+	repo    string
+	keyed   bool
+	needKey bool
 }
 
 // setCWD は hook の cwd を記録の cwd と repo に書く。規則は worklog の Store.setCWD と同じで、鍵は記録が新しいか
@@ -169,7 +241,7 @@ func (w *writer) setCWD(cwd, repo *string) {
 
 func (w *writer) key() string {
 	if !w.keyed {
-		w.repo, w.keyed = w.repoKey(w.in.CWD), true
+		w.needKey = true
 	}
 	return w.repo
 }
@@ -199,7 +271,16 @@ func (w *writer) create() error {
 	t.Description = input.Description
 	t.ActiveForm = input.ActiveForm
 	t.Status = "pending"
-	return w.write(t)
+	if err := w.write(t); err != nil {
+		return err
+	}
+	// 作ったタスクは生きているので、同じ id の墓標は外す。
+	if path, err := w.tombstone(t.ID); err == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("墓標を消せない: %w", err)
+		}
+	}
+	return nil
 }
 
 func (w *writer) update() error {
@@ -228,6 +309,10 @@ func (w *writer) update() error {
 	}
 	t, ok := w.read(input.TaskID)
 	if !ok {
+		if w.deleted(input.TaskID) {
+			// 消す前に呼んだ TaskUpdate の hook が、削除の hook の後に届いた。作り直さない。
+			return nil
+		}
 		// TaskCreate を記録する前に作られたタスク。分かる欄だけで作り、残りは次の TaskList で埋まる。
 		t = w.base(input.TaskID)
 		t.Status = "pending"
@@ -246,7 +331,8 @@ func (w *writer) update() error {
 
 // sync は TaskList の結果で全件を同期し直す。一覧に無いタスクのファイルのうち、一覧の最大の id より小さい id のものを消す。
 // 一覧は tool が実行された時点のもので、hook はその後に順序の決まらない形で動くので、一覧の後に TaskCreate の hook が
-// 書いた記録 (一覧のどの id より大きい) は消さない (models/handoff の TaskLog)。
+// 書いた記録 (一覧のどの id より大きい) は消さない (models/handoff の TaskLog)。墓標のあるタスクは一覧に載っていても
+// 作り直さない。
 // TaskList の blockedBy には完了していない blocker しか載らないので、そのまま置き換える。
 // cc-premise: 2.1.302 hooks タスクの id はセッションの中で 1 から順に増える整数 (TaskCreate の tool_response の task.id)
 func (w *writer) sync() error {
@@ -274,6 +360,10 @@ func (w *writer) sync() error {
 		}
 		t, ok := w.read(item.ID)
 		if !ok {
+			if w.deleted(item.ID) {
+				// 一覧を取った後に消したタスク。古い一覧から作り直さない。
+				continue
+			}
 			t = w.base(item.ID)
 		}
 		t.Subject = item.Subject
@@ -325,6 +415,9 @@ func (w *writer) todos() error {
 	if list.Todos == nil {
 		list.Todos = []record.Todo{}
 	}
+	if w.needKey {
+		return errNeedKey
+	}
 	if err := statefile.WriteJSONAtomic(path, ".todos.*", list); err != nil {
 		return err
 	}
@@ -355,6 +448,9 @@ func (w *writer) read(id string) (record.Task, bool) {
 }
 
 func (w *writer) write(t record.Task) error {
+	if w.needKey {
+		return errNeedKey
+	}
 	path, err := w.path(t.ID)
 	if err != nil {
 		return err
@@ -366,10 +462,18 @@ func (w *writer) write(t record.Task) error {
 	return nil
 }
 
+// remove は TaskUpdate (status=deleted) のタスクの記録を消し、墓標を置く。
 func (w *writer) remove(id string) error {
 	path, err := w.path(id)
 	if err != nil {
 		return err
+	}
+	mark, err := w.tombstone(id)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+		return fmt.Errorf("墓標を置けない: %w", err)
 	}
 	if err := os.Remove(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -379,6 +483,24 @@ func (w *writer) remove(id string) error {
 	}
 	w.removed++
 	return nil
+}
+
+// tombstone は消したタスクの墓標のパス。
+func (w *writer) tombstone(id string) (string, error) {
+	if !statefile.ValidSessionID(id) {
+		return "", fmt.Errorf("task ID %q はファイル名に使えない", id)
+	}
+	return filepath.Join(w.dir, id+deletedExt), nil
+}
+
+// deleted は TaskUpdate (status=deleted) で消したタスクか。
+func (w *writer) deleted(id string) bool {
+	path, err := w.tombstone(id)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(path)
+	return err == nil
 }
 
 // taskFiles は dir のタスクのファイル名 (todos.json と書きかけの一時ファイルを除く *.json)。

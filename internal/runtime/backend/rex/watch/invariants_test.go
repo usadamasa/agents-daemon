@@ -334,8 +334,6 @@ func TestWatcher_Fillの後に見える状態はFillが読んだ状態より古�
 
 // Fill の後の同期で、server が Sync の seq までの event を届けなくても、利用者の pane の読み取り (Panes) は待たされ続けない。
 func TestWatcher_Syncのseqまでのeventが届かなくてもPanesを止めない(t *testing.T) {
-	t.Skip("block_created の Fill の後の Sync の応答の seq に、まだ届かない event (届くのが 1 時間後) が含まれると、" +
-		"drain が w.mu を持ったまま期限無しに待ち、Panes (daemon の tick の PaneList) が止まる。")
 	srv := controltest.New(t)
 	srv.Reply("server.version", map[string]any{})
 	subbed := make(chan struct{}, 1)

@@ -7,16 +7,17 @@ dream の harvest (`harvest.Run`) が同じ日付の記録のファイル (`harv
 
 | cfg | 実装 | 性質 | 結果 |
 | ---- | ---- | ---- | ---- |
-| `HarvestRace.cfg` | 今の実装 (lock 無し、`--incremental`) | `NoLostRecord`: 1 度書いた record は日付のファイルから消えない | 破れる (`violated`)。A と B が同じ写しを読み、後に書いた B が A の record を落とす |
-| `HarvestRaceStays.cfg` | 今の実装 | `FinalComplete`: 並行の harvest の後に単独の harvest を走らせると、transcript のある session の record が全部ファイルにある | 破れる (`violated`)。落とした record の transcript は mtime が後勝ちの LastRunTS より前なので、次の `--incremental` も読まない |
+| `HarvestRace.cfg` | lock 無し、`--incremental` | `NoLostRecord`: 1 度書いた record は日付のファイルから消えない | 破れる (`violated`)。A と B が同じ写しを読み、後に書いた B が A の record を落とす |
+| `HarvestRaceStays.cfg` | lock 無し、`--incremental` | `FinalComplete`: 並行の harvest の後に単独の harvest を走らせると、transcript のある session の record が全部ファイルにある | 破れる (`violated`)。落とした record の transcript は mtime が後勝ちの LastRunTS より前なので、次の `--incremental` も読まない |
 | `HarvestRaceFull.cfg` | lock 無し、`--incremental` 無し | `FinalComplete` | 成り立つ。全走査なら次の harvest が拾い直す。落としたままになるのは `--incremental` のため |
-| `HarvestLocked.cfg` | 直し方の案 (未実装): 日付のファイルの lock の中で読んでから書く | `NoLostRecord`、`FinalComplete` | 成り立つ |
+| `HarvestLocked.cfg` | 実装済み: 日付のファイルの lock の中で読んでから書く | `NoLostRecord`、`FinalComplete` | 成り立つ |
 
-直し方の案の lock は、日付のファイルを読んでから書くまでだけを覆う。走査と `saveState` は覆わない。`saveState` の後勝ちで
-LastRunTS が戻ることはあるが、戻ると次の harvest が読む範囲が広がるだけで record は落ちない (`HarvestLocked.cfg` で確かめる)。
+実装の lock は `record.Write` が harvest ディレクトリに取る flock で、日付のファイルを読んでから書くまでだけを覆う。
+1 回の Write の全部の日付を 1 つの lock で覆うので、日付ごとの lock より粗いが、モデルの lock の性質は同じ。
+走査と `saveState` は覆わない。`saveState` の後勝ちで LastRunTS が戻ることはあるが、戻ると次の harvest が読む範囲が
+広がるだけで record は落ちない (`HarvestLocked.cfg` で確かめる)。
 
-`HarvestRace.cfg` と同じ交錯を、実物の `record.Write` を goroutine で並べて `record/invariants_test.go` が持つ (今の実装では
-skip にしてある)。
+`HarvestRace.cfg` と同じ交錯を、実物の `record.Write` を goroutine で並べて `record/invariants_test.go` が持つ。
 
 ## 実装との対応
 
@@ -24,10 +25,10 @@ skip にしてある)。
 | ---- | ---- |
 | `Update` | Claude Code が transcript (`<projects>/<project>/<sid>.jsonl`) を書く。mtime が今の時刻になる |
 | `Start` | `harvest.Run` の `loadState` と `runStart := time.Now()` |
-| `Scan` | `walkJSONLFiles` と `walkFilter.accept` (mtime が LastRunTS より前なら読まない) と `scanSessionFile` |
-| `Read` | `record.Write` の `readExistingRecords` |
-| `Write` | `record.Write` の `mergeAndDedup` と `writeJSONL` (`statefile.WriteFileAtomic`) |
-| `Save` | `harvest.Run` の `saveState` (LastRunTS を runStart にする) |
+| `Scan` | `walkJSONLFiles` と `walkFilter.accept` (mtime と ctime がどちらも LastRunTS より前なら読まない) と `scanSessionFile` |
+| `Read` | `record.Write` の `lockDir` (`HarvestLocked.cfg` の lock) と `readExistingRecords` |
+| `Write` | `record.Write` の `mergeAndDedup` と `writeJSONL` (`statefile.WriteFileAtomic`)。書いた後に lock を外す |
+| `Save` | `harvest.Run` の `saveState` (LastRunTS を runStart にする。読めなかったセッションがあれば進めない) |
 | `Final` | 並行の harvest が終わった後に走る次の harvest。同じ手順を 1 ステップにまとめる |
 
 ## 前提

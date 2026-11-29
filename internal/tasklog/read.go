@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/statefile"
@@ -51,7 +52,7 @@ func readTodos(path string) record.TodoList {
 
 // ActiveTaskID はセッションの進行中のタスクのうち、最後に更新されたものの ID。無ければ空。
 func (s Store) ActiveTaskID(sessionID string) string {
-	if s.Dir == "" || !statefile.ValidSessionID(sessionID) {
+	if s.Dir == "" || !validSession(sessionID) {
 		return ""
 	}
 	dir := filepath.Join(s.Dir, sessionID)
@@ -74,21 +75,39 @@ func (s Store) Get(sessionID, taskID string) (record.Task, bool) {
 	return readTask(path)
 }
 
-// Remove はセッションのタスク 1 つの記録を消す。無ければ何もしない。
-func (s Store) Remove(sessionID, taskID string) error {
+// RemoveIfUnchanged はセッションのロックの中でタスク 1 つの記録を読み直し、seen と同じときだけ消して true を返す。
+// 終了を確かめた後に書かれた記録 (生き返ったセッションのもの) を消さないため、確認と削除の間の書き込みをここで
+// 見分ける (models/work の WorkDismiss)。before は nil でなければ消す直前に同じロックの中で呼び、失敗したら消さない
+// (記録を移す先を書いてから消す。park adopt)。
+func (s Store) RemoveIfUnchanged(sessionID, taskID string, seen record.Task, before func() error) (bool, error) {
 	path, ok := s.taskPath(sessionID, taskID)
 	if !ok {
-		return fmt.Errorf("タスク %s/%s はファイル名に使えない", sessionID, taskID)
+		return false, fmt.Errorf("タスク %s/%s はファイル名に使えない", sessionID, taskID)
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("タスクの記録を消せない: %w", err)
-	}
-	return nil
+	removed := false
+	err := s.lockedSession(sessionID, func() error {
+		cur, ok := readTask(path)
+		if !ok || !reflect.DeepEqual(cur, seen) {
+			return nil
+		}
+		if before != nil {
+			if err := before(); err != nil {
+				return err
+			}
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("タスクの記録を消せない: %w", err)
+		}
+		removed = true
+		return nil
+	})
+	return removed, err
 }
 
 // Dismiss は終了したセッションのタスク 1 つの記録を、完了しているかを問わず消す (依存図の Dismiss、#337)。
 // exited はセッションが記録の時刻より後に終了したと確かめる (daemonstate.SessionExited)。確かめられなければ消さない。
 // 生きているセッションの記録は次の TaskList で戻るうえ、未完了のものを消すと LiveTaskKept を破るため。
+// 確認の後に記録が書き換わっていれば、resume したセッションの書き込みなので消さずに返す。
 func (s Store) Dismiss(sessionID, taskID string, exited func(sessionID string, after time.Time) error) error {
 	t, ok := s.Get(sessionID, taskID)
 	if !ok {
@@ -97,11 +116,12 @@ func (s Store) Dismiss(sessionID, taskID string, exited func(sessionID string, a
 	if err := exited(sessionID, t.UpdatedAt); err != nil {
 		return fmt.Errorf("タスク %s/%s は消さない: %w", sessionID, taskID, err)
 	}
-	return s.Remove(sessionID, taskID)
+	_, err := s.RemoveIfUnchanged(sessionID, taskID, t, nil)
+	return err
 }
 
 func (s Store) taskPath(sessionID, taskID string) (string, bool) {
-	if s.Dir == "" || !statefile.ValidSessionID(sessionID) || !statefile.ValidSessionID(taskID) {
+	if s.Dir == "" || !validSession(sessionID) || !statefile.ValidSessionID(taskID) {
 		return "", false
 	}
 	return filepath.Join(s.Dir, sessionID, taskID+".json"), true

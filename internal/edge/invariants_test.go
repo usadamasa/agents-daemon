@@ -118,8 +118,8 @@ func TestAnchor_導かないの記録は綴りの変種のどれからも導き�
 		repo, number := word(r)+"/"+word(r), fmt.Sprint(1+r.IntN(999))
 		recorded, derived := "pr:"+variant(r, repo)+"#"+number, "pr:"+variant(r, repo)+"#"+number
 		s := New(t.TempDir())
-		if err := s.Decline("A", recorded); err != nil {
-			t.Fatalf("seed %d: Decline(%s) error = %v", seed, recorded, err)
+		if _, err := s.DismissPR(recorded, []string{"A"}); err != nil {
+			t.Fatalf("seed %d: DismissPR(%s) error = %v", seed, recorded, err)
 		}
 		_, ok, err := s.AnchorAlone("A", "/a", "/a", derived, testNow)
 		if err != nil {
@@ -305,7 +305,6 @@ func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) 
 
 // Remove がエラー無しで返った参照の組の辺は、ファイル名と中身の id が食い違っていても、その後の Find に出ない。
 func TestRemove_成功で返った組の辺はFindに残らない(t *testing.T) {
-	t.Skip("名前 x.json で中身の id が edgeID(組) の辺のファイルがあると、Remove は id から引いたパスを消そうとして ErrNotExist になり、辺を残したまま removed=false の成功で返る")
 	before, after := "issue:usadamasa/agents-daemon#1", "sid:s2"
 	s := New(t.TempDir())
 	e := Edge{ID: edgeID(before, after), Before: Endpoint{Ref: before, CWD: "/w", Repo: "/w"}, After: Endpoint{Ref: after, CWD: "/w", Repo: "/w"}, CreatedAt: testNow}

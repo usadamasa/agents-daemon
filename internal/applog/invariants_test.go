@@ -16,7 +16,6 @@ const rotateRounds = 300
 // 日付の境目で、前日の現行ログがあるところへ複数の Logger (短命の CLI に当たる) が同時に 1 行ずつ書いても、前日の行と
 // 書いたすべての行がディレクトリのどれかのファイルに残る。
 func TestLogger_日付の境目で並行に書いても行を失わない(t *testing.T) {
-	t.Skip("前日の daemon.log があるところへ 2 つ以上の Logger が同時に書くと、rotate の Stat と Rename の間に別の Logger が退避と新しい現行ファイルの作成を済ませ、後の Rename が新しい現行ファイルで退避先を上書きするか、消えた現行ファイルの Rename に失敗して行を捨てる。")
 	yesterday := time.Date(2026, 3, 1, 23, 59, 0, 0, time.UTC)
 	today := yesterday.Add(2 * time.Minute)
 	for round := range rotateRounds {
@@ -144,7 +143,6 @@ func TestPruneRotated_古い退避済みのファイルだけを消し消した�
 
 // TailLogLines は、1 行が 1 MiB を超えるファイルでも、末尾 n 行 (n 以下なら全部) を返す。
 func TestTailLogLines_長い行を含んでも末尾n行を返す(t *testing.T) {
-	t.Skip("1 MiB を超える 1 行 (長い reason を持つ events.log の行) があると、bufio.Scanner の上限で ErrTooLong になり、末尾の行を返せない。")
 	for seed := range 20 {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
 		count := 1 + r.IntN(6)

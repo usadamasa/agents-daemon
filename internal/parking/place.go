@@ -15,7 +15,7 @@ const AdoptedDefault = "セッションの終了で未完了のまま"
 type Tasks interface {
 	ActiveTaskID(sessionID string) string
 	Get(sessionID, taskID string) (record.Task, bool)
-	Remove(sessionID, taskID string) error
+	RemoveIfUnchanged(sessionID, taskID string, seen record.Task, before func() error) (bool, error)
 }
 
 // Park は cwd のセッションが置いたメモを、置き先 (repo、そのとき進行中のタスク) を決めてから出自 placed で add する。
@@ -49,10 +49,14 @@ func (s Store) Adopt(sessionID, taskID string, tasks Tasks, exited func(sessionI
 		return Added{}, fmt.Errorf("タスク %s/%s は移さない: %w", sessionID, taskID, err)
 	}
 	e := Entry{Kind: KindScope, Title: t.Subject, Detail: t.Description, DefaultTaken: AdoptedDefault}
-	added, err := s.add(t.Repo, e, OriginAdopted, Source{SessionID: sessionID, TaskID: taskID, CWD: t.CWD, At: now})
-	if err != nil {
-		return Added{}, err
-	}
-	// メモを書いてから消す。消し損ねてもメモは残り、タスクは保持期間で消える。
-	return added, tasks.Remove(sessionID, taskID)
+	// 記録のロックの中で、確認のときから変わっていなければメモを書いてから消す。消し損ねてもメモは残り、タスクは保持期間で
+	// 消える。確認の後に記録が書き換わっていれば、resume したセッションのタスクなので、メモを書かず記録も消さずにゼロ値の
+	// Added を返す (models/work の WorkDismiss)。
+	var added Added
+	_, err := tasks.RemoveIfUnchanged(sessionID, taskID, t, func() error {
+		var err error
+		added, err = s.add(t.Repo, e, OriginAdopted, Source{SessionID: sessionID, TaskID: taskID, CWD: t.CWD, At: now})
+		return err
+	})
+	return added, err
 }

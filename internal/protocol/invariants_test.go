@@ -373,7 +373,9 @@ func sameValue(a, b reflect.Value) bool {
 
 // TestStateRecord_書いて読むと同じ値に戻る の性質を、正しくない UTF-8 を含む文字列の欄で確かめる。
 func TestStateRecord_正しくないUTF8の欄も書いて読むと同じ値に戻る(t *testing.T) {
-	t.Skip("cwd が \"/w/\\xff\\xfe\" の Edge は、json.Marshal が正しくない UTF-8 の byte を U+FFFD に置き換えて書くので、読むと別の cwd になる")
+	t.Skip("cwd が \"/w/\\xff\\xfe\" の Edge は、json.Marshal が正しくない UTF-8 の byte を U+FFFD に置き換えて書くので、読むと別の cwd になる。" +
+		"受け入れた限界: Edge の文字列は stdin の JSON (読むときに U+FFFD へ置き換わる) か macOS のパス (UTF-8 に限られる) から来るので、" +
+		"正しくない UTF-8 は届かない。往復させるには生成した型の JSON の形を変える要があり、書く前に拒むと Edge を書けなくなるだけになる")
 	orig := Edge{ID: "e", Before: EdgeEndpoint{Ref: "sid:a", CWD: "/w/\xff\xfe", Repo: "/w"}, After: EdgeEndpoint{Ref: "sid:b", CWD: "/w", Repo: "/w"}, Note: "\xe3\x81"}
 	data, err := json.Marshal(orig)
 	if err != nil {

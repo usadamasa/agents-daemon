@@ -2,6 +2,7 @@ package dream
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 )
@@ -14,9 +15,14 @@ import (
 //  4. どちらもなければエラー
 //
 // canonical name の規則は CanonicalizeProjectPath を参照。
+//
+// canonical name はパスの 1 要素として projects や candidates の下へ結合するので、パスの区切りを含む値は拒む。
 func ResolveProject(flag, cwd string) (string, error) {
 	if flag != "" {
 		if strings.HasPrefix(flag, "-") {
+			if strings.ContainsAny(flag, `/\`) || strings.ContainsRune(flag, 0) {
+				return "", fmt.Errorf("--project の canonical name %q にパスの区切りを含められない", flag)
+			}
 			return flag, nil
 		}
 		if filepath.IsAbs(flag) {

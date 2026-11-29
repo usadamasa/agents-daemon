@@ -41,14 +41,24 @@ func newMasker(rules []policy.PIIRule) (masker, error) {
 	return m, nil
 }
 
-// mask は text 内の既知 PII パターンを伏せ字化する。
+// maxMaskPasses は mask が規則の列を当て直す回数の上限。後の規則の replacement が先の規則の pattern に当たるときは
+// 当て直しで伏せる。replacement が自分か後の規則の pattern に当たる規則の組 (a→b と b→a) は止まらないので、上限で打ち切る。
+const maxMaskPasses = 32
+
+// mask は text 内の既知 PII パターンを伏せ字化する。規則の列を、結果が変わらなくなるまで当て直す。
 func (m masker) mask(text string) string {
 	if text == "" {
 		return text
 	}
 	out := text
-	for _, p := range m {
-		out = p.re.ReplaceAllLiteralString(out, p.repl)
+	for range maxMaskPasses {
+		prev := out
+		for _, p := range m {
+			out = p.re.ReplaceAllLiteralString(out, p.repl)
+		}
+		if out == prev {
+			break
+		}
 	}
 	return out
 }

@@ -79,6 +79,27 @@ func TestRunRemovesIndexEntryFromMemoryMd(t *testing.T) {
 	}
 }
 
+// 索引の行に残るのが memory でないリンク (URL) だけなら、行ごと除く。残る memory へのリンクがある行は、消した memory の
+// リンクだけを除いて残す。
+func TestRunPrunesIndexLineByRemainingMemoryLinks(t *testing.T) {
+	index := strings.Join([]string{
+		"- [obsolete](obsolete.md) — see [repo#41](https://github.com/x/y/pull/41)",
+		"- [obsolete](obsolete.md) / [keeper](keeper.md)",
+		"",
+	}, "\n")
+	dir := newMemoryDir(t, index, map[string]string{"obsolete.md": "body", "keeper.md": "body"})
+	if _, err := Run(Opts{MemoryDir: dir, Names: []string{"obsolete"}}); err != nil {
+		t.Fatalf("Run() = %v; want nil", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "MEMORY.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "- [keeper](keeper.md)\n"; string(got) != want {
+		t.Errorf("MEMORY.md = %q; want %q", got, want)
+	}
+}
+
 func TestRunRejectsNameEscapingMemoryDir(t *testing.T) {
 	dir := newMemoryDir(t, "", map[string]string{"keeper.md": "body"})
 	outside := filepath.Join(filepath.Dir(dir), "outside.md")

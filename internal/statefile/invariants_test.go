@@ -197,8 +197,6 @@ func TestReadJSON_無ければ触らず壊れていればエラー(t *testing.T)
 
 // ReadJSON がエラーを返したとき、v は呼ぶ前のまま (エラーの後に v を使う呼び手が、半分入った値を読まない)。
 func TestReadJSON_エラーのときvに触らない(t *testing.T) {
-	t.Skip("型の合わない JSON `{\"s\":\"new\",\"n\":\"x\"}` では、json.Unmarshal が s を書き換えてからエラーを返すので、" +
-		"ReadJSON のエラーの後の v の s が new になる。")
 	for _, data := range []string{
 		`{"s":"new","n":"x"}`,
 		`{"tags":["a"],"m":1}`,

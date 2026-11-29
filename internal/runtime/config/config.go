@@ -9,6 +9,8 @@ import (
 	"errors"
 	"os"
 	"strings"
+
+	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
 )
 
 // defaultRetryMessage は上限解除後の再開で pane へ送る文面。上限の検知語 (limit / rate 等) を
@@ -25,7 +27,8 @@ type Config struct {
 	// limit / rate / overloaded のような検知語を含めてはいけない。含めると
 	// 監視が自分自身の送信を再検知して無限ループする。通知欄の文言 (usage limit has reset、
 	// press enter to continue、continuing automatically) も含めない。上限かどうかは transcript で
-	// 決めるので待機には入らないが、待機明けに送るキーの選択が自分の文面で変わる。
+	// 決めるので待機には入らないが、待機明けに送るキーの選択が自分の文面で変わる。エコーされた文面を通知欄の判定が
+	// 何かに読む値は Load が退ける。
 	RetryMessage string
 	// ReadLines は待機明けに pane の画面を末尾から何行読むか。通知欄の判定は更に末尾 DetectionTailLines 行だけを
 	// 見るので、それ以上あれば判定は変わらない。上限かどうかは画面ではなく transcript で決める (detect)。
@@ -128,21 +131,35 @@ func applyRaw(cfg *Config, raw *rawConfig) {
 	applyRawRecovery(cfg, raw)
 }
 
+// 時間の設定の上限 (どれも 10 年)。使う側は単位 (と倍率) を掛けて time.Duration にするので、上限で溢れを防ぐ。
+// 10 年は time.Duration (約 292 年) に、待機の延長の 12 倍と一時エラーの待ちの倍化を掛けても収まる。これを超える値は
+// 書き誤りとして既定値へ落とす。
+const (
+	maxSettingSeconds = 10 * 365 * 24 * 3600
+	maxSettingMinutes = maxSettingSeconds / 60
+	maxSettingMs      = maxSettingSeconds * 1000
+)
+
+// inRange は v が指定されていて lo 以上 hi 以下かを返す。
+func inRange(v *int, lo, hi int) bool {
+	return v != nil && *v >= lo && *v <= hi
+}
+
 // applyRawBasics は稼働そのものに関わる設定を反映する。
 func applyRawBasics(cfg *Config, raw *rawConfig) {
 	if raw.Enabled != nil {
 		cfg.Enabled = *raw.Enabled
 	}
-	if v := raw.PollIntervalSeconds; v != nil && *v >= 1 {
+	if v := raw.PollIntervalSeconds; inRange(v, 1, maxSettingSeconds) {
 		cfg.PollIntervalSeconds = *v
 	}
-	if v := raw.MarginSeconds; v != nil && *v >= 0 {
+	if v := raw.MarginSeconds; inRange(v, 0, maxSettingSeconds) {
 		cfg.MarginSeconds = *v
 	}
 	if v := raw.MaxRetries; v != nil && *v >= 1 {
 		cfg.MaxRetries = *v
 	}
-	if v := raw.IdleShutdownMinutes; v != nil && *v >= 1 {
+	if v := raw.IdleShutdownMinutes; inRange(v, 1, maxSettingMinutes) {
 		cfg.IdleShutdownMinutes = *v
 	}
 }
@@ -159,16 +176,16 @@ func applyRawDetection(cfg *Config, raw *rawConfig) {
 
 // applyRawRecovery は再開の送り方と一時エラーの扱いに関わる設定を反映する。
 func applyRawRecovery(cfg *Config, raw *rawConfig) {
-	if v := raw.RetryMessage; v != nil && strings.TrimSpace(*v) != "" {
+	if v := raw.RetryMessage; v != nil && strings.TrimSpace(*v) != "" && !readAsNotice(*v) {
 		cfg.RetryMessage = *v
 	}
 	if raw.HandleTransient != nil {
 		cfg.HandleTransient = *raw.HandleTransient
 	}
-	if v := raw.TransientWaitSeconds; v != nil && *v >= 1 {
+	if v := raw.TransientWaitSeconds; inRange(v, 1, maxSettingSeconds) {
 		cfg.TransientWaitSeconds = *v
 	}
-	if v := raw.TransientMaxWaitSeconds; v != nil && *v >= 1 {
+	if v := raw.TransientMaxWaitSeconds; inRange(v, 1, maxSettingSeconds) {
 		cfg.TransientMaxWaitSeconds = *v
 	}
 	// 上限が下限を下回る組み合わせは意味を成さないので引き上げる。
@@ -179,10 +196,20 @@ func applyRawRecovery(cfg *Config, raw *rawConfig) {
 	if raw.DismissMenu != nil {
 		cfg.DismissMenu = *raw.DismissMenu
 	}
-	if v := raw.MenuDismissDelayMs; v != nil && *v >= 0 {
+	if v := raw.MenuDismissDelayMs; inRange(v, 0, maxSettingMs) {
 		cfg.MenuDismissDelayMs = *v
 	}
-	if v := raw.SubmitDelayMs; v != nil && *v >= 0 {
+	if v := raw.SubmitDelayMs; inRange(v, 0, maxSettingMs) {
 		cfg.SubmitDelayMs = *v
 	}
+}
+
+// echoPrompt は Claude Code が入力行の頭に描く記号。送った文面はこの後ろにエコーされる。
+// cc-premise: 2.1.319 input-line 入力欄は ❯ で始まる行で、打った文字はその後ろに出る (tell の前提と同じ)
+const echoPrompt = "❯ "
+
+// readAsNotice は文面が入力行へエコーされたとき、待機明けの通知欄の判定 (detect.ClassifyScreen) が何かに読むかを返す。
+// 読むなら自分の送った文面で次に送るキーが変わるので、retryMessage として採らない。
+func readAsNotice(msg string) bool {
+	return detect.ClassifyScreen(msg, 0) != detect.HintNone || detect.ClassifyScreen(echoPrompt+msg, 0) != detect.HintNone
 }

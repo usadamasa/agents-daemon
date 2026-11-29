@@ -17,6 +17,7 @@ import (
 
 // Retention は context state を残す期間。block から session を逆引きする記録で、
 // 5 時間の上限待ちを跨いでも対応が残るよう利用上限 (ratelimit.Retention) より長く取る。
+// pane が見えている間は daemon が tick ごとに mtime を進める (Touch) ので、消えるのは閉じたセッションの記録だけ。
 // 「この state がいつまで意味を持つか」は書式の知識なので、消す側
 // (sessionstate.Prune) ではなくここに置く。
 const Retention = 7 * 24 * time.Hour
@@ -103,6 +104,30 @@ func (s Store) Write(rec Record) error {
 		ObservedAt:     rec.ObservedAt.Unix(),
 		Multiplexer:    newMultiplexerFile(rec.Multiplexer),
 	})
+}
+
+// Touch は sessionIDs の記録の mtime を now に進める。pane が見えている (生きている) セッションの記録を、statusline の
+// 描画が止まったまま (idle のまま) 保持期間で消さないため。記録の無いセッションは何もしない。最新の記録の選び方は
+// observed_at で、mtime を進めても変わらない。
+func (s Store) Touch(sessionIDs []string, now time.Time) error {
+	if s.Dir == "" {
+		return nil
+	}
+	var errs []error
+	for _, id := range sessionIDs {
+		path, err := statefile.SessionPath(s.Dir, id, ".json")
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if path == "" {
+			continue
+		}
+		if err := os.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // ListMultiplexerBlocks は context/ を 1 回走査し、kind の block の ID から session_id への対応を返す。

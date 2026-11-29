@@ -125,8 +125,6 @@ func TestResolvePath_結果は絶対パスでClean済みで冪等(t *testing.T) 
 
 // HOME が末尾に / の付いた形でも、~ の解決の結果は Clean 済みになる。
 func TestResolvePath_チルダだけの解決はhomeの末尾のスラッシュを残さない(t *testing.T) {
-	t.Skip("HOME が /Users/x/ のとき、resolvePath(\"~\") が /Users/x/ をそのまま返し、Clean 済みにならない。" +
-		"~ だけの枝が home を filepath.Clean に通さずに返すため")
 	for _, home := range []string{"/Users/x/", "/Users//x", "/Users/./x"} {
 		if got := resolvePath("~", home, "/base"); filepath.Clean(got) != got {
 			t.Fatalf("resolvePath(\"~\", %q, \"/base\") = %q が Clean 済みでない", home, got)
@@ -136,8 +134,6 @@ func TestResolvePath_チルダだけの解決はhomeの末尾のスラッシュ�
 
 // 規約の検証を通った PII の規則の pattern は、空文字列に当たらない (当たると mask が全位置へ replacement を差し込む)。
 func TestFromConfig_通ったPIIの規則は空文字列に当たらない(t *testing.T) {
-	t.Skip("pattern x* の規則は検証を通り、空文字列に当たる。mask は ab を [M]a[M]b[M] にする。" +
-		"validate が pattern の空と compile の可否だけを見るため")
 	pool := []string{`x*`, `a?`, `(?:)`, `\b`, `^`, `a|`, `\d{3}`, `MEM-\d+`, `[a-z]+`, `foo`}
 	texts := []string{"", "ab", "a b", "MEM-1 foo"}
 	check := func(t *testing.T, pattern string) {

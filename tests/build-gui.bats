@@ -44,6 +44,37 @@ teardown() {
   [ ! -e "$GUI_STAMP" ]
 }
 
+# cache の stamp の version は下がらない (build-daemon.sh と同じ)。
+@test "古い version のソースから建てても cache の stamp の version を下げない" {
+  require_darwin
+  install_fake_go
+  install_fake_gui_toolchain
+  mkdir -p "$BIN_DIR"
+  printf '#!/bin/bash\n' >"$GUI_BIN"
+  chmod +x "$GUI_BIN"
+  printf '%s\n' "9999.1231.9" >"$GUI_STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"not building"* ]]
+  [ "$(<"$GUI_STAMP")" = "9999.1231.9" ]
+  [ ! -e "$TEST_TMPDIR/go.calls" ]
+  [ ! -d "$GUI_LOCK" ]
+}
+
+@test "stamp が新しくてもバイナリが無ければ建てる" {
+  require_darwin
+  install_fake_go
+  install_fake_gui_toolchain
+  mkdir -p "$BIN_DIR"
+  printf '%s\n' "9999.1231.9" >"$GUI_STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [ -x "$GUI_BIN" ]
+  [ "$(<"$GUI_STAMP")" = "$PLUGIN_VERSION" ]
+}
+
 @test "建てると cache のバイナリと .app の bundle と stamp がそろう" {
   require_darwin
   install_fake_go

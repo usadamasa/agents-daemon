@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -29,11 +30,11 @@ func Detach(args []string, logDir string) error {
 	return spawnDetached(exe, childArgs(args), detachLogPath(logDir))
 }
 
-// childArgs は detach 起動する子に渡す引数。自分の引数から detach の flag だけを外す。
+// childArgs は detach 起動する子に渡す引数。自分の引数から detach の flag だけを、値付きの形 (--detach=true) も含めて外す。
 func childArgs(args []string) []string {
 	out := make([]string, 0, len(args))
 	for _, a := range args {
-		if a == DetachFlag {
+		if a == DetachFlag || strings.HasPrefix(a, DetachFlag+"=") {
 			continue
 		}
 		out = append(out, a)

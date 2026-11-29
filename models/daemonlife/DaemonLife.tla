@@ -112,7 +112,7 @@ Die(p) ==
 \* 使い回さない。
 InGap(d) == ~ReuseInGap /\ stop = "kill" /\ spid.pid = d
 
-\* 新しい daemon の process を空いた pid で起こす (`spawnDetached`)。lin は由来 (None なら自分)、hand は lock を渡すか、
+\* 新しい daemon の process を空いた pid で起こす (`launch.Spawn`)。lin は由来 (None なら自分)、hand は lock を渡すか、
 \* parent は起こした後に終わりへ向かう親 (None なら無し)。起こせる process か pid が無ければ起こさない (探索の大きさの上限)。
 Spawn(lin, hand, parent) ==
   \E d \in Pids :
@@ -175,7 +175,7 @@ CloseLock(p) ==
   /\ phase' = [phase EXCEPT ![p] = "released"]
   /\ UNCHANGED <<pidOf, lineage, sig, owner, pidfile, ens, counts>> /\ UNCHANGED StopVars
 
-\* `replaceSelf` の spawnDetached。新しい版は由来を継ぐ。ReplaceHandOver なら lock を子へ渡す。
+\* `replaceSelf` の launch.Spawn。新しい版は由来を継ぐ。ReplaceHandOver なら lock を子へ渡す。
 SpawnNext(p) ==
   /\ \/ phase[p] = "released"
      \/ phase[p] = "replacing" /\ ReplaceHandOver
@@ -202,7 +202,7 @@ DaemonStep ==
     \/ CloseLock(p) \/ SpawnNext(p) \/ Exit(p) \/ Crash(p)
 
 --------------------------------------------------------------------------------
-\* `daemon --ensure` (`ensureDaemon`)
+\* `daemon --ensure` (`launch.Ensure`)
 
 EnsTry ==
   /\ ens = "idle" /\ counts.ensure < MaxEnsure
@@ -220,7 +220,7 @@ EnsRelease ==
   /\ ens' = "released"
   /\ UNCHANGED <<phase, pidOf, lineage, sig, owner, pidfile, counts>> /\ UNCHANGED StopVars
 
-\* spawnDetached。EnsureHandOver なら lock を子へ渡す。
+\* launch.Spawn。EnsureHandOver なら lock を子へ渡す。
 EnsSpawn ==
   /\ \/ ens = "released"
      \/ ens = "held" /\ EnsureHandOver

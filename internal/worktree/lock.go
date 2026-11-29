@@ -5,7 +5,6 @@ import (
 	"os"
 	"regexp"
 	"strconv"
-	"strings"
 	"syscall"
 )
 
@@ -27,28 +26,26 @@ type lockReason struct {
 	PID  int
 }
 
+// lockPattern は理由の全体を書式に当てる。name の中身は書式が決めていないので、接頭辞と末尾の
+// `(pid N[ start …])` で読み、書式から外れた理由 (人手の追記など) は人手の lock とみなす。
+//
 // cc-premise: 2.1.302 worktrees lock reason は `claude <session|agent> <name> (pid N[ start <procStart>])`。start は省かれることがある
-var lockPIDPattern = regexp.MustCompile(`\(pid ([0-9]+)`)
+var lockPattern = regexp.MustCompile(`^claude (session|agent) .+ \(pid ([0-9]+)( start [^)]*)?\)$`)
 
 // parseLockReason は `git worktree list --porcelain` の locked 行の reason を読む。
 // Claude Code は必ず reason を付けるので、理由なしの lock は人手のものとみなす。
 func parseLockReason(reason string) lockReason {
-	var kind lockKind
-	switch {
-	case strings.HasPrefix(reason, "claude session "):
-		kind = LockSession
-	case strings.HasPrefix(reason, "claude agent "):
-		kind = LockAgent
-	default:
-		return lockReason{Kind: LockForeign}
-	}
-	m := lockPIDPattern.FindStringSubmatch(reason)
+	m := lockPattern.FindStringSubmatch(reason)
 	if m == nil {
 		return lockReason{Kind: LockForeign}
 	}
-	pid, err := strconv.Atoi(m[1])
+	pid, err := strconv.Atoi(m[2])
 	if err != nil {
 		return lockReason{Kind: LockForeign}
+	}
+	kind := LockSession
+	if m[1] == "agent" {
+		kind = LockAgent
 	}
 	return lockReason{Kind: kind, PID: pid}
 }

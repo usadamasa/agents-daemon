@@ -122,10 +122,14 @@ func WaitingOnPrompt(p Pane) bool {
 	return false
 }
 
-// IsClaudeAgent は pane が Claude Code の agent を持つかを判定する。
-// agent フィールドへの大文字小文字を無視した部分一致で判定する。
+// IsClaudeAgent は pane が Claude Code の agent を持つかを判定する。agent の名前が claude か claude-code に
+// 大文字小文字を無視して一致するときだけ真にする。部分一致にすると、名前に claude を含む別のプログラムへ再開を打つ。
 func IsClaudeAgent(p Pane) bool {
-	return strings.Contains(strings.ToLower(p.Agent), "claude")
+	switch strings.ToLower(p.Agent) {
+	case "claude", "claude-code":
+		return true
+	}
+	return false
 }
 
 // PaneReadOptions は PaneRead の呼び出しオプション。

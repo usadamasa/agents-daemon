@@ -59,9 +59,12 @@ func (f fakeWorks) Get(sessionID string) (worklog.Record, bool) {
 	return w, ok
 }
 
-func (f fakeWorks) Remove(sessionID string) error {
+func (f fakeWorks) RemoveIfUnchanged(sessionID string, _ worklog.Record, before func() error) (bool, error) {
+	if err := before(); err != nil {
+		return false, err
+	}
 	delete(f, sessionID)
-	return nil
+	return true, nil
 }
 
 // worktree の消えた終了セッションの作業は、cwd ではなく記録の repo の鍵のメモにする (models/prlink の MemoRepo)。

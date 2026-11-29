@@ -14,12 +14,12 @@ import (
 func TestStateDirFollowsXDGStateHome(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	t.Setenv("XDG_STATE_HOME", "")
-	if got := restorePath(); got != "/home/u/.local/state/agents-daemon/gui/restore.json" {
-		t.Fatalf("XDG_STATE_HOME が無いとき: %s", got)
+	if got, err := restorePath(); err != nil || got != "/home/u/.local/state/agents-daemon/gui/restore.json" {
+		t.Fatalf("XDG_STATE_HOME が無いとき: (%s, %v)", got, err)
 	}
 	t.Setenv("XDG_STATE_HOME", "/x/state")
-	if got := restorePath(); got != "/x/state/agents-daemon/gui/restore.json" {
-		t.Fatalf("XDG_STATE_HOME があるとき: %s", got)
+	if got, err := restorePath(); err != nil || got != "/x/state/agents-daemon/gui/restore.json" {
+		t.Fatalf("XDG_STATE_HOME があるとき: (%s, %v)", got, err)
 	}
 }
 
@@ -37,6 +37,10 @@ func TestNewer(t *testing.T) {
 		{"2026.1107.0", "", false},
 		{"2026.1107.0", "2026..0", false},
 		{"2026.1107", "2026.1107.1", true}, // 欄の数が違えば足りない欄を 0 とする
+		{"1.2.2", "1.2.3 \n", true},       // 前後の空白は落とす
+		{" 1.2.2", "1.2.3", true},
+		{"1.2.2", "1.2.99999999999999999999", false}, // 桁あふれする欄は比べられない
+		{"1.2.2", "1. 3", false},                     // 欄の中の空白は数でない
 	}
 	for _, c := range cases {
 		if got := newer(c.own, c.stamp); got != c.want {

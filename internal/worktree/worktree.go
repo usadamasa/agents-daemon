@@ -14,8 +14,10 @@
 //     (稼働中セッションの lock、人手の lock、subagent の lock には触らない)
 //  3. 最終更新から MinAge 以上経過している
 //  4. working tree に未コミット・未追跡の変更が無い (Force で無視)
+//  5. HEAD がどれかの ref から届く (Force で無視)。detached HEAD で作ったコミットは、worktree を消すと
+//     どこからも辿れなくなるので残す
 //
-// ディレクトリが既に消えている登録だけの残骸は 3, 4 を問わず回収する。ブランチは消さない
+// ディレクトリが既に消えている登録だけの残骸は 3, 4 を問わず回収する (5 は問う)。ブランチは消さない
 // (`git worktree remove` はブランチを残すので、コミット済みの作業は push 前でも失われない)。
 package worktree
 
@@ -63,6 +65,8 @@ const (
 	ReasonDirty Reason = "dirty"
 	// ReasonForeignLock は Claude Code 以外の lock があることを表す。
 	ReasonForeignLock Reason = "foreign_lock"
+	// ReasonUnreachable は HEAD がどの ref からも届かないことを表す (Force で無視)。
+	ReasonUnreachable Reason = "unreachable"
 )
 
 // Decision は文字で報告した 1 つの worktree の判定。黙って飛ばすもの (新しい、生きているセッションの lock、
@@ -85,7 +89,7 @@ type Result struct {
 type Opts struct {
 	Cwd    string             // 起点。ここから main worktree と「自分がいる worktree」を解決する
 	MinAge time.Duration      // この時間以上触っていない worktree だけ回収する
-	Force  bool               // 未コミットの変更がある worktree も削除する
+	Force  bool               // 未コミットの変更や、どの ref からも届かない HEAD を持つ worktree も削除する
 	DryRun bool               // 削除せず対象だけ表示する
 	Now    time.Time          // 零値なら time.Now()
 	Alive  func(pid int) bool // 零値なら processAlive
@@ -94,9 +98,11 @@ type Opts struct {
 
 // entry は `git worktree list --porcelain` の 1 ブロック。
 type entry struct {
-	Path   string
-	Locked bool
-	Reason string // Locked で理由が無ければ空
+	Path     string
+	Head     string // HEAD のコミット。生まれる前のブランチなら空
+	Detached bool
+	Locked   bool
+	Reason   string // Locked で理由が無ければ空
 }
 
 // pruner は 1 回の Run の文脈。
@@ -195,7 +201,21 @@ func (p *pruner) handle(e entry) error {
 			return nil
 		}
 	}
+	if !p.opts.Force && e.Detached && !reachableFromRef(p.main, e.Head) {
+		p.record(Decision{Path: path, Action: ActionKept, Reason: ReasonUnreachable, AgeDays: int(age.Hours() / 24)})
+		return nil
+	}
 	return p.reclaim(path, missing, deadPID != 0, age)
+}
+
+// reachableFromRef は sha がどれかの ref (ブランチ、tag、remote、stash) から届くかを返す。ほかの worktree の
+// detached HEAD は数えない (残す側に倒れる)。確かめられないときは偽を返す。
+func reachableFromRef(repo, sha string) bool {
+	if sha == "" {
+		return false
+	}
+	out, err := runGit(repo, "for-each-ref", "--count=1", "--contains", sha, "--format=%(refname)")
+	return err == nil && out != ""
 }
 
 // reclaim は判定済みの worktree を消す (DryRun なら表示だけ)。
@@ -248,6 +268,8 @@ func writeDecision(w io.Writer, d Decision) {
 		mark, msg = "⏭️ ", "Claude Code 以外の lock なので触りません: "+reasonLabel(d.Lock)
 	case d.Reason == ReasonDirty:
 		mark, msg = "⚠️ ", "未コミットの変更があるので残します (--force で削除)"
+	case d.Reason == ReasonUnreachable:
+		mark, msg = "⚠️ ", "HEAD がどのブランチからも届かないので残します (--force で削除)"
 	case d.Action == ActionWouldRemove && d.Reason == ReasonMissing:
 		mark, msg = "🔍", "回収対象 (実体が無く登録だけ残っています)"
 	case d.Action == ActionWouldRemove:
@@ -296,6 +318,10 @@ func listWorktrees(repo string) ([]entry, error) {
 			cur = &entries[len(entries)-1]
 		case cur == nil:
 			continue
+		case strings.HasPrefix(line, "HEAD "):
+			cur.Head = strings.TrimPrefix(line, "HEAD ")
+		case line == "detached":
+			cur.Detached = true
 		case line == "locked":
 			cur.Locked = true
 		case strings.HasPrefix(line, "locked "):

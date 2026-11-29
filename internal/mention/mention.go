@@ -267,8 +267,22 @@ type Sources struct {
 	Works []worklog.Record
 	// Refs は daemon が状態を引いた参照 (refstate)。repo 名で引く owner/repo に足す。
 	Refs []string
-	// GitHub は cwd と記録の repo の鍵から owner/repo を決める。分からなければ空。
+	// GitHub は cwd と記録の repo の鍵から owner/repo を決める。分からなければ空。依存図と daemon は GitHubOf で決め、
+	// 同じ記録から同じ鍵を導く。
 	GitHub func(cwd, repo string) string
+}
+
+// GitHubOf は言及の repo を補う owner/repo を、記録の cwd と repo の鍵から決める。記録の鍵があればその鍵の owner/repo
+// (byKey)、無ければ cwd を git で引いた owner/repo (byCWD)。記録の鍵は worktree が消えても本来の repo を指すので
+// cwd より先に使う。byKey と byCWD は呼び手の覚えと継ぎ目。
+func GitHubOf(cwd, repo string, byKey, byCWD func(string) string) string {
+	if repo != "" {
+		return byKey(repo)
+	}
+	if cwd == "" {
+		return ""
+	}
+	return byCWD(cwd)
 }
 
 // Found は拾った言及。Tasks はタスクの参照 (task:) → 言及、Edges は辺の id → 言及。言及の無いものは載せない。

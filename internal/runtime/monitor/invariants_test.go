@@ -374,8 +374,6 @@ func parsedLimitEntry(t *testing.T, uuid string, at, resetsAt time.Time) Turn {
 // 待機明けに読んだ transcript の末尾が、待機に入った後に当たった別の上限で、その解除がまだ先なら送らない
 // (送ると解除前の上限の画面へ再開の文面を打つ)。entry に uuid の欄が無くても同じ。
 func TestTick_待機明けに解除がまだ先の上限へ送らない(t *testing.T) {
-	t.Skip("uuid の欄が無い上限の entry 2 つ (待機の根拠と、待っている間に当たった次の上限) では、" +
-		"TurnUUID と entry.UUID が空同士で等しく、次の上限の解除が未来でも待ち直さずに送る。")
 	base := time.Date(2026, 8, 28, 7, 0, 0, 0, time.UTC)
 	uuids := []string{"", "", uuidLimit, uuidLimit2}
 	for seed := range 200 {
@@ -437,8 +435,6 @@ func (l *inputLine) sendKeys(keys ...string) {
 
 // 再開の分割送信 (esc、文面、Enter) のどこかが失敗しても、後の再送で送られる依頼はどれも再開の文面 1 つだけになる。
 func TestTick_再送の依頼は再開の文面1つだけ(t *testing.T) {
-	t.Skip("文面の送信が成功して Enter の送信が失敗すると、30 秒後の再送が残った文面の後ろへもう 1 度打ち、" +
-		"`Continue where you left off.Continue where you left off.` が 1 つの依頼として送られる (Escape が入力行を消さない前提)。")
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 4)) // #nosec G115 -- seed は非負
 		cfg := config.Default()

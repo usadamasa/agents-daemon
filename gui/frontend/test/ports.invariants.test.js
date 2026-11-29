@@ -90,7 +90,7 @@ test("spreadPorts: layout で配置した任意の図で、端は幅を等分し
 });
 
 // 点が 2 つ未満の辺が混じっても spreadPorts は投げない。dagre は辺に 3 点以上を返すので、図の経路では起きない。
-test("spreadPorts: 点が 1 つの辺が混じっても投げない", { skip: "点が 1 つの辺では端の隣の点 pts[next] が undefined になり、anchor.y を読んで TypeError で落ちる (dagre は辺に 3 点以上を返すので、図の経路では起きない)" }, () => {
+test("spreadPorts: 点が 1 つの辺が混じっても投げない", () => {
   forSeeds(SEEDS, (r) => {
     const pos = new Map([
       ["a", { x: 200, y: 100 }],

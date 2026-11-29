@@ -7,6 +7,7 @@ package dream
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -21,13 +22,18 @@ func Dir(stateDir string) string {
 }
 
 // ResolveDate は explicit が空なら今日の YYYY-MM-DD を返す。
-// テストで固定化したい場合は explicit を渡す。
-func ResolveDate(explicit string) string {
-	if explicit != "" {
-		return explicit
+// テストで固定化したい場合は explicit を渡す。日付はファイル名の一部になるので、YYYY-MM-DD の形の実在する日付だけを通す。
+func ResolveDate(explicit string) (string, error) {
+	if explicit == "" {
+		return time.Now().Format(dateLayout), nil
 	}
-	return time.Now().Format("2006-01-02")
+	if t, err := time.Parse(dateLayout, explicit); err != nil || t.Format(dateLayout) != explicit {
+		return "", fmt.Errorf("--date %q は YYYY-MM-DD で指定する", explicit)
+	}
+	return explicit, nil
 }
+
+const dateLayout = "2006-01-02"
 
 // retention は dream の state (harvest の jsonl、candidates、skill が書く replays / verdicts) を残す期間。
 // mine は harvest ディレクトリの全日付を読むので、`harvest --days` の既定 (14 日) より長く、

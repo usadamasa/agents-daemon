@@ -58,7 +58,7 @@ func New(stateDir string) Store {
 	return Store{Dir: filepath.Join(stateDir, "sessions"), repoKey: gitrepo.RepoKey}
 }
 
-// Observe は見えたセッションを書く。既にあれば first_seen を残し、last_seen を now に進める。名前は空でなければ
+// Observe は見えたセッションを書く。既にあれば first_seen を残し、last_seen を now まで進める。名前は空でなければ
 // 書き直し、repo は cwd が変わったときだけ求め直す (git を tick ごとに起こさない)。
 func (s Store) Observe(seen []Seen, now time.Time) error {
 	if s.Dir == "" {
@@ -84,7 +84,10 @@ func (s Store) Observe(seen []Seen, now time.Time) error {
 		if x.Name != "" {
 			rec.Name = x.Name
 		}
-		rec.LastSeen = now
+		// 壁時計が戻っても last_seen を戻さない。戻すと first_seen より前になり、Pick が辺の前に終わったとみなす。
+		if now.After(rec.LastSeen) {
+			rec.LastSeen = now
+		}
 		if err := statefile.WriteJSONAtomic(path, ".session.*", rec); err != nil {
 			errs = append(errs, err)
 		}

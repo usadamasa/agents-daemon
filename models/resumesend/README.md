@@ -6,24 +6,24 @@ daemon の tick が上限で止まった pane へ再開を送る回数を、pane
 
 | cfg | 実装 | 性質 | 結果 |
 | ---- | ---- | ---- | ---- |
-| `ResumeSendDropped.cfg` | 今の実装 | `SendsBounded`: 1 つの上限の entry への再開の送信は MaxRetries 回まで | 破れる (`violated`)。pane が 1 tick 一覧から欠けると `forgetUnseen` が Attempts ごと状態を捨て、次の tick で同じ entry から Attempts 0 で待機に入り直して、もう 1 巡送る |
-| `ResumeSendNoDrop.cfg` | 今の実装で、一覧から欠けない | `SendsBounded` | 成り立つ。破れるのは一覧からの欠落のため |
-| `ResumeSendKept.cfg` | 直し方の案 (未実装): 送った回数を上限の entry ごとに pane の状態と別に持ち、待機に入るときの Attempts をそこから取る | `SendsBounded` | 成り立つ |
+| `ResumeSendDropped.cfg` | 以前の実装 | `SendsBounded`: 1 つの上限の entry への再開の送信は MaxRetries 回まで | 破れる (`violated`)。pane が 1 tick 一覧から欠けると `forgetUnseen` が Attempts ごと状態を捨て、次の tick で同じ entry から Attempts 0 で待機に入り直して、もう 1 巡送る |
+| `ResumeSendNoDrop.cfg` | 以前の実装で、一覧から欠けない | `SendsBounded` | 成り立つ。破れるのは一覧からの欠落のため |
+| `ResumeSendKept.cfg` | 今の実装: 送った回数を session と上限の entry ごとに pane の状態と別に持ち、待機に入るときの Attempts をそこから取る | `SendsBounded` | 成り立つ |
 
 一覧から pane が欠ける経路は 2 つある。rex の全列挙が閉じかけの session (conflict) を読み飛ばす場合 (`rex` の
 `snapshot`、読み飛ばしそのものは `models/rexlist` が持つ) と、前景の process が一瞬 claude でなくなる場合
 (`blockstate` の agent の判定)。どちらも次の tick で戻るので、モデルでは欠ける tick を数 (MaxDrops) で抑え、
 欠けた次の tick に戻れるようにする。
 
-`ResumeSendDropped.cfg` と同じ交錯を、fake の client で一覧から pane を 1 tick 抜いて `daemon/invariants_test.go` が持つ
-(今の実装では skip にしてある)。
+`ResumeSendDropped.cfg` と同じ交錯を、fake の client で一覧から pane を 1 tick 抜いて `daemon/invariants_test.go` が持つ。
+今の実装は試行回数を daemon のメモリ (`keepAttempts`) に残すので、daemon を起こし直すと数え直す。
 
 ## 実装との対応
 
 | モデルの動作 | 実装 |
 | ---- | ---- |
 | `TickDropped` | `daemonRuntime.tick` で一覧に pane が無く、`forgetUnseen` がその paneEntry を消す |
-| `TickListed` | `daemonRuntime.tickPane` (状態が無ければ `PaneState{}` を作る) と `monitor.Tick` |
+| `TickListed` | `daemonRuntime.tickPane` (状態が無ければ `PaneState{}` を作る) と `monitor.Tick`、その後の `keepAttempts` (session と `PaneState.TurnUUID` (上限の entry の鍵) ごとの回数から Attempts を戻し、残す) |
 | `TickListed` の監視中の枝 | `tickMonitoring` と `Decide` (上限で古すぎなければ待機。Attempts は触らない) |
 | `TickListed` の待機中の枝 | `tickWaiting` (上限でなくなれば `standDown`、別の entry なら待ち直し) と `sendAtWake` (Attempts が MaxRetries 以上なら送らない) |
 | `Recover`、`NewLimit`、`Age` | transcript の末尾が上限でなくなる、新しい上限の entry が足される、解除から `maxTurnAge` が過ぎる |

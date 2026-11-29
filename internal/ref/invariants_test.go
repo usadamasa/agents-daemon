@@ -76,7 +76,6 @@ func randomItem(seed int, pinned string) string {
 
 // 端点にできる issue / PR の参照は、ParseItem で分けられる (依存図と refpoll が状態を引ける)。
 func TestEndpoint_issueとPRの参照はParseItemで分けられる(t *testing.T) {
-	t.Skip("pr:o/r#99999999999999999999 は端点の pattern の #[0-9]+ に合うが、ParseItem の Atoi が範囲外で失敗し、edge add で書けるのに状態を引かれない参照になる")
 	for seed := range 2000 {
 		x := randomItem(seed, "pr:o/r#99999999999999999999")
 		if !Endpoint(x) {
@@ -90,7 +89,6 @@ func TestEndpoint_issueとPRの参照はParseItemで分けられる(t *testing.T
 
 // 端点にできる issue / PR の参照は、分けて組み直すと元の文字列になる (同じ番号を別の綴りで指さない)。
 func TestEndpoint_issueとPRの参照は分けて組み直すと同じ文字列になる(t *testing.T) {
-	t.Skip("pr:o/r#007 は端点の pattern に合い ParseItem で分けられるが、組み直すと pr:o/r#7 になり、同じ PR を別の参照で指す (Anchor の EqualFold でも同じ PR と見なさない)")
 	for seed := range 2000 {
 		x := randomItem(seed, "pr:o/r#007")
 		it, ok := ParseItem(x)

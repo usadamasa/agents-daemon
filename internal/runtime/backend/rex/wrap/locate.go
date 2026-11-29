@@ -56,6 +56,9 @@ func newestBuildIn(versions string) (bin string, ok bool) {
 	}
 	best := -1
 	for _, e := range entries {
+		if !isDecimal(e.Name()) {
+			continue
+		}
 		n, convErr := strconv.Atoi(e.Name())
 		if convErr != nil || !e.IsDir() || n <= best {
 			continue
@@ -67,4 +70,18 @@ func newestBuildIn(versions string) (bin string, ok bool) {
 		best, bin = n, candidate
 	}
 	return bin, best >= 0
+}
+
+// isDecimal は name が 10 進の数字だけでできているかを返す。strconv.Atoi は `+50` のような符号付きの名前も読むので、
+// 先にこれで数字名だけに絞る。
+func isDecimal(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }

@@ -125,7 +125,9 @@ export const definitions = {
     "properties": {
       "days": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "maximum": 36500,
+        "description": "上限は 100 年 (日数を時間の長さに直しても桁あふれしない)"
       },
       "session_id": {
         "type": "string",
@@ -360,7 +362,7 @@ export const definitions = {
     }
   },
   "ParkHandResult": {
-    "description": "park hand の出力。delivered が false のときは reason に届かなかった理由があり、status が open なら戻してある。新しく起こしたセッションで claude が前景になるのを待ち切れたときは to に起こした session ID、status は handed のまま (戻すと押し直しで 2 つ目が起きる)",
+    "description": "park hand の出力。delivered が false のときは reason に届かなかった理由があり、status が open なら戻してある。新しく起こしたセッションで claude が前景になるのを待ち切れたときは to に起こした session ID、status は handed のまま (戻すと押し直しで 2 つ目が起きる)。生きているセッションの入力欄に文面を打った後に止まったときは pane_id に打った pane、status は handed のまま (戻すと、残った文面と合わせて 2 回届く)",
     "type": "object",
     "additionalProperties": false,
     "required": [

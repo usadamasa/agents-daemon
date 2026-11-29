@@ -70,7 +70,6 @@ func reachable(t *testing.T, repo, sha string) bool {
 
 // Force でない回収は、worktree で作ったコミットをどの ref からも届かない状態にしない。ブランチの上でも detached HEAD でも同じ。
 func TestRun_Forceでない回収はコミットを失わない(t *testing.T) {
-	t.Skip("detached HEAD の worktree でコミットし MinAge 以上置くと、status が clean なので remove され、そのコミットはどの ref からも届かなくなる。")
 	for _, detached := range []bool{false, true} {
 		repo := newRepo(t)
 		wt := worktreePath(repo, "work")
@@ -115,7 +114,6 @@ func randomLockReason(r *rand.Rand) string {
 // parseLockReason が Claude Code の lock とみなすのは書式どおりの理由だけで、PID は書式の pid の値になる。
 // それ以外は人手の lock として触らない。
 func TestParseLockReason_書式どおりの理由だけをClaude_Codeのlockとみなす(t *testing.T) {
-	t.Skip("`claude session notes (pid 99 is my note)` のように書式から外れた人手の理由も、接頭辞と `(pid N` だけで LockSession、PID 99 と読む。")
 	fixed := []string{"claude session notes (pid 99 is my note)"}
 	for seed := range reasonSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負

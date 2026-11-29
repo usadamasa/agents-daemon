@@ -14,15 +14,24 @@ func TestDir_UnderStateDir(t *testing.T) {
 }
 
 func TestResolveDate_explicit(t *testing.T) {
-	if got := ResolveDate("2020-01-01"); got != "2020-01-01" {
-		t.Fatalf("got %q", got)
+	if got, err := ResolveDate("2020-01-01"); err != nil || got != "2020-01-01" {
+		t.Fatalf("got %q, %v", got, err)
 	}
 }
 
 func TestResolveDate_default(t *testing.T) {
-	got := ResolveDate("")
-	if len(got) != len("2006-01-02") {
-		t.Fatalf("unexpected date format: %q", got)
+	got, err := ResolveDate("")
+	if err != nil || len(got) != len("2006-01-02") {
+		t.Fatalf("unexpected date format: %q, %v", got, err)
+	}
+}
+
+// ファイル名の一部になる日付は、YYYY-MM-DD の形の実在する日付だけを通す。
+func TestResolveDate_rejectsNonDate(t *testing.T) {
+	for _, d := range []string{"..", "/../x", "a/b", "2026-1-1", "2026-02-30", "2026-01-01/..", " 2026-01-01"} {
+		if got, err := ResolveDate(d); err == nil {
+			t.Errorf("ResolveDate(%q) = %q; want error", d, got)
+		}
 	}
 }
 

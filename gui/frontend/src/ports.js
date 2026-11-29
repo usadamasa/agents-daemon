@@ -35,7 +35,10 @@ export function spreadPorts(edges, pos, width, height, { frames = [], pad = 0 } 
   ];
   for (const side of sides) {
     const groups = new Map();
-    out.forEach((e) => groups.set(side.keyOf(e), [...(groups.get(side.keyOf(e)) ?? []), e]));
+    // 点が 2 つ未満の辺は端の隣の点が無いので、port を割り当てずに置く。
+    out.forEach((e) => {
+      if (e.points.length >= 2) groups.set(side.keyOf(e), [...(groups.get(side.keyOf(e)) ?? []), e]);
+    });
     for (const [key, group] of groups) {
       const c = pos.get(key);
       if (c === undefined) continue;

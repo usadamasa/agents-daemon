@@ -16,8 +16,6 @@ import (
 
 // 同じ日付のファイルへ並行に Write しても、どの Write の record も失われない。
 func TestWrite_並行のWriteでrecordを失わない(t *testing.T) {
-	t.Skip("同じ日付の record を別々の session_id で並行に Write すると、後から書き直した側が先の側の record を消す。" +
-		"Write が既存ファイルの読み込み、merge、書き直しを lock なしで行うため")
 	for seed := range 30 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
 		dir := t.TempDir()
@@ -166,8 +164,6 @@ func TestMergeAndDedup_session_idの昇順で一意で後勝ち(t *testing.T) {
 
 // LoadForProject が返す record の session_id は一意 (同じセッションを書いたプロセスの local time zone が違っても)。
 func TestLoadForProject_session_idは一意(t *testing.T) {
-	t.Skip("ts_start が 2026-03-01T23:30:00Z のセッションを local time zone が UTC と Asia/Tokyo 相当の 2 回で Write すると、" +
-		"LoadForProject が同じ session_id を 2 件返す。Write が日付ごとのファイルにしか dedup せず、LoadForProject も全ファイルを連結するだけのため")
 	zones := []*time.Location{time.UTC, time.FixedZone("JST", 9*3600), time.FixedZone("PST", -8*3600)}
 	check := func(t *testing.T, recs []Record, locs []*time.Location) {
 		t.Helper()
@@ -209,8 +205,6 @@ func TestLoadForProject_session_idは一意(t *testing.T) {
 // 同じ record を何度 Write しても、その session_id は harvest 配下の全ファイルを通して 1 件だけ残る
 // (書くプロセスの local time zone が変わっても)。
 func TestWrite_同じsession_idは全ファイルを通して1件(t *testing.T) {
-	t.Skip("ts_start が 2026-03-01T23:30:00Z の record を、local time zone が UTC と Asia/Tokyo 相当の 2 回で Write すると、" +
-		"2026-03-01 と 2026-03-02 の 2 つのファイルに同じ session_id が残る。日付のファイルを t.Local() で選び、ほかの日付のファイルを見ないため")
 	orig := time.Local
 	t.Cleanup(func() { time.Local = orig })
 	zones := []*time.Location{time.UTC, time.FixedZone("JST", 9*3600), time.FixedZone("PST", -8*3600)}

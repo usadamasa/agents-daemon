@@ -2,6 +2,7 @@ package statusline
 
 import (
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -33,10 +34,15 @@ func projectBranch(dir string) string {
 }
 
 // outsideProject は cwd が起動元 project_dir の外 (別 dir か別プロジェクト) にあるかを返す。
-// 前方一致ではなく区切りまで見る (/tmp/foo と /tmp/foobar を区別する)。どちらかが空なら false。
+// 前方一致ではなく区切りまで見る (/tmp/foo と /tmp/foobar を区別する)。末尾の `/` と `//` の違いで判定が
+// 変わらないよう、Clean してから比べる。どちらかが空なら false。
 func outsideProject(cur, project string) bool {
-	if cur == "" || project == "" || cur == project {
+	if cur == "" || project == "" {
 		return false
 	}
-	return !strings.HasPrefix(cur, project+"/")
+	cur, project = filepath.Clean(cur), filepath.Clean(project)
+	if cur == project {
+		return false
+	}
+	return !strings.HasPrefix(cur, strings.TrimSuffix(project, "/")+"/")
 }

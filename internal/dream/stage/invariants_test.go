@@ -45,8 +45,6 @@ func escapingPath(r *rand.Rand, ups int) string {
 
 // stage が作るファイルとディレクトリは、どの --project と --date でも cwd/tmp/dream (とその親の cwd/tmp) の中だけになる。
 func TestRun_projectとdateが何でもレポートをtmp_dreamの外へ書かない(t *testing.T) {
-	t.Skip("--project=-/../../x と --date 2026-01-01 で、レポートを cwd/tmp/dream の外の cwd/tmp/x.md へ書く。" +
-		"reportPath が project と date を検証せずに filepath.Join へ渡し、Join が .. を解くため")
 	check := func(t *testing.T, project, date string) {
 		t.Helper()
 		root := t.TempDir()

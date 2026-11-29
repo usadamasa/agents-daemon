@@ -11,8 +11,6 @@ import (
 
 // skill 名で読むのは skill の置き場の直下の <name>/SKILL.md だけで、置き場の外の SKILL.md は読まない。
 func TestLoadSkillFromDirs_skillの置き場の外のSKILL_mdを読まない(t *testing.T) {
-	t.Skip("skill 名 ../../outside/x で、skill の置き場の 2 つ上にある outside/x/SKILL.md を skill として読む。" +
-		"loadSkill が名前を検証せずに filepath.Join へ渡し、Join が .. を解くため")
 	const sentinel = "置き場の外の SKILL.md"
 	check := func(t *testing.T, name string) {
 		t.Helper()

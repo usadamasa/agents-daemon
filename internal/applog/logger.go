@@ -53,9 +53,7 @@ func (l *Logger) ensureOpen() error {
 		}
 	}
 	if l.file != nil && l.day != today {
-		if err := l.rotate(); err != nil {
-			return err
-		}
+		l.rotate()
 	}
 	if l.file == nil {
 		if err := l.open(); err != nil {
@@ -96,23 +94,23 @@ func (l *Logger) open() error {
 	return nil
 }
 
-// rotate は開いているファイルを閉じて l.day の名前へ退避する。退避先が既に
-// あれば上書きせず、そのまま現行ファイルへ追記し続ける (次の日付境界で
-// 改めて試みる)。同名が生じるのは時計が巻き戻ったときくらいで、その状況で
-// 既存の記録を消すより、行が混ざる方がまし。
-func (l *Logger) rotate() error {
+// rotate は現行ファイルを l.day の名前へ退避し、開いているファイルを閉じる。
+//
+// 退避は、退避先が既にあれば失敗する hard link と、現行の名前の削除の 2 段で行う。日付の境目に複数の Logger
+// (短命の CLI) が同時に退避に入っても、link に勝つのは 1 つだけで、退避先を上書きしない。link に負けた Logger
+// (退避先が既にある、現行の名前が既に退避された) と、link を張れないファイルシステムでは、開いているファイルへ
+// 追記し続ける。前日のファイルに今日の行が混ざることがあるが、記録を消すより、行が混ざる方がまし。
+// 現行の名前を消せるのは link に勝った Logger だけで、それまで新しい現行ファイルは作られないので、別の実体を消さない。
+func (l *Logger) rotate() {
 	target := RotatedPath(l.path, l.day)
-	if _, err := os.Stat(target); err == nil {
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("退避先の情報を取得できません: %w", err)
+	if err := os.Link(l.path, target); err != nil {
+		return
+	}
+	if err := os.Remove(l.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return
 	}
 	_ = l.file.Close()
 	l.file = nil
-	if err := os.Rename(l.path, target); err != nil {
-		return fmt.Errorf("ログファイルの退避に失敗: %w", err)
-	}
-	return nil
 }
 
 // Logf はタイムスタンプ付きの 1 行をログへ書く。ログ出力自体の失敗で daemon

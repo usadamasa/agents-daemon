@@ -19,7 +19,7 @@
 | モデルの動作 | 実装 |
 | ---- | ---- |
 | `WExit`、`WCount`、`WKill` | 包みの sh (`rex/wrap` の `sessionScript`) の claude の終了、`c()` の `block ls -s "$REX_BLOCK"`、`session kill` |
-| `RCount`、`RKill` | `reaper.reapOne` の `SessionBlocks` と `SessionKill` |
+| `RCount`、`RKill` | `reaper.reapOne` の `SessionBlocks` と `SessionKill`。実装は閉じる直前にもう 1 回 `SessionBlocks` で数え直す。窓は狭まるが、数え直しから `SessionKill` までの間は残るので、モデルは 1 回の数えるで写す |
 | `SpawnAdd` | `spawn` の `Host.NewWindow` (session を指したとき、呼び手の session に足すとき) |
 | `UserAdd`、`CloseTab` | 利用者が rex の画面でタブを開く・閉じる |
 | `Lock` | 今の実装には無い。印の置き場 (`spawnedsession`) の lock を想定した案 |

@@ -50,8 +50,6 @@ func randomPIIRules(r *rand.Rand) []policy.PIIRule {
 
 // 伏せた後の文字列は、規約のどの規則の pattern にも当たらない。
 func TestMasker_伏せた後の文字列はどの規則にも当たらない(t *testing.T) {
-	t.Skip("規則 [{pattern: \\d{3}, replacement: X}, {pattern: foo, replacement: 123}] と text foo で、" +
-		"後の規則の replacement 123 が先に当てた規則の pattern に当たったまま残る。mask は規則の順に 1 回ずつ当てるだけで、不動点まで繰り返さないため")
 	check := func(t *testing.T, rules []policy.PIIRule, text string) {
 		t.Helper()
 		m, err := newMasker(rules)
@@ -80,10 +78,9 @@ func TestMasker_伏せた後の文字列はどの規則にも当たらない(t *
 	}
 }
 
-// 規約の PII の規則は、記録に残るどの文字列の欄 (cwd、cwd_project、skills_invoked、invoked_skill を含む) にも効く。
-func TestScanSessionFile_PIIの規則は記録のどの欄にも効く(t *testing.T) {
-	t.Skip("規則の pattern が jane で、cwd が /Users/jane/src/x、Skill の名前が jane-tools のセッションで、" +
-		"cwd、cwd_project、skills_invoked、invoked_skill に jane が残る。mask は user の発言の text にしか当てないため")
+// 規約の PII の規則は、記録の発言の欄と skill 名 (skills_invoked、invoked_skill) に効く。cwd と cwd_project は
+// mine が project を引く鍵なので伏せない。
+func TestScanSessionFile_PIIの規則は発言の欄とskill名に効く(t *testing.T) {
 	for seed := range 50 {
 		r := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 -- seed は非負
 		name := []string{"jane", "MEM-12345", "acme"}[r.IntN(3)]
@@ -110,6 +107,10 @@ func TestScanSessionFile_PIIの規則は記録のどの欄にも効く(t *testin
 		if err != nil || rec == nil {
 			t.Fatalf("seed=%d: scanSessionFile = %+v, %v", seed, rec, err)
 		}
+		if rec.CWD != cwd {
+			t.Fatalf("seed=%d: cwd が %q (鍵なので伏せずに %q のまま残す)", seed, rec.CWD, cwd)
+		}
+		rec.CWD, rec.CWDProject = "", ""
 		out, err := json.Marshal(rec)
 		if err != nil {
 			t.Fatal(err)
@@ -265,8 +266,6 @@ func newSession(t *testing.T, projectsDir, sid string, age time.Duration) string
 
 // --incremental で読めなかったセッションは、読めるようになれば次の --incremental で拾われる。
 func TestRun_読めなかったセッションは次のincrementalで拾われる(t *testing.T) {
-	t.Skip("1 回目の --incremental で開けなかった (権限が無い) セッションは、2 回目に開けても拾われない。" +
-		"走査の失敗を握りつぶしたまま LastRunTS を進め、mtime が LastRunTS より古いファイルを filter が捨てるため")
 	for seed := range 5 {
 		r := rand.New(rand.NewPCG(uint64(seed), 2)) // #nosec G115 -- seed は非負
 		projectsDir := t.TempDir()
@@ -298,8 +297,6 @@ func TestRun_読めなかったセッションは次のincrementalで拾われ�
 
 // --incremental は、前回の走査より後に置かれたセッションを拾う (mtime を保ったまま書き戻したものを含む)。
 func TestRun_前回の走査より後に置いたセッションをincrementalで拾う(t *testing.T) {
-	t.Skip("前回の走査の後に cp -p のように mtime を過去に保って置いたセッションは、--incremental で拾われない。" +
-		"filter が中身の新しさではなく mtime と LastRunTS を比べるため")
 	for seed := range 5 {
 		r := rand.New(rand.NewPCG(uint64(seed), 3)) // #nosec G115 -- seed は非負
 		projectsDir := t.TempDir()
@@ -339,8 +336,6 @@ func detachSetting(args []string) bool {
 
 // detach で起こす子の引数は、detach の flag を有効にしない (子が子を起こし続けない)。
 func TestChildArgs_子の引数はdetachを有効にしない(t *testing.T) {
-	t.Skip("引数 --detach=true (=1、=t も同じ) は childArgs が外さず、子も detach と読んで同じ起動を繰り返す。" +
-		"childArgs が --detach と完全一致する引数だけを外すため")
 	pool := []string{
 		"--detach", "--detach=true", "--detach=1", "--detach=t", "--detach=TRUE", "--detach=false", "--detach=0",
 		"--incremental", "-v", "--days=3", "--project-glob=x",

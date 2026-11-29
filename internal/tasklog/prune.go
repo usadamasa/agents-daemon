@@ -5,25 +5,34 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
-
-	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
 
 // Prune は保持期間を過ぎた記録を mtime で消し、空になったセッションのディレクトリも消す。消した
 // ファイルの数を返す。完了したタスクは CompletedRetention、それ以外のタスクと TodoWrite のリスト、
 // 消し損ねた一時ファイルは Retention で消す。keepCompleted が true を返すセッションの完了タスクは消さない。
 // endpoint が true を返す完了タスク (依存の辺の端点) は CompletedRetention では消さず、Retention で消す。
-// どちらも nil は何も残さない。
+// どちらも nil は何も残さない。消したタスクの墓標は Retention で消す。
+// tasks/ のディレクトリを排他でロックし、hook がディレクトリを作ってから書き終えるまでの間には消さない
+// (models/handoff の TaskDirLock)。
 func (s Store) Prune(now time.Time, keepCompleted func(sessionID string) bool, endpoint func(sessionID, taskID string) bool) (int, error) {
 	if s.Dir == "" {
 		return 0, nil
 	}
-	sessions, err := os.ReadDir(s.Dir)
-	if err != nil {
+	if _, err := os.Stat(s.Dir); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil
 		}
+		return 0, err
+	}
+	unlock, err := flock(s.Dir, syscall.LOCK_EX)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	sessions, err := os.ReadDir(s.Dir)
+	if err != nil {
 		return 0, err
 	}
 	removed := 0
@@ -52,7 +61,7 @@ func (s Store) Touch(sessionIDs []string, now time.Time) error {
 	}
 	var errs []error
 	for _, id := range sessionIDs {
-		if !statefile.ValidSessionID(id) {
+		if !validSession(id) {
 			errs = append(errs, fmt.Errorf("session ID %q はファイル名に使えない", id))
 			continue
 		}
@@ -98,7 +107,8 @@ func pruneSession(dir string, now time.Time, keepCompleted bool, endpoint func(t
 		}
 		removed++
 	}
-	// 空なら消す。中身が残っていれば Remove は失敗するので、その失敗は無視する。
+	// 空なら消す。tasks/ を排他でロックしているので、このディレクトリに書きかけの hook は居ない。
+	// 中身が残っていれば Remove は失敗するので、その失敗は無視する。
 	_ = os.Remove(dir)
 	return removed, errors.Join(errs...)
 }

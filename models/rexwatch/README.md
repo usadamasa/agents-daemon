@@ -18,8 +18,9 @@ rex の block の作成・状態の変化・閉鎖と、購読の切断に交錯
 
 `RexWatchLossy.cfg` と `RexWatchLossyStall.cfg` は、rex が Sync の応答の seq までの event を必ず届けるという前提
 (`control` パッケージの `CallSeq`) が破れた場合を見る。届くのが遅れるだけでも、遅れている間は w.mu が離れない
-(`MutexReleased` の反例は届かないまま止まる形)。同じ形を `watch/invariants_test.go` が、届くのが 1 時間後の event で持つ
-(今の実装では skip にしてある)。
+(`MutexReleased` の反例は届かないまま止まる形)。実装は drain に期限 (`drainTimeout`) を置き、期限が切れたら w.mu を離して
+購読を張り直す (張り直すまでの間は全列挙で取る)。モデルは期限を写さないので、`RexWatchLossyStall.cfg` は期限の無い形の
+反例として残す。期限で止まらないことを `watch/invariants_test.go` が、届くのが 1 時間後の event で確かめる。
 <!-- rex-premise: preview.37 api 応答の seq は request を始めた時点で積んでいた最後の event の seq で、その seq までの event は同じ接続で欠けずに順に届く -->
 
 ## ほかのモデルとの関係
@@ -38,7 +39,7 @@ rex の block の作成・状態の変化・閉鎖と、購読の切断に交錯
 | `Subscribe` | `once` の `subscribe` (attach_all) |
 | `SnapList`、`SnapFetch` | `Reads.Snapshot` (`rex` の `snapshot`: `list_blocks` の後に block ごとに `fetchBlock`。not found は読み飛ばす) |
 | `SyncFirst` | `once` の `stream.Sync` と、`drain` の前の `held: true` |
-| `Drain` | `run.drain` (seq が upTo になるまで `next` と `apply`)。終わったら `w.set(cache)` か w.mu を離す |
+| `Drain` | `run.drain` (seq が upTo になるまで `next` と `apply`)。終わったら `w.set(cache)` か w.mu を離す。`drainTimeout` の期限切れは写さない |
 | `Live` | `once` の loop の `next` と `apply` |
 | `FillRead` | `apply` の `fill` の `Reads.Fill` (閉じた block は返さない) |
 | `FillSync` | `fill` の `stream.Sync`、`hold`、`cache.Put`、`drain`。drain の中の Fill は外の drain の upTo まで延ばす |

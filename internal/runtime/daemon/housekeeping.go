@@ -27,7 +27,7 @@ const (
 	// logRetention は rotate 済みログ (daemon.log.YYYY-MM-DD と events.log.YYYY-MM-DD) を残す期間。
 	// ログは出来事があったときだけ伸びるので、1 週間ぶんあれば振り返りに足りる。
 	logRetention = 7 * 24 * time.Hour
-	// housekeepInterval は削除を試みる間隔。起動時にも 1 回走る。
+	// housekeepInterval は削除を試みる間隔。起動後は pane を一覧できた最初の tick の後に 1 回走る。
 	housekeepInterval = time.Hour
 )
 
@@ -78,8 +78,7 @@ func (r *daemonRuntime) sidecars() []sidecar {
 	}
 }
 
-// keepCompletedTasks はセッションの完了タスクを残すか。終了したセッションの分は、作業の記録が消えるまで残す。起動直後の掃除は
-// tick の前で liveSessions が空なので、生きているセッションの分も残り、次の掃除で消える。
+// keepCompletedTasks はセッションの完了タスクを残すか。終了したセッションの分は、作業の記録が消えるまで残す。
 func (r *daemonRuntime) keepCompletedTasks(sessionID string) bool {
 	_, found := r.works.Get(sessionID)
 	return found && !slices.Contains(r.liveSessions, sessionID)
@@ -97,7 +96,12 @@ func (r *daemonRuntime) pruneTasks(now time.Time) (int, error) {
 
 // housekeep は保持期間を過ぎた rotated ログと sidecar file を消す。何かを
 // 消したときと失敗したときだけログに書く (静かな tick と同じ扱い)。
+// 直前の tick が pane を一覧できていなければ (起動直後、一覧の失敗) 何もせず、次の tick の後に回す。生きている
+// セッションの記録は tick が mtime を進めて初めて保持期間の内に入るため。
 func (r *daemonRuntime) housekeep(logPath string, now time.Time) {
+	if !r.listed {
+		return
+	}
 	r.lastHousekeepAt = now
 
 	logs := 0

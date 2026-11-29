@@ -31,8 +31,12 @@ type Daemon struct {
 	restored *restoreState
 }
 
-func newDaemon() *Daemon {
-	return &Daemon{bin: daemonBin(), open: openWithSystem, raise: raiseRex}
+func newDaemon() (*Daemon, error) {
+	bin, err := daemonBin()
+	if err != nil {
+		return nil, err
+	}
+	return &Daemon{bin: bin, open: openWithSystem, raise: raiseRex}, nil
 }
 
 // rexBundleID は Rex.app の bundle identifier。
@@ -59,17 +63,37 @@ func (d *Daemon) Open(target string) error {
 }
 
 // checkOpenTarget は開いてよい target かを確かめる。`open` はスキームでアプリを起こすので、本文 (セッションが書いた文字列)
-// から渡せる URL を http と https に絞る。
+// から渡せる URL を http と https に絞る。パスは文書とディレクトリだけを通し、`open` が起動するもの (.app、
+// 実行権のあるファイル、.command) は symlink を解いた先でも退ける。
 func checkOpenTarget(target string) error {
 	if filepath.IsAbs(target) {
-		if _, err := os.Stat(target); err != nil {
-			return fmt.Errorf("開けない: %w", err)
-		}
-		return nil
+		return checkOpenPath(target)
 	}
 	u, err := url.Parse(target)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("開けない: %q", target)
+	}
+	return nil
+}
+
+// checkOpenPath は在る絶対パスのうち、開いても何も起動しないものだけを通す。
+func checkOpenPath(target string) error {
+	info, err := os.Stat(target)
+	if err != nil {
+		return fmt.Errorf("開けない: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return fmt.Errorf("開けない: %w", err)
+	}
+	for _, p := range []string{target, resolved} {
+		ext := strings.ToLower(filepath.Ext(strings.TrimRight(p, "/")))
+		if ext == ".app" || ext == ".command" {
+			return fmt.Errorf("開かない: 起動するもの (%s) は開きません: %s", ext, target)
+		}
+	}
+	if !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
+		return fmt.Errorf("開かない: 実行権のあるファイルは開きません: %s", target)
 	}
 	return nil
 }
@@ -118,12 +142,30 @@ func (d *Daemon) Upgrade(view string) error {
 
 // daemonBin はバイナリの置き場。hooks/lib/daemon-bin.sh、hooks/daemon-bin.ts、Taskfile.yml の install と同じ規則で、
 // 変えるときは 4 つを揃える (AGENTS.md)。
-func daemonBin() string {
-	cache := os.Getenv("XDG_CACHE_HOME")
-	if cache == "" {
-		cache = filepath.Join(os.Getenv("HOME"), ".cache")
+func daemonBin() (string, error) {
+	cache, err := xdgBase("XDG_CACHE_HOME", ".cache")
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(cache, "agents-daemon", "bin", "agents-daemon")
+	return filepath.Join(cache, "agents-daemon", "bin", "agents-daemon"), nil
+}
+
+// xdgBase は XDG 変数 name の値を起点にする。空白だけの値と相対パスは未設定として扱い、$HOME の下の fallback にする。
+// $HOME が空か相対パスで置き場を決められなければ失敗にする (相対パスを返さない)。前後の空白は落とさない。
+func xdgBase(name string, fallback ...string) (string, error) {
+	if v := os.Getenv(name); strings.TrimSpace(v) != "" && filepath.IsAbs(v) {
+		return v, nil
+	}
+	return homeBase(fallback...)
+}
+
+// homeBase は $HOME の下の elem を返す。$HOME が空か相対パスなら失敗にする。
+func homeBase(elem ...string) (string, error) {
+	home := os.Getenv("HOME")
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("置き場を決められない: $HOME が絶対パスでない (%q)", home)
+	}
+	return filepath.Join(append([]string{home}, elem...)...), nil
 }
 
 // runTimeout は mod の runDaemon と同じ 10 秒。spawnTimeout は claude が前景になるまでバイナリが待つ分 (30 秒)。

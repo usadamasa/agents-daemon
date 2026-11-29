@@ -164,10 +164,12 @@ func (s *scanState) handleUser(raw json.RawMessage) {
 }
 
 // handleAssistant は assistant entry を消化する (skill invocation の追跡)。
+// skill 名にも PII の規則を当てる (利用者固有の名前を含む skill がある)。
 func (s *scanState) handleAssistant(raw json.RawMessage) {
 	s.rec.NMessages++
 	invoked := extractSkillInvocations(raw)
 	for _, name := range invoked {
+		name = s.masker.mask(name)
 		if _, ok := s.skillsSeen[name]; !ok {
 			s.skillsSeen[name] = struct{}{}
 			s.rec.SkillsInvoked = append(s.rec.SkillsInvoked, name)
@@ -284,16 +286,17 @@ func extractSkillInvocations(raw json.RawMessage) []string {
 	return out
 }
 
+// truncate は s の先頭 n rune を、s の byte を書き換えずに返す (妥当でない byte も 1 rune に数える)。
 func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
+	off := 0
+	for range n {
+		if off >= len(s) {
+			return s
+		}
+		_, size := utf8.DecodeRuneInString(s[off:])
+		off += size
 	}
-	// rune-safe truncate
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return string(runes[:n])
+	return s[:off]
 }
 
 func sortAndDedupStrings(ss *[]string) {

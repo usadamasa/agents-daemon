@@ -19,6 +19,9 @@ type activeTasks map[string]string
 func (a activeTasks) ActiveTaskID(sessionID string) string { return a[sessionID] }
 func (activeTasks) Get(string, string) (record.Task, bool) { return record.Task{}, false }
 func (activeTasks) Remove(string, string) error            { return nil }
+func (activeTasks) RemoveIfUnchanged(string, string, record.Task, func() error) (bool, error) {
+	return true, nil
+}
 
 // decodeDir は dir の *.json を 1 つずつ def として Decode する。
 func decodeDir(t *testing.T, dir, def string, v any) int {

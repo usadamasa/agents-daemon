@@ -3,7 +3,8 @@
 # ensure-daemon.sh (SessionStart hook) が detach して呼ぶ。出力は build.log へ流れる。
 #
 # - 同時に起きた build は mkdir の lock で 1 本に絞る。持ち主が生きていれば「ビルド中」として終わり、
-#   死んでいれば残骸として消して取り直す
+#   死んでいれば残骸として消して取り直す (build-lock.sh)
+# - lock を取った後に stamp を読み直し、cache の stamp より古い version のソースからは建てずに終わる
 # - 建てたバイナリは同一ディレクトリの一時ファイルから mv で差し替える。動作中の daemon は
 #   実行ファイルの差し替えを検知して自分で入れ替わるので、ここでは止めない
 # - go が無ければエラー終了する。PATH に何が居るかは仮定しない (入れ方は README)
@@ -23,7 +24,8 @@ fi
 # shellcheck disable=SC1091 # Dynamically resolved path
 source "$SCRIPT_DIR/lib/hook-logger.sh"
 # shellcheck disable=SC1091 # Dynamically resolved path
-source "$SCRIPT_DIR/lib/daemon-bin.sh"
+source "$SCRIPT_DIR/lib/daemon-bin.sh" || { log_error "$DAEMON_BIN_UNPLACED"; exit 1; }
+require_state_dir || { log_error "$DAEMON_BIN_UNPLACED"; exit 1; }
 # shellcheck disable=SC2034 # build-lock.sh が読む
 BUILD_LOCK="$DAEMON_BUILD_LOCK"
 # shellcheck disable=SC1091 # Dynamically resolved path
@@ -65,6 +67,13 @@ fi
 if ! version=$(plugin_version); then
   log_error "cannot read version from $PLUGIN_ROOT/.claude-plugin/plugin.json"
   exit 1
+fi
+
+# lock の下で stamp を読み直し、cache より古い version のソースからは建てない。hook が stamp を比べた後に新しい
+# build が建て終えていることがある。同じ version と読めない stamp、バイナリの無い cache は建て直す。
+if [ -x "$DAEMON_BIN" ] && [ -f "$DAEMON_STAMP" ] && version_older "$version" "$(<"$DAEMON_STAMP")"; then
+  log_info "cache has agents-daemon $(<"$DAEMON_STAMP"), newer than $version from $PLUGIN_ROOT; not building"
+  exit 0
 fi
 
 log_info "$(date '+%Y-%m-%dT%H:%M:%S%z') building agents-daemon $version from $PLUGIN_ROOT"

@@ -133,14 +133,13 @@ func listHook(t *testing.T, base []byte, statuses map[string]string) []byte {
 // TaskList の tool が一覧を取った後に TaskUpdate が status を変えると、2 つの hook がどちらの順で届いても、記録の status は
 // TaskUpdate の後の値になる (古い一覧が status を巻き戻さない)。
 func TestIngest_古いTaskListの一覧が後のTaskUpdateのstatusを巻き戻さない(t *testing.T) {
-	t.Skip("一覧を取った後の TaskUpdate (status=completed) の hook が先に書き、古い一覧 (pending) の TaskList の hook が後から書くと、sync が一覧の status で上書きして completed を pending に巻き戻す")
+	t.Skip("一覧を取った後の TaskUpdate (status=completed) の hook が先に書き、古い一覧 (pending) の TaskList の hook が後から書くと、sync が一覧の status で上書きして completed を pending に巻き戻す。PostToolUse の hook の入力に、一覧を取った時点と更新の前後を比べる材料 (時刻、連番、順序のある tool_use_id) が無い (Claude Code の公式 docs の hooks で確認) ので、古い一覧を見分けられない")
 	checkStaleList(t, []string{"in_progress", "completed"})
 }
 
 // TaskList の tool が一覧を取った後に TaskUpdate がタスクを消すと、2 つの hook がどちらの順で届いても、消したタスクの記録は
 // 残らない (古い一覧が作り直さない)。
 func TestIngest_古いTaskListの一覧が消したタスクを作り直さない(t *testing.T) {
-	t.Skip("一覧を取った後の TaskUpdate (status=deleted) の hook が先に記録を消し、古い一覧の TaskList の hook が後から書くと、一覧に載ったそのタスクを sync が base から作り直す")
 	checkStaleList(t, []string{"deleted"})
 }
 
@@ -193,7 +192,6 @@ func checkStaleList(t *testing.T, statuses []string) {
 // 同じタスクへの 2 つの TaskUpdate の addBlockedBy は、片方が読んでから書くまでの間にもう片方が書いても、両方とも
 // 記録に残る。
 func TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る(t *testing.T) {
-	t.Skip("同じタスクへ addBlockedBy=[a] の hook が記録を読んだ後、書く前に addBlockedBy=[b] の hook が書くと、[a] の hook が読んだ空の blocked_by に a を足して上書きし、b が記録から消える")
 	base := fixture(t, "task-create-alpha")
 	dir := t.TempDir()
 	other := t.TempDir() // cwd を移した先 (鍵を求め直す)
@@ -221,7 +219,7 @@ func TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る(
 
 // TaskList の一覧を取った時点で記録にあり、一覧に無いタスクは、sync の後に残らない。
 func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消える(t *testing.T) {
-	t.Skip("一覧が空 (または一覧の最大の id より大きい id の記録がある) と、sync は一覧の最大の id より大きい記録を一覧の後に作られたものとみなして残す。空の一覧では newest=0 になり、どの記録も消えない")
+	t.Skip("一覧が空 (または一覧の最大の id より大きい id の記録がある) と、sync は一覧の最大の id より大きい記録を一覧の後に作られたものとみなして残す。空の一覧では newest=0 になり、どの記録も消えない。PostToolUse の hook の入力に順序の材料が無い (Claude Code の公式 docs の hooks で確認) ので、一覧の後に作られた記録と一覧の前からあって一覧に無い記録を見分けられず、消すと TaskCreate の記録が失われない性質 (TestIngest_TaskCreateの記録は乱択の交錯で失われない、models/handoff の RecordsComplete) が破れる")
 	base := fixture(t, "task-create-alpha")
 	emptyListed := false
 	defer func() {
@@ -254,7 +252,6 @@ func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消�
 // 空になったセッションのディレクトリを Prune が消すのと、そのセッションの最初の TaskCreate の hook が交錯しても、
 // hook はエラーにならず記録が残る。
 func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *testing.T) {
-	t.Skip("最初の TaskCreate の hook が MkdirAll でセッションのディレクトリを作った後、CreateTemp の前に Prune が空のディレクトリを消すと、CreateTemp が失敗して hook がエラーで返り、記録を落とす (数千回の交錯で数百回目に起きる)")
 	base := fixture(t, "task-create-alpha")
 	const rounds = 3000
 	for round := range rounds {
@@ -297,7 +294,6 @@ func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *
 
 // 終了の確認を通った後に、同じ session ID のセッション (resume) がタスクの記録を書いたら、Dismiss はその記録を消さない。
 func TestDismiss_終了の確認の後に書かれた記録を消さない(t *testing.T) {
-	t.Skip("終了の確認が通った直後に同じ session_id の resume が TaskUpdate を書くと、確認と削除が別々なので、Dismiss がその書き込みごとタスクの記録を消す")
 	base := fixture(t, "task-create-alpha")
 	s := quietStore(t.TempDir())
 	mustIngestAt(t, s, createHook(t, base, "1"), t0)
@@ -315,7 +311,6 @@ func TestDismiss_終了の確認の後に書かれた記録を消さない(t *te
 
 // ファイル名に使えると判定した session ID の hook の記録は、tasks/ の下のそのセッションのディレクトリにだけ書かれる。
 func TestIngest_session_IDの記録はtasksの下のセッションのディレクトリに収まる(t *testing.T) {
-	t.Skip("session_id が .. だと pattern ^[A-Za-z0-9._-]+$ を通り、Join(tasks, ..) が state ディレクトリそのものになって、Ingest が <state>/<task_id>.json を書く (. なら tasks/ の直下に書く)")
 	base := fixture(t, "task-create-alpha")
 	const letters = "abcXYZ019._-"
 	for seed := range 300 {

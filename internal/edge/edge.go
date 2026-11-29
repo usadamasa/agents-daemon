@@ -150,26 +150,65 @@ func (s Store) Remove(before, after Endpoint) (Removed, error) {
 }
 
 // RemoveByEndpoint は今の参照がどちらかの端点に一致する辺を消し、消した辺を返す。「導かない」は記録しない
-// (要る呼び手は Decline を呼ぶ)。
+// (PR を外すときは DismissPR を呼ぶ)。
 func (s Store) RemoveByEndpoint(r string) ([]Edge, error) {
 	var removed []Edge
 	err := s.locked(func(dir string) error {
-		var errs []error
-		for _, e := range readAll(dir) {
-			if !touches(e, "", r) {
+		var err error
+		removed, err = removeTouching(dir, r)
+		return err
+	})
+	return removed, err
+}
+
+// DismissPR は pr を端点に持つ辺を消し、消した辺の sid: と sessions (PR を出した記録のあるセッション) から pr への
+// 組を「導かない」と記録して、消した辺を返す。消すのと記録を同じロックの中で行い、間に tick の Anchor が導き直す
+// 窓を作らない (models/prlink の PRDismiss)。
+func (s Store) DismissPR(pr string, sessions []string) ([]Edge, error) {
+	var removed []Edge
+	err := s.locked(func(dir string) error {
+		var err error
+		removed, err = removeTouching(dir, pr)
+		ids := map[string]bool{}
+		for _, id := range sessions {
+			ids[id] = true
+		}
+		for _, e := range removed {
+			if id, ok := ref.ParseSessionID(e.Before.Ref); ok {
+				ids[id] = true
+			}
+		}
+		errs := []error{err}
+		for id := range ids {
+			before := ref.SessionID(id)
+			if !declinable(before, pr) {
+				errs = append(errs, fmt.Errorf("組 %s → %s は sid: → pr: でない", before, pr))
 				continue
 			}
-			if err := os.Remove(filepath.Join(dir, e.ID+".json")); err != nil {
-				if !errors.Is(err, os.ErrNotExist) {
-					errs = append(errs, err)
-				}
-				continue
-			}
-			removed = append(removed, e)
+			errs = append(errs, decline(dir, before, pr))
 		}
 		return errors.Join(errs...)
 	})
 	return removed, err
+}
+
+// removeTouching は r を端点に持つ辺を消し、消した辺を返す。呼び出し側がロックを持つ。
+func removeTouching(dir, r string) ([]Edge, error) {
+	var removed []Edge
+	var errs []error
+	for _, e := range readAll(dir) {
+		if !touches(e, "", r) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.ID+".json")); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		removed = append(removed, e)
+	}
+	return removed, errors.Join(errs...)
 }
 
 // Pick は session:<名前> の端点を結びつけるセッションを選ぶ。createdAt は辺を書いた時刻。結びつけるセッションが
@@ -389,6 +428,8 @@ func isEdgeFile(e os.DirEntry) bool {
 	return !e.IsDir() && name[0] != '.' && filepath.Ext(name) == ".json"
 }
 
+// readEdge は辺のファイルを読む。id はファイル名から取る。消す・触る側は id からパスを組むので、中身の id が
+// ファイル名と食い違っていても、読んだファイルそのものに当たる。
 func readEdge(path string) (Edge, bool) {
 	data, err := os.ReadFile(path) // #nosec G304 -- edges/ 配下の検証済みのパス
 	if err != nil {
@@ -398,5 +439,6 @@ func readEdge(path string) (Edge, bool) {
 	if err := json.Unmarshal(data, &e); err != nil || e.ID == "" {
 		return Edge{}, false
 	}
+	e.ID = strings.TrimSuffix(filepath.Base(path), ".json")
 	return e, true
 }

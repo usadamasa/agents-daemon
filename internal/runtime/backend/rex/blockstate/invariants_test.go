@@ -163,8 +163,6 @@ func TestCache_child_exitedが最後なら前景は空になる(t *testing.T) {
 // pane が Claude Code の record から状態 (AgentStatus) を取るのは、root の record の owner の pid が前景の process の pid と
 // 等しく、どちらも 0 でないときだけ。pid の欄が欠けた record と process の組 (0 と 0) では record を使わない。
 func TestToPane_recordを使うのはownerと前景のpidが0でなく一致するときだけ(t *testing.T) {
-	t.Skip("record に owner.pid が無く (0)、process の応答の foreground にも pid が無い (0) と、" +
-		"0 == 0 で前景の record と読み、SIGKILL 後の素の shell に残った done の record から Claude の pane と判定する。")
 	pids := []int{0, pidOwn, pidOwnShell}
 	argv0s := []string{"zsh", "claude"}
 	for seed := range uint64(invariantSeeds) {
@@ -192,8 +190,6 @@ func TestToPane_recordを使うのはownerと前景のpidが0でなく一致す�
 // Apply が error を返した行は、cache の pane を変えない。読まない type の行と、cache に無い block の event は
 // error にせず、pane を変えない。
 func TestCache_Applyが退けた行と読み捨てる行はpaneを変えない(t *testing.T) {
-	t.Skip("process_changed の payload の型が一部だけ崩れる (`{\"foreground\":{\"pid\":\"x\",\"argv0\":\"claude\"}}`) と、" +
-		"json.Unmarshal が argv0 だけを前景へ書いてから error を返し、pane が変わる。")
 	broken := []string{
 		`{`,
 		`not json`,

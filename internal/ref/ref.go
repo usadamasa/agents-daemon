@@ -14,14 +14,17 @@ import (
 	"strconv"
 )
 
-// endpointPattern は辺の端点にできる Ref の形。issue / pr の repo は GitHub の owner/name。
-var endpointPattern = regexp.MustCompile(`^(?:session:\S+|sid:[^\s/]+|(?:issue|pr):[\w.-]+/[\w.-]+#[0-9]+|task:[^\s/]+/[^\s/]+)$`)
+// endpointPattern は辺の端点にできる Ref の形。issue / pr の repo は GitHub の owner/name。番号は itemNumber。
+var endpointPattern = regexp.MustCompile(`^(?:session:\S+|sid:[^\s/]+|(?:issue|pr):[\w.-]+/[\w.-]+#` + itemNumber + `|task:[^\s/]+/[^\s/]+)$`)
 
 var taskPattern = regexp.MustCompile(`^task:([^\s/]+)/([^\s/]+)$`)
 
 var sessionIDPattern = regexp.MustCompile(`^sid:([^\s/]+)$`)
 
-var itemPattern = regexp.MustCompile(`^(issue|pr):([\w.-]+/[\w.-]+)#([0-9]+)$`)
+// itemNumber は issue / PR の番号。先頭の 0 を許すと同じ番号を別の綴りで指すので許さない。桁は int に収まる 18 桁まで。
+const itemNumber = `[1-9][0-9]{0,17}`
+
+var itemPattern = regexp.MustCompile(`^(issue|pr):([\w.-]+/[\w.-]+)#(` + itemNumber + `)$`)
 
 // Item は issue / PR の参照を分けたもの。Kind は "issue" か "pr"、Repo は owner/name。
 type Item struct {

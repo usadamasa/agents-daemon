@@ -13,7 +13,6 @@ import (
 
 // Observe をどの時刻の列で重ねても、first_seen は最初に書いた時刻のままで、first_seen ≤ last_seen を保つ。
 func TestObserve_first_seenはlast_seenより後にならない(t *testing.T) {
-	t.Skip("Observe の now が前回より戻る (壁時計を戻した) と、last_seen を now に書くので first_seen より前の last_seen が書かれ、Pick がその候補を辺の時刻より前に終わったものとして落とす")
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 41)) // #nosec G115 -- seed は非負
 		s, _ := testStore(t)

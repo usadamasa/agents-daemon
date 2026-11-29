@@ -23,8 +23,8 @@ daemon が `sid:A → pr:P` の辺を導く手順 (#487) と、A の branch を�
 | `PRLinkHideDerived.cfg` | `NoRederive` が破れる | アプリが導いた辺に Unlink を出さない形。CLI の `edge rm` で消した組を導き直し、アプリからは外せない |
 | `PRLinkSplitDecline.cfg` | `NoRederive` が破れる | 辺を消してからロックの外で記録する形。間の tick が導き直す |
 | `PRLinkNoTouchDecline.cfg` | `NoRederive` が破れる | 記録で導きを飛ばしても保持期間を数え直さない形。導く条件が揃ったまま記録が期限切れになり、導き直す |
-| `PRDismiss.cfg` | `NoRederive` が成り立つ | `PRDismiss.tla` (人が消す経路を `task dismiss` に差し替えた形) で、P を端点に持つ辺を消すのと「導かない」の記録を同じロックの中で行う案 |
-| `PRDismissSplit.cfg` | `NoRederive` が破れる | 今の `task dismiss`。済んだ P の辺を全部消した後、記録を書く前の tick が、どの辺にも無い P を出した生きている A から導く (`Alone`)。`PRLinkSplitDecline.cfg` と同じ「消す → tick → 記録」の交錯だが、導く元は `ByRecord` の `Alone` で、`ByRecord = FALSE` の `PRLinkSplitDecline.cfg` (`edge rm` で消した後、残った `pr:P → task` から導く) は済んだ P のこの経路を通らない。`PRDismiss.cfg` と `SplitDecline` だけが違う |
+| `PRDismiss.cfg` | `NoRederive` が成り立つ | `PRDismiss.tla` (人が消す経路を `task dismiss` に差し替えた形) で、P を端点に持つ辺を消すのと「導かない」の記録を同じロックの中で行う。実装済み (`edge` の `Store.DismissPR`) |
+| `PRDismissSplit.cfg` | `NoRederive` が破れる | 以前の `task dismiss`。済んだ P の辺を全部消した後、記録を書く前の tick が、どの辺にも無い P を出した生きている A から導く (`Alone`)。`PRLinkSplitDecline.cfg` と同じ「消す → tick → 記録」の交錯だが、導く元は `ByRecord` の `Alone` で、`ByRecord = FALSE` の `PRLinkSplitDecline.cfg` (`edge rm` で消した後、残った `pr:P → task` から導く) は済んだ P のこの経路を通らない。`PRDismiss.cfg` と `SplitDecline` だけが違う |
 | `PRLinkRecord.cfg` | `PRLink.cfg` の性質がすべて成り立つ | A が P を出した記録で導く形 (#575)。A が終了していても別の branch にいても導くので、掃除の前に導く順序、自分の PR を待つ形、人が外した組の記録とそのまま両立する |
 | | `EventuallyShown` (liveness): P を待つ辺が 1 本も無くても、A が生きている間に人が「導かない」と記録していなければ、いずれ A とつながる | P がどの辺にも無ければ、写しを待たずに生きている A から導く (#610)。自分の P を待つ辺がマージの掃除で消えた後も導き直す |
 
@@ -92,7 +92,7 @@ A の終了後にも辺を導く daemon、終了した A の作業をメモへ�
 | `Tick` の `CanAnchor` の `~declined` | `Store.Anchor` が `edges/<id>.declined` を見て導きを飛ばし、mtime を進める (`TouchDecline`) |
 | `RemoveSidPr("cli")` / `RemoveSidPr("app")` | `edge rm` (`Store.Remove`)。アプリの Unlink も同じ `edge rm` を呼ぶ。`sid:` → `pr:` の辺を消したら同じロックの中で `edges/<id>.declined` を書く |
 | `AddManual` | `edge add` (`Store.Add`)。書いた組の `edges/<id>.declined` を消す |
-| PRDismiss の `DismissRef` と `WriteDecline` | `depscli` の `dismissRef`。`edge` の `Store.RemoveByEndpoint` (edges/.lock の中) の後に `Store.Decline` (別のロック取得) |
+| PRDismiss の `DismissRef` と `WriteDecline` | `depscli` の `dismissRef`。`edge` の `Store.DismissPR` が edges/.lock の 1 回の取得の中で辺を消して記録する |
 | `ForgetDecline` | housekeeping の `Store.Prune` が `Retention` (7 日) を過ぎた記録を mtime で消す |
 | `ByRecord` / PRAuthor の `rec` | `worklog` の `Store.Ingest` が Bash の PostToolUse で `gh pr create` の stdout の PR の URL と、`gh stack submit` の stdout の `Created PR` の行の URL を `prs` に足す。`refpoll` の `WorkSessions.Issuers` が作業の記録から PR ごとに引く |
 | PRAuthor の `Targets` (`Match = "record"`) | `Poller.issuer`。記録のあるセッションがちょうど 1 つならそれ、無ければ branch の合う生きているセッションがちょうど 1 つのときだけ |

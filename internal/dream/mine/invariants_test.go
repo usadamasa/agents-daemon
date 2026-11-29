@@ -17,8 +17,6 @@ import (
 
 // 同じ memory の candidate の ID は、ほかの memory が増えて mine を再実行しても変わらない。
 func TestGenerateCandidates_memoryが増えても既存のmemoryのIDは変わらない(t *testing.T) {
-	t.Skip("skill standup に結びつく memory が standup-a と standup-c のとき、standup-b を足して再実行すると standup-c の ID が " +
-		"-002 から -003 に変わる。ID が skill ごとの memory の通し番号で、memory 自体から決まらないため")
 	skills := map[string]corpus.Skill{"standup": {Name: "standup", RealPath: "/skills/standup", Body: "# standup\n"}}
 	mem := func(suffix string) corpus.Memory {
 		name := "standup-" + suffix
@@ -183,8 +181,6 @@ func TestContainsAsToken_語として現れる出現だけを一致に数え最�
 
 // 接頭辞を外した key で結ぶときも、findAssociatedSkill は key が一致した skill のうち最も長い名前を返す。
 func TestFindAssociatedSkill_接頭辞を外したkeyでも最長のskillを選ぶ(t *testing.T) {
-	t.Skip("接頭辞 daily で skill が daily-standup と daily-standup-notes、memory 名が feedback-standup-notes のとき、" +
-		"短い daily-standup を返す。key で結ぶ 2 段目が、長さを比べずに最初に一致した skill を返すため")
 	check := func(t *testing.T, name string, skills, prefixes []string) {
 		t.Helper()
 		if longest := findAssociatedSkill(name, "", skills, nil); longest != "" {
@@ -292,8 +288,6 @@ func randomEscapingSegs(r *rand.Rand, ups int) string {
 
 // mine が書くファイルとディレクトリは、どの --project と --date でも state の置き場の中だけにできる。
 func TestRun_projectとdateが何でもstateの外へ書かない(t *testing.T) {
-	t.Skip("--project=-/../../x と --date 2026-01-01 で、candidates を state の外の x-2026-01-01.jsonl へ書く。" +
-		"candidates.Path が project と date を検証せずに filepath.Join へ渡し、Join が .. を解くため")
 	check := func(t *testing.T, project, date string) {
 		t.Helper()
 		root := t.TempDir()

@@ -78,13 +78,19 @@ func (r Runner) Run(ctx context.Context, req Request) (Result, error) {
 	return r.tell(ctx, req, item, names), nil
 }
 
-// tell は取ったメモを生きているセッションへ打つ。届かなければ戻す。
+// tell は取ったメモを生きているセッションへ打つ。届かなければ戻す。文面を打った後に止まった (tell が error と一緒に
+// pane を返した) ときは、入力欄に残った文面が利用者の Enter で届くので戻さず handed のまま残す。戻すと同じメモを
+// 別の宛先へも渡せる (models/handoff の HandoffTyped)。
 func (r Runner) tell(ctx context.Context, req Request, item parking.Item, names map[string]string) Result {
 	body := text(item, req.Intent, item.Repo, req.Note, names)
 	if req.Intent == IntentTask {
 		body = handOn(item.Repo, r.SessionRepo(req.ToSession), body)
 	}
 	told, err := r.Tell(ctx, req.ToSession, body)
+	if err != nil && told.PaneID != "" {
+		reason := err.Error() + "。文面が入力欄に残っているので、メモは handed のまま残す (その端末で Enter を押すと届く)"
+		return Result{Status: parking.StatusHanded, To: req.ToSession, PaneID: told.PaneID, Reason: reason}
+	}
 	if err != nil {
 		return r.revert(req.ID, Result{To: req.ToSession, Reason: err.Error()})
 	}

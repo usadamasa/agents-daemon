@@ -50,7 +50,10 @@ func Run(opts Opts) (Summary, error) {
 	}
 	opts.Project = project
 
-	resolvedDate := dream.ResolveDate(opts.Date)
+	resolvedDate, err := dream.ResolveDate(opts.Date)
+	if err != nil {
+		return Summary{}, err
+	}
 	resolvedCandidates := opts.CandidatesFile
 	if resolvedCandidates == "" {
 		if opts.StateDir == "" {

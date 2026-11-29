@@ -46,12 +46,44 @@ teardown() {
   [ ! -d "$LOCK" ]
 }
 
-@test "pid ファイルの無い lock も残骸として扱う" {
+@test "mkdir から時間の経った pid ファイルの無い lock は残骸として扱う" {
   mkdir -p "$LOCK"
+  touch -t 202001010000 "$LOCK"
 
   PATH="$FIXTURE_PATH" run_hook "$BUILD"
   [ "$status" -eq 0 ]
   [[ "$output" == *"stale lock"* ]]
+  [ -x "$BIN" ]
+  [ ! -d "$LOCK" ]
+  [ ! -e "$LOCK.reap" ]
+  [ ! -e "$LOCK.stale" ]
+}
+
+# mkdir と pid の書き込みの間の build の lock を、残骸と読んで消さない。
+@test "作ったばかりの pid ファイルの無い lock は残骸とせず、build せずに残す" {
+  mkdir -p "$LOCK"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"another build"* ]]
+  [ ! -e "$TEST_TMPDIR/go.calls" ]
+  [ -d "$LOCK" ]
+}
+
+@test "時間の経った reap の lock の残骸は消し、その回は build しない" {
+  local dead_pid
+  dead_pid=$(bash -c 'printf "%s" "$$"')
+  mkdir -p "$LOCK" "$LOCK.reap"
+  printf '%s\n' "$dead_pid" >"$LOCK/pid"
+  touch -t 202001010000 "$LOCK.reap"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_TMPDIR/go.calls" ]
+  [ ! -e "$LOCK.reap" ]
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
   [ -x "$BIN" ]
   [ ! -d "$LOCK" ]
 }
@@ -158,12 +190,36 @@ teardown() {
 # cache の stamp の version は下がらない。新しい plugin が建てた cache へ、古い version の checkout から build を打っても、
 # バイナリと stamp を古いものへ戻さない。
 @test "古い version のソースから建てても cache の stamp の version を下げない" {
-  skip "build-daemon.sh は cache の stamp と比べずに建てるので、stamp が 9999.1231.9 の cache で plugin.json の version から建てると、バイナリと stamp がともにその古い version に下がる。"
   make_fake_daemon "$TEST_TMPDIR/newer-daemon.calls" "$BIN"
   printf '%s\n' "9999.1231.9" >"$STAMP"
 
   PATH="$FIXTURE_PATH" run_hook "$BUILD"
   [ "$(<"$STAMP")" = "9999.1231.9" ]
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_TMPDIR/go.calls" ]
+  [ ! -e "$TEST_TMPDIR/newer-daemon.calls" ]
+  [ ! -d "$LOCK" ]
+}
+
+# 新しい stamp だけ残ってバイナリが無い cache で、建てずに終えると daemon が起きないまま残る。
+@test "stamp が新しくてもバイナリが無ければ建てる" {
+  mkdir -p "$BIN_DIR"
+  printf '%s\n' "9999.1231.9" >"$STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [ -x "$BIN" ]
+  [ "$(<"$STAMP")" = "$PLUGIN_VERSION" ]
+}
+
+@test "同じ version の stamp なら建て直す" {
+  mkdir -p "$BIN_DIR"
+  printf '%s\n' "$PLUGIN_VERSION" >"$STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$status" -eq 0 ]
+  [ -s "$TEST_TMPDIR/go.calls" ]
+  [ "$(<"$STAMP")" = "$PLUGIN_VERSION" ]
 }
 
 # wait_file PATH: PATH が現れるまで最大 10 秒待つ。
@@ -208,7 +264,6 @@ claimer() {
 
 # 同時の build のうち lock を取れるのは 1 つだけ。2 つの build が同じ残骸の lock を見ても、両方は取れない。
 @test "残骸の lock を 2 つの build が同時に見ても、lock を取れるのは 1 つだけ" {
-  skip "A と B が同じ残骸を見て、A が release_lock と take_lock で取り直した後に B の release_lock が A の lock を消し、B も take_lock で取る。"
   local dead_pid sync="$TEST_TMPDIR/sync" won
   dead_pid=$(bash -c 'printf "%s" "$$"')
   mkdir -p "$LOCK" "$sync"

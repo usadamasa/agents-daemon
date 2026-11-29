@@ -38,21 +38,25 @@ type restoreState struct {
 }
 
 // restorePath は restore.json の置き場。ランタイムの状態なので XDG_STATE_HOME の下に置く。
-func restorePath() string {
-	state := os.Getenv("XDG_STATE_HOME")
-	if state == "" {
-		state = filepath.Join(os.Getenv("HOME"), ".local", "state")
+func restorePath() (string, error) {
+	state, err := xdgBase("XDG_STATE_HOME", ".local", "state")
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(state, "agents-daemon", "gui", "restore.json")
+	return filepath.Join(state, "agents-daemon", "gui", "restore.json"), nil
 }
 
 // stampPath と appPath は hooks/lib/daemon-bin.sh の GUI_STAMP と GUI_APP と同じ置き場。
-func stampPath() string {
-	return filepath.Join(filepath.Dir(daemonBin()), "agent-tasks.version")
+func stampPath() (string, error) {
+	bin, err := daemonBin()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(bin), "agent-tasks.version"), nil
 }
 
-func appPath() string {
-	return filepath.Join(os.Getenv("HOME"), "Applications", "agent-tasks.app")
+func appPath() (string, error) {
+	return homeBase("Applications", "agent-tasks.app")
 }
 
 // readStamp は stamp の version を返す。読めなければ空。
@@ -64,11 +68,12 @@ func readStamp(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// newer は stamp が own より新しいか。欄ごとに 10 進の数として比べ、欄の数が違えば足りない欄を 0 とする
-// (hooks/lib/daemon-bin.sh の version_older と同じ)。どちらかが `.` 区切りの数でなければ偽 (dev は切り替えない)。
+// newer は stamp が own より新しいか。前後の空白を落とし、欄ごとに 10 進の数として比べ、欄の数が違えば足りない欄を
+// 0 とする (hooks/lib/daemon-bin.sh の version_older と同じ)。どちらかが `.` 区切りの数でないか、int に収まらない欄を
+// 持てば比べられないので偽 (dev は切り替えない)。
 func newer(own, stamp string) bool {
-	a, okA := versionFields(own)
-	b, okB := versionFields(stamp)
+	a, okA := versionFields(strings.TrimSpace(own))
+	b, okB := versionFields(strings.TrimSpace(stamp))
 	if !okA || !okB {
 		return false
 	}
@@ -134,8 +139,16 @@ func saveRestore(path string, s restoreState) error {
 }
 
 // loadRestore は version が合い、now から restoreMaxAge 以内に書かれた restore.json を返す。ファイルは読めたかに
-// よらず消す。
+// よらず消す。saveRestore が rename の前に落ちて残した一時ファイルもここで消す (書く側は起動前に書き終えている)。
 func loadRestore(path, version string, now time.Time) (restoreState, bool) {
+	dir := filepath.Dir(path)
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if n := e.Name(); strings.HasPrefix(n, ".restore.") && strings.HasSuffix(n, ".json") {
+				_ = os.Remove(filepath.Join(dir, n))
+			}
+		}
+	}
 	b, err := os.ReadFile(path) // #nosec G304 -- 置き場は固定 (restorePath)
 	if err != nil {
 		return restoreState{}, false
@@ -162,17 +175,29 @@ type upgrader struct {
 	now     func() time.Time
 }
 
-func newUpgrader() *upgrader {
+func newUpgrader() (*upgrader, error) {
+	stamp, err := stampPath()
+	if err != nil {
+		return nil, err
+	}
+	restore, err := restorePath()
+	if err != nil {
+		return nil, err
+	}
+	app, err := appPath()
+	if err != nil {
+		return nil, err
+	}
 	return &upgrader{
 		version: version,
-		stamp:   stampPath(),
-		restore: restorePath(),
-		app:     appPath(),
+		stamp:   stamp,
+		restore: restore,
+		app:     app,
 		launch: func(name string, args ...string) error {
 			return exec.Command(name, args...).Run() // #nosec G204 -- shell を通さず、name と args はコードの定数と固定の置き場
 		},
 		now: time.Now,
-	}
+	}, nil
 }
 
 // available は新しいバージョンの .app が揃っていれば、そのバージョンと true を返す。

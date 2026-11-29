@@ -90,13 +90,16 @@ func settled(state string) bool {
 }
 
 // Due は参照を引き直すか。写しが無ければ引く。閉じた参照は引き直さない (閉じた状態は戻らないとみなす)。
-// open は前回から RefreshInterval 経ったら引く。
+// open は前回から RefreshInterval 経ったら引く。checked_at が今より先 (壁時計が戻った) なら、経過を測れないので引く。
 func Due(rec Record, found bool, now time.Time) bool {
 	if !found {
 		return true
 	}
 	if settled(rec.State) {
 		return false
+	}
+	if rec.CheckedAt.After(now) {
+		return true
 	}
 	return !now.Before(rec.CheckedAt.Add(RefreshInterval))
 }

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"strings"
 )
 
@@ -159,6 +160,13 @@ func (f file) validate() error {
 		if _, err := regexp.Compile(r.Pattern); err != nil {
 			return fmt.Errorf("pii[%d] (%s): %w", i, r.Name, err)
 		}
+		re, err := syntax.Parse(r.Pattern, syntax.Perl)
+		if err != nil {
+			return fmt.Errorf("pii[%d] (%s): %w", i, r.Name, err)
+		}
+		if matchesEmpty(re.Simplify()) {
+			return fmt.Errorf("pii[%d] (%s): pattern が空文字列に当たる", i, r.Name)
+		}
 	}
 	if err := nonEmpty("skillNamePrefixes", f.SkillNamePrefixes); err != nil {
 		return err
@@ -182,6 +190,40 @@ func (f file) validate() error {
 		}
 	}
 	return nil
+}
+
+// matchesEmpty は re が空文字列に当たりうるかを返す。位置の表明 (^、\b など) は当たりうる側に数えるので、
+// 当たらない pattern を拒むことはあっても、当たる pattern を通すことはない。
+func matchesEmpty(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpNoMatch, syntax.OpCharClass, syntax.OpAnyChar, syntax.OpAnyCharNotNL:
+		return false
+	case syntax.OpLiteral:
+		return len(re.Rune) == 0
+	case syntax.OpStar, syntax.OpQuest:
+		return true
+	case syntax.OpRepeat:
+		return re.Min == 0 || matchesEmpty(re.Sub[0])
+	case syntax.OpCapture, syntax.OpPlus:
+		return matchesEmpty(re.Sub[0])
+	case syntax.OpConcat:
+		for _, s := range re.Sub {
+			if !matchesEmpty(s) {
+				return false
+			}
+		}
+		return true
+	case syntax.OpAlternate:
+		for _, s := range re.Sub {
+			if matchesEmpty(s) {
+				return true
+			}
+		}
+		return false
+	default:
+		// OpEmptyMatch と位置の表明。
+		return true
+	}
 }
 
 func nonEmpty(field string, vs []string) error {
@@ -209,7 +251,7 @@ func decodeStrict(data []byte, v any) error {
 // resolvePath は `~/` を home へ、相対パスを base へ解決する。
 func resolvePath(p, home, base string) string {
 	if p == "~" {
-		return home
+		return filepath.Clean(home)
 	}
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {
 		return filepath.Join(home, rest)

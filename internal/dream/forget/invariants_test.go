@@ -29,8 +29,6 @@ func caseInsensitiveFS(t *testing.T, dir string) bool {
 // 大文字小文字を区別しないファイルシステムでだけ、大小の違う名前を足す。区別するファイルシステムではその名前は
 // 別のファイルを指すので、この性質の検査にならない。
 func TestRun_どの名前でもMEMORY_mdを消さない(t *testing.T) {
-	t.Skip("大文字小文字を区別しないファイルシステム (macOS の既定) で名前 memory を渡すと、memory.md が MEMORY.md を指して索引を消す。" +
-		"resolveTarget が MEMORY との厳密な比較だけで索引を拒むため")
 	dir := t.TempDir()
 	names := []string{"MEMORY", "MEMORY.md"}
 	if caseInsensitiveFS(t, dir) {
@@ -52,8 +50,6 @@ func TestRun_どの名前でもMEMORY_mdを消さない(t *testing.T) {
 
 // forget が消すのは通常ファイルだけで、名前が x.md のディレクトリは消さない。
 func TestRun_mdの名前のディレクトリを消さない(t *testing.T) {
-	t.Skip("memory ディレクトリに x.md という空のディレクトリがあると、名前 x で os.Remove がそのディレクトリを消す。" +
-		"Run が os.Stat の成否だけを見て、通常ファイルかを確かめないため")
 	for seed := range 10 {
 		r := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 -- seed は非負
 		name := []string{"x", "x.md", "notes"}[r.IntN(3)]
@@ -71,8 +67,6 @@ func TestRun_mdの名前のディレクトリを消さない(t *testing.T) {
 
 // 1 件でも消せない名前があれば何も消さず索引も変えない。成功したときは消した memory を指す索引の行が残らない。
 func TestRun_全部消せたときだけ消して索引を直す(t *testing.T) {
-	t.Skip("名前 a と a.md を同時に渡すと、a.md を消した後で 2 つ目の os.Remove が ErrNotExist で失敗し、索引に a の行が残る。" +
-		"Run が名前を解決した後のパスの重複を除かずに消すため")
 	files := map[string]string{"a.md": "body", "b.md": "body", "c.md": "body"}
 	index := "- [a](a.md)\n- [b](b.md)\n- [c](c.md)\n"
 	pool := []string{"a", "a.md", "b", "b.md", "c", "missing"}
@@ -109,8 +103,6 @@ func TestRun_全部消せたときだけ消して索引を直す(t *testing.T) {
 
 // 索引から除くのは消した memory を指すリンクだけで、残る memory を指すリンクは索引に残る。
 func TestRun_残るmemoryの索引のリンクを消さない(t *testing.T) {
-	t.Skip("索引の 1 行に [A](a.md) / [B](b.md) とリンクが 2 つある行で a を消すと、残る b のリンクも行ごと消える。" +
-		"pruneIndex が消した memory を指すリンクを含む行を行ごと捨てるため")
 	all := []string{"a", "b", "c", "d"}
 	check := func(t *testing.T, lines [][]string, remove []string) {
 		t.Helper()
@@ -188,8 +180,6 @@ func TestRun_索引の権限を変えない(t *testing.T) {
 
 // どの memory の中身でも、消す前のリンク元の点検で止まらない。
 func TestRun_memoryの中身でリンク元の点検が止まらない(t *testing.T) {
-	t.Skip("消さない側の memory に 64 KiB を超える 1 行があると、リンク元の点検が bufio.ErrTooLong で失敗し、何も消せない。" +
-		"corpus.ReadLines が bufio.Scanner の既定のバッファで読むため")
 	for seed := range 5 {
 		r := rand.New(rand.NewPCG(uint64(seed), 5)) // #nosec G115 -- seed は非負
 		long := strings.Repeat("x", 64*1024+r.IntN(64*1024))
@@ -335,8 +325,6 @@ func TestRun_dry_runはどのファイルも変えない(t *testing.T) {
 
 // forget が索引を書き直している間に MEMORY.md を読んでも、書き直す前か後のどちらかの全体が見える。
 func TestRun_索引の書き直しの途中を見せない(t *testing.T) {
-	t.Skip("forget が数 MB の MEMORY.md を書き直している間に読むと、空か途中までの索引が見える。" +
-		"pruneIndex が os.WriteFile で切り詰めてから書き、一時ファイルからの rename で置き換えないため")
 	var filler strings.Builder
 	for i := range 200000 {
 		fmt.Fprintf(&filler, "- [f%d](f%d.md)\n", i, i)
@@ -437,8 +425,6 @@ func TestRun_絶対パスとcanonical_nameのprojectで同じmemoryを引く(t *
 // --project からの memory ディレクトリの解決は、Claude Code の設定ディレクトリの projects の外を指さない
 // (外のファイルを消さない)。
 func TestRun_projectが何でもprojectsの外を消さない(t *testing.T) {
-	t.Skip("--project=-/../../../victim で、memory ディレクトリが projects の外の victim/memory に解け、そこの memory を消す。" +
-		"ResolveProject が - で始まる値を検証せずに通し、filepath.Join が .. を解くため")
 	cases := []struct{ project, victim string }{
 		{"-/../../../victim", filepath.Join("l2", "victim")},
 		{"-/../../victim", filepath.Join("l2", "claude", "victim")},

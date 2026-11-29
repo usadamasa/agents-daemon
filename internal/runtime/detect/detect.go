@@ -153,9 +153,10 @@ func (h Hint) String() string {
 
 var (
 	// ANSI エスケープシーケンス除去用。多重化ツールの capture は除去済みのテキストを返すが、生テキストにも備える。
-	oscEscapeRe   = regexp.MustCompile(`\x1b\][\s\S]*?(?:\x07|\x1b\\)`)
-	dcsEscapeRe   = regexp.MustCompile(`\x1bP[\s\S]*?(?:\x07|\x1b\\)`)
-	otherEscapeRe = regexp.MustCompile(`\x1b[_X^][\s\S]*?(?:\x07|\x1b\\)`)
+	// 終端までを行の中に限る。閉じていない開始が行をまたいで下の行の終端まで消すと、間の通知欄の行が消える。
+	oscEscapeRe   = regexp.MustCompile(`\x1b\][^\n]*?(?:\x07|\x1b\\)`)
+	dcsEscapeRe   = regexp.MustCompile(`\x1bP[^\n]*?(?:\x07|\x1b\\)`)
+	otherEscapeRe = regexp.MustCompile(`\x1b[_X^][^\n]*?(?:\x07|\x1b\\)`)
 	csiEscapeRe   = regexp.MustCompile(`\x1b\[[\x20-\x3f]*[\x40-\x7e]`)
 
 	// autoContinueArmedPattern は Claude Code 自身の auto-continue (2.1.234 の autoContinueAtUsageLimit、既定 on) が

@@ -229,7 +229,6 @@ func TestAdd_置き直した組はどれもsourcesに残る(t *testing.T) {
 // Set の呼び方 (from を付けるか、どの status から) がどう並んでも、handed へ書き換わるのは open のメモだけで、
 // 渡した後のメモの宛先が別の宛先に書き換わらない。
 func TestSet_handedへ移るのはopenのメモだけ(t *testing.T) {
-	t.Skip("handed のメモへ from を付けずに Set(status=handed, to=別の宛先) を打つと、status を確かめずに宛先を書き換え、同じメモが 2 つ目の宛先へ渡る")
 	statuses := []string{StatusOpen, StatusHanded, StatusDiscarded}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 14)) // #nosec G115 -- seed は非負
@@ -264,7 +263,6 @@ func TestSet_handedへ移るのはopenのメモだけ(t *testing.T) {
 // 終了の確認を通った後に、同じ session ID のセッション (resume) が記録を書いたら、Adopt と AdoptWork はその記録を
 // 消さない。確かめた終了より後の書き込みは、生きているセッションのもの。
 func TestAdopt_終了の確認の後に書かれた記録を消さない(t *testing.T) {
-	t.Skip("終了の確認が通った直後に同じ session_id の resume が TaskUpdate や UserPromptSubmit を書くと、確認と削除が別のロック取得なので、Adopt と AdoptWork がその書き込みごと記録を消す")
 	const sessionID = "S"
 	at := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 	t.Run("Adopt", func(t *testing.T) {

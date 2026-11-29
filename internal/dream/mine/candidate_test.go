@@ -251,12 +251,12 @@ func TestCandidatesWrite_JsonlFormat(t *testing.T) {
 }
 
 func TestBuildCandidateID_Deterministic(t *testing.T) {
-	id1 := buildCandidateID("daily-standup", 1)
-	if id1 != "dream-candidate-daily-standup-001" {
+	id1 := buildCandidateID("daily-standup", corpus.Memory{Path: "/mem/feedback_notes.md", Name: "feedback-notes"})
+	if id1 != "dream-candidate-daily-standup-feedback_notes" {
 		t.Errorf("id1 = %q", id1)
 	}
-	id2 := buildCandidateID("team-obsidian", 42)
-	if id2 != "dream-candidate-team-obsidian-042" {
+	id2 := buildCandidateID("unhomed", corpus.Memory{Path: "/mem/random.md"})
+	if id2 != "dream-candidate-unhomed-random" {
 		t.Errorf("id2 = %q", id2)
 	}
 }

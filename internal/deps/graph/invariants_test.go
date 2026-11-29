@@ -598,7 +598,6 @@ func TestBuild_食い違った材料でも無いノードに線を引かない(t
 // KeyLess は、端点に書ける key のどの 3 つ組でも厳密弱順序 (非反射、推移、比べられないことの推移) になり、
 // ノードと辺の並びが入力の順に依らない。
 func TestKeyLess_端点のkeyの上で厳密弱順序になる(t *testing.T) {
-	t.Skip("session:team/9 < session:team/10 (数で比べる)、session:team/10 < session:team/1x、session:team/1x < session:team/9 (文字列で比べる) と巡り、sort.Slice に渡る並びが map の走査の順で変わる")
 	dirs := []string{"task:S/", "todo:S/", "session:team/", "issue:o/"}
 	suffixes := []string{"9", "10", "1x", "1", "01", "2", "r#9", "a"}
 	key := func(r *rand.Rand) string { return dirs[r.IntN(len(dirs))] + suffixes[r.IntN(len(suffixes))] }

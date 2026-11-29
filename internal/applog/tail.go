@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 )
 
 // TailLogLines は path の末尾 n 行を返す。ファイルが存在しない場合は
@@ -19,17 +21,23 @@ func TailLogLines(path string, n int) ([]string, error) {
 	}
 	defer func() { _ = f.Close() }()
 
+	// 行の長さに上限を置かない (長い reason を持つ events.log の行でも末尾を返す)。
 	var lines []string
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-		if len(lines) > n {
-			lines = lines[1:]
+	r := bufio.NewReader(f)
+	for {
+		line, err := r.ReadString('\n')
+		if line != "" {
+			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+			lines = append(lines, line)
+			if len(lines) > n {
+				lines = lines[1:]
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return lines, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("ログファイルの読み込みに失敗: %w", err)
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("ログファイルの読み込みに失敗: %w", err)
-	}
-	return lines, nil
 }

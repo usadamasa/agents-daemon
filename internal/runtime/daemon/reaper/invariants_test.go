@@ -36,7 +36,7 @@ func (c *racingClient) SessionKill(_ context.Context, sessionID string) error {
 
 // Reap が閉じる session には、閉じる時点で block が無い (数えてから閉じるまでに足された block ごと閉じない)。
 func TestReap_閉じるsessionには閉じる時点でblockが無い(t *testing.T) {
-	t.Skip("block が 0 の起こした session を Reap が数えた後、閉じる前に利用者がその session へタブを開くと、数え直さずに SessionKill を送り、足されたタブごと閉じる")
+	t.Skip("block が 0 の起こした session を Reap が数えた後、閉じる前に利用者がその session へタブを開くと、足されたタブごと閉じる。閉じる直前に数え直して窓を狭めたが、rex に「block が無ければ閉じる」条件付きの kill が無いので、数え直しから SessionKill までの間に足されたタブは閉じうる (この fake は 1 回目の数えた後にしか足さないので数え直しで通るが、窓は閉じていない)")
 	const sessionID = "session:spawned"
 	c := &racingClient{blocks: map[string]int{sessionID: 0}, added: map[string]bool{}, killedWith: map[string]int{}}
 	p, _ := newReaper(t, c, sessionID)

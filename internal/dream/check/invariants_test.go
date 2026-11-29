@@ -80,8 +80,6 @@ func TestRun_絶対パスとcanonical_nameのprojectで同じmemoryを点検す�
 // --project からの memory ディレクトリの解決は、Claude Code の設定ディレクトリの projects の外を指さない
 // (外の memory を読んで点検の結果に出さない)。
 func TestRun_projectが何でもprojectsの外を点検しない(t *testing.T) {
-	t.Skip("--project=-/../../../victim で、memory ディレクトリが projects の外の victim/memory に解け、そこの memory を点検して結果に出す。" +
-		"ResolveProject が - で始まる値を検証せずに通し、filepath.Join が .. を解くため")
 	cases := []struct{ project, victim string }{
 		{"-/../../../victim", filepath.Join("l2", "victim")},
 		{"-/../../victim", filepath.Join("l2", "claude", "victim")},
@@ -111,8 +109,6 @@ func TestRun_projectが何でもprojectsの外を点検しない(t *testing.T) {
 
 // memory、MEMORY.md、SKILL.md のどれに 64 KiB を超える 1 行があっても、check は止まらずに点検を終える。
 func TestRun_長い1行があっても点検を終える(t *testing.T) {
-	t.Skip("memory、MEMORY.md、SKILL.md のどれかに 64 KiB を超える 1 行があると、Run が bufio.ErrTooLong で失敗し、点検の結果を出さない。" +
-		"corpus.ReadLines が bufio.Scanner の既定のバッファで読むため")
 	for seed := range 6 {
 		r := rand.New(rand.NewPCG(uint64(seed), 2)) // #nosec G115 -- seed は非負
 		long := strings.Repeat("x", 64*1024+r.IntN(64*1024))

@@ -26,7 +26,7 @@ fi
 # shellcheck disable=SC1091 # Dynamically resolved path
 source "$SCRIPT_DIR/lib/hook-logger.sh"
 # shellcheck disable=SC1091 # Dynamically resolved path
-source "$SCRIPT_DIR/lib/daemon-bin.sh"
+source "$SCRIPT_DIR/lib/daemon-bin.sh" || { log_skip "$DAEMON_BIN_UNPLACED"; exit 0; }
 
 if ! version=$(plugin_version); then
   log_error "cannot read version from $PLUGIN_ROOT/.claude-plugin/plugin.json"
@@ -79,16 +79,23 @@ report_build_failures() {
 if [ -x "$DAEMON_BIN" ] && stamp_current "$DAEMON_STAMP" "$version"; then
   # daemon は plugin 以上。依存図のアプリだけ古い (前回の build で toolchain が無かった、など) なら、それだけ建て直す。
   # macOS 以外では build-gui.sh が飛ばすだけなので起こさない。
+  # build の log と失敗印の置き場を決められなければ、アプリは建てずに daemon だけ起こす。
   if [ "$(uname -s)" = Darwin ] && ! stamp_current "$GUI_STAMP" "$version"; then
-    report_build_failures "$GUI_BUILD_FAILED"
-    prepare_build_log
-    log_info "agent-tasks missing or built from another version; building $version in background (log: $DAEMON_BUILD_LOG)"
-    nohup "$SCRIPT_DIR/build-gui.sh" </dev/null >>"$DAEMON_BUILD_LOG" 2>&1 &
+    if require_state_dir; then
+      report_build_failures "$GUI_BUILD_FAILED"
+      prepare_build_log
+      log_info "agent-tasks missing or built from another version; building $version in background (log: $DAEMON_BUILD_LOG)"
+      nohup "$SCRIPT_DIR/build-gui.sh" </dev/null >>"$DAEMON_BUILD_LOG" 2>&1 &
+    else
+      log_skip "$DAEMON_BIN_UNPLACED"
+    fi
   fi
   # daemon の出力が context へ混ざらないよう stdout も stderr へ寄せる。
   exec "$DAEMON_BIN" daemon --ensure >&2
 fi
 
+# build の log と失敗印の置き場を決められなければ建てない。
+require_state_dir || { log_skip "$DAEMON_BIN_UNPLACED"; exit 0; }
 # build-daemon.sh は続けて agent-tasks も建て直すので、両方の失敗印を載せる。
 report_build_failures "$DAEMON_BUILD_FAILED" "$GUI_BUILD_FAILED"
 prepare_build_log

@@ -47,7 +47,6 @@ func gitRepoWithOrigin(t *testing.T, dir, ownerRepo string, commit bool) {
 // タスクの題の素の #N は、記録の cwd と repo の鍵がどの組でも、依存図 (deps) の表示の鍵と daemon (refpoll) が題を引く
 // 鍵が同じ owner/repo に補われる。
 func TestMentions_依存図とdaemonは同じ記録から同じ言及の鍵を導く(t *testing.T) {
-	t.Skip("タスクの記録の cwd が git で引ける repo A で、記録の repo の鍵が別の repo B のとき、deps は cwd から引いた A の owner/repo で #N を補い、refpoll は記録の鍵 B の owner/repo で引くので、表示の鍵と引いた題の鍵が食い違う。cwd が commit の無い repo で記録の鍵が空のときも、deps は o/c#5 を出し、refpoll は何も引かない")
 	root := testEnv(t)
 	repoA, repoB, repoC := filepath.Join(root, "src", "a"), filepath.Join(root, "src", "b"), filepath.Join(root, "src", "c")
 	gitRepoWithOrigin(t, repoA, "o/a", true)
@@ -178,7 +177,6 @@ func TestDismiss_消えるのは済んだ参照か終了したセッションの
 // 済んだ PR を task dismiss で外すと、daemon の tick がどこで割り込んでも、PR を出したセッションから外した PR への辺は
 // 残らない (外した後に導き直さない)。
 func TestDismiss_外したPRへの辺をtickが導き直さない(t *testing.T) {
-	t.Skip("task dismiss の RemoveByEndpoint が PR を端点に持つ辺を消した後、Decline を書く前に refpoll の tick が走ると、PR がどの辺にも無く出したセッションが生きているので AnchorAlone が sid → pr を書き、後から書いた Decline はその辺を消さない")
 	const (
 		sessionID = "A"
 		pr        = "pr:o/r#1"

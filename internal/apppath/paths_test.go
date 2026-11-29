@@ -1,6 +1,7 @@
 package apppath
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -91,6 +92,49 @@ func TestFromEnv(t *testing.T) {
 		}
 		if got, want := p.ConfigFile(), "/Users/y/.config/agents-daemon/config.json"; got != want {
 			t.Errorf("ConfigFile() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("XDG_* が相対パスなら未設定として ~/.local/state と ~/.config", func(t *testing.T) {
+		t.Setenv("HOME", "/Users/y")
+		t.Setenv("XDG_STATE_HOME", "rel")
+		t.Setenv("XDG_CONFIG_HOME", "./rel")
+		p, err := FromEnv()
+		if err != nil {
+			t.Fatalf("FromEnv() error = %v", err)
+		}
+		if got, want := p.StateDir(), "/Users/y/.local/state/agents-daemon"; got != want {
+			t.Errorf("StateDir() = %q, want %q", got, want)
+		}
+		if got, want := p.ConfigFile(), "/Users/y/.config/agents-daemon/config.json"; got != want {
+			t.Errorf("ConfigFile() = %q, want %q", got, want)
+		}
+	})
+
+	for _, home := range []string{"", "rel"} {
+		t.Run("HOME が "+home+" で XDG_* が無ければ失敗", func(t *testing.T) {
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_STATE_HOME", "")
+			t.Setenv("XDG_CONFIG_HOME", "/xdg/config")
+			if p, err := FromEnv(); err == nil {
+				t.Errorf("FromEnv() = %q, want error", p.StateDir())
+			}
+			if dir, err := ClaudeConfigDir(); err == nil && os.Getenv("CLAUDE_CONFIG_DIR") == "" {
+				t.Errorf("ClaudeConfigDir() = %q, want error", dir)
+			}
+		})
+	}
+
+	t.Run("HOME が空でも XDG_* が両方使えれば決まる", func(t *testing.T) {
+		t.Setenv("HOME", "")
+		t.Setenv("XDG_STATE_HOME", "/xdg/state")
+		t.Setenv("XDG_CONFIG_HOME", "/xdg/config")
+		p, err := FromEnv()
+		if err != nil {
+			t.Fatalf("FromEnv() error = %v", err)
+		}
+		if got, want := p.StateDir(), "/xdg/state/agents-daemon"; got != want {
+			t.Errorf("StateDir() = %q, want %q", got, want)
 		}
 	})
 }

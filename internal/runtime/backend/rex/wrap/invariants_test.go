@@ -16,8 +16,6 @@ var decimalBuild = regexp.MustCompile(`^[0-9]+$`)
 // newestBuildIn が選ぶ build は、10 進の数字だけの名前で rex を実行できるもののうち、一番大きいもの。
 // 符号の付いた名前や数字でない名前のディレクトリを選ばない。
 func TestNewestBuildIn_数字名で実行できる一番大きいbuildを選ぶ(t *testing.T) {
-	t.Skip("`Versions/5/` と `Versions/+50/` が並ぶと、strconv.Atoi が `+50` を 50 と読み、" +
-		"数字名でないディレクトリの rex を選ぶ。")
 	names := []string{"1", "5", "12", "007", "+5", "+50", "-1", "Current", ".staging-x", "99a", " 7"}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
@@ -82,7 +80,9 @@ func blocksJSON(ids ...string) string {
 // 包みが session kill を打つのは、その時点で session に残る block が自分だけのとき。ほかの pane を巻き込んで閉じない。
 func TestSessionCommand_ほかのpaneが居るsessionを閉じない(t *testing.T) {
 	t.Skip("`block ls` が自分 1 つと答えた後、`session kill` が走るまでの間に利用者が同じ session へ pane を足すと、" +
-		"包みは確かめ直さずに session kill を打ち、足した pane を巻き込む。")
+		"包みは確かめ直さずに session kill を打ち、足した pane を巻き込む。" +
+		"数える `block ls` は既に `session kill` の直前 (間は jq だけ) にあり、数え直しても ls と kill の間の窓の長さは変わらない。" +
+		"rex に「block が自分だけなら閉じる」の条件付きの操作が無く、窓を閉じられない。")
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq が無い")
 	}

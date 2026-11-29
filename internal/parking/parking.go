@@ -165,6 +165,7 @@ func (s Store) add(repo string, e Entry, origin string, src Source) (Added, erro
 // Set はメモ id の status を書き換え、書いた後のメモと書き換える前の status を返す。
 // from が空でなければ、ファイルの status が from のときだけ書き換える (違えばエラー)。読んでから書くまでロックの中なので、
 // 同じメモを 2 つのセッションが同時に取ろうとしても通るのは 1 つだけ (models/handoff の Claim)。
+// handed へは from に依らず open からだけ移す (渡した後のメモを別の宛先へ渡し直さない)。
 // to は宛先で、handed にするときは要り、それ以外では渡さない。宛先は status と同じ書き込みで書き、handed でなくなれば
 // 空にする (別の書き込みにすると宛先の無い handed が見える。models/handoff の HandedHasDestination)。
 func (s Store) Set(id, status, from, to string) (Item, string, error) {
@@ -195,6 +196,9 @@ func (s Store) Set(id, status, from, to string) (Item, string, error) {
 		}
 		if from != "" && item.Status != from {
 			return fmt.Errorf("メモ %s の status は %s (期待 %s) なので書き換えない", id, item.Status, from)
+		}
+		if status == StatusHanded && item.Status != StatusOpen {
+			return fmt.Errorf("メモ %s の status は %s なので渡さない (渡せるのは open のメモだけ)", id, item.Status)
 		}
 		before, item.Status, item.HandedTo = item.Status, status, to
 		return write(dir, item)

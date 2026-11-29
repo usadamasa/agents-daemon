@@ -18,7 +18,6 @@ import (
 // Open が開くのは、http か https の URL と、開いても何も起動しない在るパス (ファイルとフォルダ) だけ。
 // `open` が起動するもの (.app、実行できるファイル、.command) は本文から渡されても開かない。
 func TestOpen_起動するものは開かない(t *testing.T) {
-	t.Skip("在る絶対パスなら通すので、本文に書かれた /…/x.app、実行権のあるファイル、x.command を `open` に渡し、アプリやスクリプトが起動する。")
 	dir := t.TempDir()
 	app := filepath.Join(dir, "x.app")
 	if err := os.Mkdir(app, 0o750); err != nil {
@@ -64,7 +63,6 @@ func TestLoadRestore_一致して新しいものだけを返し必ず消す(t *t
 
 // restore.json の置き場には、書き込みの途中で落ちた一時ファイル (.restore.*.json) が、次の保存と読み込みの後に残らない。
 func TestRestore_書きかけの一時ファイルが残らない(t *testing.T) {
-	t.Skip("saveRestore の CreateTemp と Rename の間で落ちた .restore.*.json は、saveRestore も loadRestore も daemon の housekeeping も消さず、残り続ける。")
 	dir := filepath.Join(t.TempDir(), "gui")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -139,8 +137,14 @@ func (e placeEnv) environ() []string {
 	return env
 }
 
+// place は 1 つの置き場の解決の結果。決められなければ err。
+type place struct {
+	path string
+	err  error
+}
+
 // goPlaces は e の環境で、アプリ (gui/service.go と gui/upgrade.go) の daemonBin、stampPath、appPath を返す。
-func goPlaces(t *testing.T, e placeEnv) [3]string {
+func goPlaces(t *testing.T, e placeEnv) [3]place {
 	t.Helper()
 	for k, v := range map[string]*string{"HOME": e.home, "XDG_CACHE_HOME": e.xdgCache} {
 		t.Setenv(k, "")
@@ -152,7 +156,21 @@ func goPlaces(t *testing.T, e placeEnv) [3]string {
 			t.Setenv(k, *v)
 		}
 	}
-	return [3]string{daemonBin(), stampPath(), appPath()}
+	var out [3]place
+	for i, f := range []func() (string, error){daemonBin, stampPath, appPath} {
+		out[i].path, out[i].err = f()
+	}
+	return out
+}
+
+// agrees は Go の置き場と別の実装の置き場が同じ判定か (どちらも決められないか、どちらも同じパスに決める)。
+// bash は決められない置き場を空にする (source 全体の失敗にはしない) ので、空も決められないとみなす。
+func agrees(g place, path string, err error) bool {
+	undecided := err != nil || path == ""
+	if g.err != nil || undecided {
+		return g.err != nil && undecided
+	}
+	return samePlace(g.path, path)
 }
 
 // bashPlaces は e の環境で hook と同じ `set -euo pipefail` の下に hooks/lib/daemon-bin.sh を source し、DAEMON_BIN、
@@ -175,9 +193,9 @@ func bashPlaces(t *testing.T, e placeEnv) ([3]string, error) {
 	return [3]string{lines[0], lines[1], lines[2]}, nil
 }
 
-// modBin は e の環境で mod の hooks/daemon-bin.ts の daemonBin を node で呼び、返したパスを返す。
+// modBin は e の環境で mod の hooks/daemon-bin.ts の daemonBin を node で呼び、返したパスを返す。daemonBin が投げれば error。
 // $.env.get は未設定の変数に undefined を返す。
-func modBin(t *testing.T, e placeEnv) string {
+func modBin(t *testing.T, e placeEnv) (string, error) {
 	t.Helper()
 	env := map[string]string{}
 	if e.home != nil {
@@ -198,9 +216,9 @@ process.stdout.write(await m.daemonBin({ env: { get: async (k) => env[k] } }))`
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("node: %v\n%s", err, stderr.String())
+		return "", fmt.Errorf("node: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	return string(out)
+	return string(out), nil
 }
 
 // samePlace は 2 つのパスが同じ置き場を指すか (`//` や末尾の `/` の違いは同じとみなす)。
@@ -209,19 +227,15 @@ func samePlace(a, b string) bool {
 }
 
 // checkDaemonBinPlaces は envs の各環境で、バイナリの置き場を 4 か所 (bash の daemon-bin.sh、それを使う Taskfile.yml の
-// install、mod の daemon-bin.ts、アプリの daemonBin) が同じパスにするかを確かめる。
+// install、mod の daemon-bin.ts、アプリの daemonBin) が同じパスにするか、どれも決められないとして失敗するかを確かめる。
 func checkDaemonBinPlaces(t *testing.T, envs []placeEnv) {
 	t.Helper()
 	for _, e := range envs {
 		g := goPlaces(t, e)
-		b, err := bashPlaces(t, e)
-		if err != nil {
-			t.Errorf("%v: bash が置き場を決められない (%v)。アプリ %q", e, err, g[0])
-			continue
-		}
-		m := modBin(t, e)
-		if !samePlace(g[0], b[0]) || !samePlace(g[0], m) {
-			t.Errorf("%v: アプリ %q、bash %q、mod %q", e, g[0], b[0], m)
+		b, bErr := bashPlaces(t, e)
+		m, mErr := modBin(t, e)
+		if !agrees(g[0], b[0], bErr) || !agrees(g[0], m, mErr) {
+			t.Errorf("%v: アプリ (%q, %v)、bash (%q, %v)、mod (%q, %v)", e, g[0].path, g[0].err, b[0], bErr, m, mErr)
 		}
 	}
 }
@@ -251,11 +265,16 @@ func TestDaemonBin_4か所の実装が同じ環境で同じ置き場を返す(t 
 	checkDaemonBinPlaces(t, placeEnvs(strp("/home/u"), strp("/home/a b")))
 }
 
-// HOME が空か未設定の環境でも、4 か所の実装はバイナリの置き場を同じパスにする。
+// HOME が空か未設定の環境でも、4 か所の実装はバイナリの置き場を同じパスにするか、どれも決められないとして失敗する。
+// 相対パスは返さない。
 func TestDaemonBin_HOMEが無くても4か所の実装が同じ置き場を返す(t *testing.T) {
-	t.Skip("HOME が空だと、アプリは filepath.Join が空を捨てて .cache/agents-daemon/bin/agents-daemon (相対パス) に、bash と mod は " +
-		"/.cache/agents-daemon/bin/agents-daemon にする。HOME が未設定だと、bash は set -u で止まり、アプリは .cache/… に、mod は undefined/.cache/… にする。")
-	checkDaemonBinPlaces(t, placeEnvs(nil, strp("")))
+	envs := placeEnvs(nil, strp(""))
+	checkDaemonBinPlaces(t, envs)
+	for _, e := range envs {
+		if g := goPlaces(t, e)[0]; g.err == nil && !filepath.IsAbs(g.path) {
+			t.Errorf("%v: アプリが相対パス %q を返す", e, g.path)
+		}
+	}
 }
 
 // アプリの stamp (agent-tasks.version) と .app の置き場は、同じ環境変数の組に対して、daemon-bin.sh の GUI_STAMP と GUI_APP と
@@ -264,11 +283,19 @@ func TestGUIPlaces_stampとアプリの置き場はbashと同じ(t *testing.T) {
 	checkGUIPlaces(t, placeEnvs(strp("/home/u"), strp("/home/a b")))
 }
 
-// HOME が空か未設定の環境でも、アプリの stamp と .app の置き場は daemon-bin.sh の GUI_STAMP と GUI_APP と同じパスになる。
+// HOME が空か未設定の環境でも、アプリの stamp と .app の置き場は daemon-bin.sh の GUI_STAMP と GUI_APP と同じパスになるか、
+// どちらも決められないとして失敗する。
 func TestGUIPlaces_HOMEが無くてもstampとアプリの置き場はbashと同じ(t *testing.T) {
-	t.Skip("HOME が空だと、appPath は filepath.Join が空を捨てて Applications/agent-tasks.app (相対パス) に、bash の GUI_APP は " +
-		"/Applications/agent-tasks.app にする。HOME が未設定だと bash は set -u で止まる。")
-	checkGUIPlaces(t, placeEnvs(strp(""), nil))
+	envs := placeEnvs(strp(""), nil)
+	checkGUIPlaces(t, envs)
+	for _, e := range envs {
+		places := goPlaces(t, e)
+		for _, g := range places[1:] {
+			if g.err == nil && !filepath.IsAbs(g.path) {
+				t.Errorf("%v: アプリが相対パス %q を返す", e, g.path)
+			}
+		}
+	}
 }
 
 // checkGUIPlaces は envs の各環境で、アプリの stampPath と appPath が daemon-bin.sh の GUI_STAMP と GUI_APP と同じかを確かめる。
@@ -277,12 +304,8 @@ func checkGUIPlaces(t *testing.T, envs []placeEnv) {
 	for _, e := range envs {
 		g := goPlaces(t, e)
 		b, err := bashPlaces(t, e)
-		if err != nil {
-			t.Errorf("%v: bash が置き場を決められない (%v)。アプリ stamp %q、app %q", e, err, g[1], g[2])
-			continue
-		}
-		if !samePlace(g[1], b[1]) || !samePlace(g[2], b[2]) {
-			t.Errorf("%v: stamp アプリ %q bash %q、app アプリ %q bash %q", e, g[1], b[1], g[2], b[2])
+		if !agrees(g[1], b[1], err) || !agrees(g[2], b[2], err) {
+			t.Errorf("%v: stamp アプリ (%q, %v) bash %q、app アプリ (%q, %v) bash %q (bash %v)", e, g[1].path, g[1].err, b[1], g[2].path, g[2].err, b[2], err)
 		}
 	}
 }
@@ -362,7 +385,6 @@ func randomVersion(r *rand.Rand) string {
 // 同じ stamp のファイルと同じ自分の version で、アプリの newer (readStamp で読む) と bash の version_older (`$(<file)` で読む) は
 // 同じ判定をする。newer が真なのは version_older が 0 (古い) を返すときだけ。
 func TestNewer_bashのversion_olderと同じ判定をする(t *testing.T) {
-	t.Skip("末尾に空白のある stamp `1.2.3 ` を、readStamp は TrimSpace してから比べて新しいと判定し、version_older は空白の残った欄を数でないとして 2 を返す。int64 を超える欄 `1.2.99999999999999999999` も、newer は Atoi の失敗で偽、version_older は溢れた値で比べて 0 を返す。")
 	fixed := [][2]string{{"1.2.2", "1.2.3 \n"}, {"1.2.2", "1.2.99999999999999999999\n"}}
 	dir := t.TempDir()
 	for seed := range 300 {

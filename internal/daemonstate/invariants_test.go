@@ -133,8 +133,6 @@ func writeSnapshotWith(t *testing.T, p apppath.Paths, pid int, at time.Time, pan
 // Stop が SIGTERM を送るのは daemon (lock を持つ process) だけ。PID ファイルに残った pid が daemon でない別の process に
 // 使い回されていても、その process を止めない。
 func TestStop_daemonでないprocessへsignalを送らない(t *testing.T) {
-	t.Skip("daemon が PID ファイルを残して死に、その pid が別の process (ここでは sleep) に使い回されると、" +
-		"PIDAlive は signal 0 だけで生きていると読み、Stop がその process へ SIGTERM を送って止める。")
 	root := t.TempDir()
 	p := apppath.New(root, filepath.Join(root, "state"), "")
 	cmd := exec.Command("sleep", "30")

@@ -13,6 +13,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/apppath"
 	"github.com/usadamasa/agents-daemon/internal/runtime/backend"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon"
+	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/launch"
 )
 
 // Commands は root に登録するコマンド。
@@ -46,16 +47,16 @@ func newDaemonCmd() *cobra.Command {
 			if foreground && jsonflag.Enabled(cmd) {
 				return jsonflag.Reject(cmd, "--foreground")
 			}
-			report := func(action daemon.EnsureAction) error {
+			report := func(action launch.Action) error {
 				if !jsonflag.Enabled(cmd) {
 					return nil
 				}
-				return jsonflag.Write(cmd.OutOrStdout(), daemon.EnsureReport{Action: action})
+				return jsonflag.Write(cmd.OutOrStdout(), launch.Report{Action: action})
 			}
 			if _, err := backend.Detect(os.Getenv); err != nil {
 				if ensure && errors.Is(err, backend.ErrNoRexSession) {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "agents-daemon: %v。daemon は起動しません\n", err)
-					return report(daemon.EnsureOutsideRex)
+					return report(launch.OutsideRex)
 				}
 				return err
 			}
@@ -68,7 +69,7 @@ func newDaemonCmd() *cobra.Command {
 			if foreground {
 				return daemon.RunForeground(cmd.Context(), p, dryRun)
 			}
-			action, err := daemon.EnsureDaemon(p, dryRun)
+			action, err := launch.Ensure(p, dryRun)
 			if err != nil {
 				return err
 			}

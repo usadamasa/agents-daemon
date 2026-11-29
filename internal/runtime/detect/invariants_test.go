@@ -310,8 +310,6 @@ func decorateLine(r *rand.Rand, line string) string {
 // 画面の通知欄の判定は、通知欄より上の行に閉じていないエスケープの開始があっても変わらない
 // (エスケープの除去が行をまたいで通知欄の行を消さない)。
 func TestClassifyScreen_閉じていないエスケープが下の行の判定を変えない(t *testing.T) {
-	t.Skip("通知欄より上の行に ESC `]` があり、下の行に BEL があると、OSC の除去が改行をまたいで間の通知欄を消し、" +
-		"`Usage limit has reset · press enter to continue` の画面が none になる。")
 	openers := []string{"\x1b]", "\x1bP", "\x1b_", "\x1bX", "\x1b^"}
 	terminators := []string{"\x07", "\x1b\\"}
 	footers := fuzzScreens[1:6]

@@ -16,7 +16,6 @@ import (
 // Resume が受け付けた session ID は、claude の引数列で flag として読まれる位置に入らない (`-` で始まる値は、前に `--`
 // を置かない限り受け付けない)。
 func TestRunner_Resume_session_IDはflagとして読まれる位置に入らない(t *testing.T) {
-	t.Skip("session ID の pattern ^[A-Za-z0-9._-]+$ は -x を通し、Resume は `claude --resume -x` を -- 無しで組むので、claude が -x を flag と読みうる")
 	const letters = "aZ09._-"
 	for seed := range 500 {
 		r := rand.New(rand.NewPCG(uint64(seed), 49)) // #nosec G115 -- seed は非負

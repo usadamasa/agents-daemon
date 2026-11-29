@@ -39,8 +39,6 @@ func FuzzTruncate(f *testing.F) {
 
 // truncate(s, n) の出力は、s が妥当な UTF-8 でなくても s の接頭辞になる。
 func TestTruncate_妥当でないUTF8でも接頭辞を返す(t *testing.T) {
-	t.Skip("truncate(\"\\xffabc\", 2) が \"\\uFFFDa\" を返し、接頭辞にならない。[]rune への変換が妥当でない byte を U+FFFD に置き換えるため" +
-		" (呼び手の text は json.Unmarshal を通っていて、妥当な UTF-8 に限られる)")
 	for _, c := range []struct {
 		s string
 		n int

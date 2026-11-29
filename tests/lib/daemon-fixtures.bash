@@ -6,7 +6,7 @@
 
 # hook・build・fake go が呼ぶ外部コマンド (bash の builtin は含めない)。cp と uname は build-gui.sh、tee と tail は
 # go build の出力を写して最後の行を拾う箇所が使う。
-DAEMON_FIXTURE_COMMANDS=(jq mkdir mv mktemp nohup dirname rm rmdir chmod sleep date cp uname tee tail)
+DAEMON_FIXTURE_COMMANDS=(jq mkdir mv mktemp nohup dirname rm rmdir chmod sleep date cp uname tee tail find)
 
 # HOME と XDG の各ディレクトリを一時ディレクトリへ向け、PATH 用のディレクトリを作る。
 # setup から呼ぶ。呼んだ後は FIXTURE_PATH・BIN_DIR・BIN・STAMP・BUILD_LOG・LOCK が使える。

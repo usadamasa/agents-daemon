@@ -1,6 +1,7 @@
 package parkcli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -75,6 +76,9 @@ func parkDiscard(stateDir string, s parking.Store, session string, days int, now
 	return items, nil
 }
 
+// errAdoptKept は、終了を確かめた後に記録が書き換わった (resume した) ので、メモにせず記録も残したことのログの理由。
+var errAdoptKept = errors.New("終了を確かめた後に記録が書き換わった (resume した) ので、移さずに残した")
+
 // parkAdopt は s.Adopt を走らせ、移したタスクとメモを書く (park adopt)。exited はセッションが終了したと確かめる
 // (daemonstate.SessionExited)。viewer は操作したセッションで、ログに添える。
 func parkAdopt(stateDir string, s parking.Store, tasks tasklog.Store, viewer, sessionID, taskID string, exited func(string, time.Time) error, now time.Time) (parking.Added, error) {
@@ -82,6 +86,10 @@ func parkAdopt(stateDir string, s parking.Store, tasks tasklog.Store, viewer, se
 	if err != nil {
 		parkFailed(stateDir, now, "adopt", viewer, err, kv("from_session", sessionID), kv("task", taskID))
 		return added, err
+	}
+	if added.Item.ID == "" {
+		parkFailed(stateDir, now, "adopt", viewer, errAdoptKept, kv("from_session", sessionID), kv("task", taskID))
+		return added, nil
 	}
 	fields := []string{kv("from_session", sessionID), kv("task", taskID), kv("memo", added.Item.ID), kv("created", added.Created)}
 	_ = eventlog.Record(stateDir, viewer, "park.adopt", fields, now)
@@ -94,6 +102,10 @@ func parkAdoptWork(stateDir string, s parking.Store, works worklog.Store, viewer
 	if err != nil {
 		parkFailed(stateDir, now, "adopt", viewer, err, kv("from_session", sessionID), kv("work", true))
 		return added, err
+	}
+	if added.Item.ID == "" {
+		parkFailed(stateDir, now, "adopt", viewer, errAdoptKept, kv("from_session", sessionID), kv("work", true))
+		return added, nil
 	}
 	fields := []string{kv("from_session", sessionID), kv("work", true), kv("memo", added.Item.ID), kv("created", added.Created)}
 	_ = eventlog.Record(stateDir, viewer, "park.adopt", fields, now)

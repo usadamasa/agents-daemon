@@ -5,12 +5,9 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -129,6 +126,13 @@ type daemonRuntime struct {
 	consecutiveFailures int
 	idleSince           time.Time // ゼロ値は「非アイドル (Claude pane が存在する)」
 	lastHousekeepAt     time.Time // ゼロ値は「まだ 1 度も掃除していない」
+	// listed は最後の tick が pane を一覧できたか。一覧できた tick は生きているセッションの記録の mtime を進めるので、
+	// housekeeping はこれが真のときだけ消す。起動から最初の tick までと、一覧に失敗した tick の後は消さない
+	// (長く止まった後の起動で、mtime を進める前に生きているセッションの記録を消さないため。models/card の CardRestart)。
+	listed bool
+	// attempts は上限の entry ごとの再開の試行回数 (keepAttempts)。pane が一覧から一時的に欠けて状態を捨てても、
+	// 同じ entry へ送る回数を maxRetries に抑えるため、pane の状態と別に持つ。
+	attempts map[string]keptAttempts
 	// liveSessions は最後の tick で pane が見えたセッション。housekeeping が終了したセッションを見分けるのに使う。
 	liveSessions []string
 	// livePlaces は最後の tick で pane が見えたセッションとその cwd。refPoll が PR を出したセッションを引くのに使う。
@@ -149,6 +153,7 @@ func newDaemonRuntime(client multiplexerClient, log *applog.Logger, statusPath s
 		sleep:      sleep,
 		startedAt:  startedAt,
 		panes:      map[string]*paneEntry{},
+		attempts:   map[string]keptAttempts{},
 	}
 }
 
@@ -163,6 +168,7 @@ func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time)
 	}
 
 	panes, err := r.client.PaneList(ctx)
+	r.listed = err == nil
 	if err != nil {
 		r.consecutiveFailures++
 		if r.consecutiveFailures >= maxConsecutiveTickFailures {
@@ -190,6 +196,7 @@ func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time)
 	}
 
 	r.forgetUnseen(seen)
+	r.forgetAttempts(now)
 
 	if err := daemonstate.WriteStatusSnapshot(r.statusPath, os.Getpid(), r.backend, r.startedAt, now, statusPanes); err != nil {
 		r.log.Logf("status snapshot の書き込みに失敗: %v", err)
@@ -227,6 +234,7 @@ func (r *daemonRuntime) tickPane(ctx context.Context, deps monitor.Deps, pane mu
 	r.logLocationReason(pane, entry)
 
 	outcome, tickErr := monitor.Tick(ctx, deps, pane, entry.state, now)
+	r.keepAttempts(pane.SessionID, entry.state, now)
 	failure, failureErr := r.turnFailures.Load(pane.SessionID)
 	if failureErr != nil {
 		r.log.Logf("pane %s: turn の失敗の記録の読み込みに失敗、無しとして扱います: %v", pane.PaneID, failureErr)
@@ -314,6 +322,39 @@ func (r *daemonRuntime) forgetUnseen(seen map[string]bool) {
 	for paneID := range r.panes {
 		if !seen[paneID] {
 			delete(r.panes, paneID)
+		}
+	}
+}
+
+// attemptsRetention は上限の entry ごとの試行回数を、最後に待機で見てから残す長さ。待機に入り直せるのは解除から
+// 24 時間 (monitor の maxTurnAge) までなので、それより長く残す。
+const attemptsRetention = 48 * time.Hour
+
+// keptAttempts は上限の entry 1 つへの再開の試行回数と、それを残す期限。
+type keptAttempts struct {
+	n     int
+	until time.Time
+}
+
+// keepAttempts は待機中の pane の試行回数を、session と上限の entry (PaneState.TurnUUID) に結んで残す。pane の状態が
+// 捨てられて同じ entry から待機に入り直したときは、残した回数から数え直す。待機に入る tick は送らないので、Tick の後に
+// 戻しても送る回数は変わらない。
+func (r *daemonRuntime) keepAttempts(sessionID string, ps *monitor.PaneState, now time.Time) {
+	if sessionID == "" || ps.Status != monitor.StatusWaiting || ps.TurnUUID == "" {
+		return
+	}
+	key := sessionID + "\x00" + ps.TurnUUID
+	if kept, ok := r.attempts[key]; ok && kept.n > ps.Attempts {
+		ps.Attempts = kept.n
+	}
+	r.attempts[key] = keptAttempts{n: ps.Attempts, until: now.Add(attemptsRetention)}
+}
+
+// forgetAttempts は期限を過ぎた試行回数を捨てる。pane が見えなくなっても捨てない (一時的な欠落で数え直さないため)。
+func (r *daemonRuntime) forgetAttempts(now time.Time) {
+	for key, kept := range r.attempts {
+		if now.After(kept.until) {
+			delete(r.attempts, key)
 		}
 	}
 }
@@ -461,88 +502,6 @@ func logKey(outcome monitor.Outcome, err error, entry *paneEntry) string {
 	return key
 }
 
-// EnsureAction は `daemon --ensure` が何をしたか。
-type EnsureAction string
-
-const (
-	// EnsureStarted は daemon を detach 起動したことを表す。
-	EnsureStarted EnsureAction = "started"
-	// EnsureAlreadyRunning は生きている daemon が既に居たので何もしなかったことを表す。
-	EnsureAlreadyRunning EnsureAction = "already_running"
-	// EnsureOutsideRex は rex の外 (監視する block が無い) なので何もしなかったことを表す。
-	EnsureOutsideRex EnsureAction = "outside_rex"
-)
-
-// EnsureReport は `daemon --ensure --json` が出す形。
-type EnsureReport struct {
-	Action EnsureAction `json:"action"`
-}
-
-// EnsureDaemon は生存している daemon が無ければこのバイナリを detach 起動する。
-// SessionStart hook から呼ばれる想定なので、常に高速に戻り、hook を絶対に
-// ブロック/失敗させない設計にする。
-func EnsureDaemon(p apppath.Paths, dryRun bool) (EnsureAction, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", fmt.Errorf("実行ファイルパスの取得に失敗: %w", err)
-	}
-	return ensureDaemon(p, func() error { return spawnDetached(exe, dryRun, p) })
-}
-
-// ensureDaemon は lock を試し、取れなければ既に動いているとして何もしない。取れたら離してから spawn を呼ぶ。
-// 子は RunForeground で lock を取り直す。親が握ったまま起こすと子は ErrAlreadyRunning で終わり、daemon が 0 になる
-// (os.File の fd は CLOEXEC なので子へは渡らない)。離してから子が取るまでの間に別の --ensure が入っても、
-// lock を取れた 1 つだけが daemon になる。
-func ensureDaemon(p apppath.Paths, spawn func() error) (EnsureAction, error) {
-	lock, err := daemonstate.AcquireLock(daemonstate.LockFile(p))
-	if err != nil {
-		if errors.Is(err, daemonstate.ErrAlreadyRunning) {
-			return EnsureAlreadyRunning, nil
-		}
-		return "", err
-	}
-	if err := lock.Close(); err != nil {
-		return "", fmt.Errorf("lock を離せません: %w", err)
-	}
-	if err := spawn(); err != nil {
-		return "", err
-	}
-	return EnsureStarted, nil
-}
-
-// spawnDetached は exe を `daemon --foreground` として detach 起動する。
-// 呼び出し元 (hook 経由の EnsureDaemon、実行ファイル更新時の入れ替え) を
-// ブロックしないよう、Wait せずに切り離す。
-func spawnDetached(exe string, dryRun bool, p apppath.Paths) error {
-	if err := os.MkdirAll(filepath.Dir(p.LogFile()), 0o700); err != nil {
-		return fmt.Errorf("ログディレクトリの作成に失敗: %w", err)
-	}
-	// 子の stdout / stderr は現行ログへ向ける (panic の痕跡を残すため)。子が日付境界で
-	// rotate しても、この fd は rename 後のファイルを指し続けるので追記先は失われない。
-	logFile, err := os.OpenFile(p.LogFile(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- 固定パターンから組み立てたパス
-	if err != nil {
-		return fmt.Errorf("ログファイルを開けません: %w", err)
-	}
-	defer func() { _ = logFile.Close() }()
-
-	args := []string{"daemon", "--foreground"}
-	if dryRun {
-		// detach 起動でも dry-run を引き継ぐ。引き継がないと --ensure --dry-run が
-		// 実際には送信する daemon を生む、という最も危険な取り違えになる。
-		args = append(args, "--dry-run")
-	}
-	cmd := exec.Command(exe, args...) // #nosec G204 -- 自分自身の実行ファイルパスのみを起動する
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("daemon の起動に失敗: %w", err)
-	}
-	// Wait しない (detach させるため)。Release は Wait を呼ばない場合の後始末。
-	return cmd.Process.Release()
-}
-
 // watchStopWait は購読を止めてから後始末 (購読の接続を close frame で閉じ終える) を待つ上限。
 const watchStopWait = 2 * time.Second
 
@@ -614,9 +573,10 @@ func assembleRuntime(raw multiplexerClient, kind string, p apppath.Paths, store 
 // RunForeground は --foreground の本体。SessionStart から detach 起動された
 // 子プロセスも最終的にここへ辿り着く。
 func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
-	// lock は設定や rex を見る前に取る。後に回すと、その間に起きた別の process と 2 つ進む。
+	// lock は設定や rex を見る前に取る。後に回すと、その間に起きた別の process と 2 つ進む。起こした親 (--ensure、
+	// 入れ替わり) が継がせた lock があればそれを持つ。
 	// 以降のどこで戻っても、process の終了で OS が lock を解放する。
-	lock, err := daemonstate.AcquireLock(daemonstate.LockFile(p))
+	lock, err := daemonstate.AcquireOrInheritLock(daemonstate.LockFile(p))
 	if err != nil {
 		return err
 	}
@@ -655,8 +615,6 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 		log.Logf("実行ファイルの情報を取得できないため、更新の自動反映を無効にします: %v", stampErr)
 	}
 
-	runtime.housekeep(p.LogFile(), now)
-
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(sigCh)
@@ -693,6 +651,7 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 			}
 
 			tickNow := time.Now()
+			// 掃除は前の tick が pane を一覧できたときだけ消す (housekeep)。起動後の最初の掃除は最初の tick の後になる。
 			if runtime.housekeepDue(tickNow) {
 				runtime.housekeep(p.LogFile(), tickNow)
 			}

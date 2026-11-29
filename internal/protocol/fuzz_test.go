@@ -18,7 +18,6 @@ var fuzzDefs = []string{
 
 // FuzzDecode の性質を、整数の欄の書き方 (小数点、指数、int に収まらない大きさ) で確かめる。
 func TestDecode_整数の欄はどの書き方でもGoの型へ読める(t *testing.T) {
-	t.Skip("schema の integer は {\"days\":30.0}、{\"days\":3e1}、{\"days\":1e30} を通すが、Go の int は小数点と指数の書き方と int を超える値を読めず Decode が error を返す")
 	for _, data := range []string{`{"days":30}`, `{"days":30.0}`, `{"days":3e1}`, `{"days":1e30}`} {
 		var instance any
 		if err := json.Unmarshal([]byte(data), &instance); err != nil {

@@ -15,7 +15,6 @@ import (
 // tell が文面を宛先の入力欄に打った後で止まった (Enter を送らなかった) ときは、メモを open に戻さない。入力欄に残った
 // 文面は利用者の Enter で届くので、open に戻すと同じメモを別の宛先へも渡せてしまう。
 func TestRunner_Run_文面を打った後に止まったtellではメモをopenに戻さない(t *testing.T) {
-	t.Skip("tell が文面を打った後の読み直しで claude が前景でないと判断して pane 付きの error を返すと、parkhand は error だけを見て status=open に戻し、入力欄に残った文面と open のメモの両方が残る")
 	f := newFixture()
 	r := f.runner()
 	r.Tell = func(_ context.Context, _, _ string) (protocol.TellResult, error) {

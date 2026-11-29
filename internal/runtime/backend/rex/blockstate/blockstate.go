@@ -50,9 +50,10 @@ func ToPane(blockID string, ps wire.ProgramStatus, proc wire.Process, sessionID 
 // OSC 7501 の仕様では done と error の record は process の終了と shell prompt を生き延びるので、
 // Claude Code が SIGKILL で終わる (/exit なら state=clear を出して消す) と素の shell に
 // app=claude-code の done が残る (実測、#69)。その block を Claude の pane と見て
-// 再開の文面を shell へ打たないよう、foreground の pid が一致する record だけを使う。
+// 再開の文面を shell へ打たないよう、foreground の pid が一致する record だけを使う。pid の欄が欠けた組 (0 と 0) は
+// 一致と見ない。
 func isForeground(record *wire.Record, proc wire.Process) bool {
-	return proc.Foreground != nil && record.Owner.PID == proc.Foreground.PID
+	return proc.Foreground != nil && record.Owner.PID != 0 && record.Owner.PID == proc.Foreground.PID
 }
 
 // unverifiedReason は Claude Code の record を使えなかった理由。owner が無いのは rex の版が変わって

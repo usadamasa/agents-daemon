@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
@@ -51,6 +52,10 @@ func (r Runner) checkResume(req ResumeRequest) error {
 	}
 	if !statefile.ValidSessionID(req.SessionID) {
 		return fmt.Errorf("session ID %q は使えない文字を含む", req.SessionID)
+	}
+	// `-` で始まる値は `claude --resume` の後ろで flag と読まれうる。
+	if strings.HasPrefix(req.SessionID, "-") {
+		return fmt.Errorf("session ID %q は - で始まるので開かない", req.SessionID)
 	}
 	if !filepath.IsAbs(req.Cwd) {
 		return fmt.Errorf("cwd は絶対パスで指定する: %q", req.Cwd)

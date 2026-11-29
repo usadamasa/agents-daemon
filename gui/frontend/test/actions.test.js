@@ -57,6 +57,15 @@ test("handOff は claude が前景にならなかったメモが handed のま�
   assert.ok(res.message.includes("stays handed"));
 });
 
+test("handOff は文面を打った後に止まったメモを open に戻す案内にしない", async () => {
+  const io = fakeIO({ run: [json({ delivered: false, status: "handed", to: "s2", pane_id: "p1", reason: "Enter を送れない" })] });
+  const res = await handOff(memo, peerTo, "task", "", io);
+  assert.equal(res.ok, false);
+  assert.ok(res.message.startsWith("Typed into fix-lint's input but could not send: Enter を送れない"));
+  assert.ok(res.message.includes("stays handed"));
+  assert.ok(!res.message.includes("restore with"), "戻すと、入力欄に残った文面と合わせて同じメモが 2 回届く");
+});
+
 test("handOff は取れなかった (exit 1) ときに理由を返す", async () => {
   const io = fakeIO({ run: [{ failure: "メモを取れない (ほかが先に渡したか、捨てたかもしれない): status は handed" }] });
   const res = await handOff(memo, peerTo, "task", "", io);

@@ -24,8 +24,6 @@ import (
 // 1 つの上限の出来事 (同じ transcript の entry) に対する再開の送信は、pane の列挙からその pane が一時的に欠けても、
 // 合わせて maxRetries 回で打ち切られる。
 func TestDaemonRuntimeTick_列挙から欠けても再開の送信はmaxRetries回まで(t *testing.T) {
-	t.Skip("maxRetries 回送って打ち切った pane が 1 tick だけ PaneList から欠けると、forgetUnseen が" +
-		"状態を捨て、次の tick で同じ上限の entry から Attempts 0 で待機に入り直して、再開をもう 1 巡送る。")
 	maxRetries := config.Default().MaxRetries
 	for seed := range 60 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
@@ -76,8 +74,6 @@ func TestDaemonRuntimeTick_列挙から欠けても再開の送信はmaxRetries�
 // pane が見えている (生きている) セッションの block と session の対応の記録 (context/) は、statusline の描画が
 // 何日止まっていても、保持期間の掃除で消えない。
 func TestHousekeep_生きているセッションのcontextを消さない(t *testing.T) {
-	t.Skip("pane が開いたまま 7 日を超えて statusline が描画されない (idle の) セッションの context/<sid>.json は、" +
-		"touchLive が mtime を進めないので保持期間の掃除で消える。")
 	base := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 	for seed := range 40 {
 		r := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 -- seed は非負
@@ -118,11 +114,9 @@ func TestHousekeep_生きているセッションのcontextを消さない(t *te
 	}
 }
 
-// 上限で止まった turn の失敗の記録 (StopFailure hook が turn の終わりに書く) は、その上限の待機が明ける時刻
-// (解除 + margin) まで保持期間の掃除で消えない。待機明けに上限の出来事へ添えるため。
+// 上限で止まった turn の失敗の記録 (StopFailure hook が turn の終わりに書く) は、そのセッションの pane が見えている間、
+// 上限の待機が明ける時刻 (解除 + margin) まで保持期間の掃除で消えない。待機明けに上限の出来事へ添えるため。
 func TestHousekeep_turnの失敗の記録は待機が明けるまで残る(t *testing.T) {
-	t.Skip("週の上限で解除が entry の 24 時間 - 1 秒後なら、待機は entry から 24 時間 + margin 続き、" +
-		"turnfailure.Retention (24 時間) で記録が先に消える。")
 	margin := time.Duration(config.Default().MarginSeconds) * time.Second
 	entryAt := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 	for seed := range 200 {
@@ -137,7 +131,13 @@ func TestHousekeep_turnの失敗の記録は待機が明けるまで残る(t *te
 		}
 		wake := entryAt.Add(untilReset + margin)
 
-		rt, statusPath := newTestRuntime(t, &multiplexerfake.Client{}, entryAt)
+		// 上限で止まった pane は待機明けまで見えている。
+		client := &multiplexerfake.Client{
+			PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) {
+				return []multiplexer.Pane{claudePaneWithSession("p1", "sid-1", multiplexer.AgentStatusIdle)}, nil
+			},
+		}
+		rt, statusPath := newTestRuntime(t, client, entryAt)
 		dir := filepath.Dir(statusPath)
 		rt.attachStateDir(dir)
 		rec, _ := json.Marshal(turnfailure.Record{SessionID: "sid-1", Error: "rate_limit", ObservedAt: entryAt})
@@ -145,12 +145,19 @@ func TestHousekeep_turnの失敗の記録は待機が明けるまで残る(t *te
 		if got, err := rt.turnFailures.Load("sid-1"); err != nil || got == nil {
 			t.Fatalf("seed %d: turn の失敗の記録を読めない (入力の生成を見直す): %v %v", seed, got, err)
 		}
-
-		// 掃除は 1 時間ごとに走る。待機明けの直前の回まで回す。
-		for at := entryAt; !at.After(wake); at = at.Add(housekeepInterval) {
+		cfgPath := missingConfigPath(t)
+		tickThenHousekeep := func(at time.Time) {
+			if _, _, err := rt.tick(context.Background(), cfgPath, at); err != nil {
+				t.Fatalf("seed %d: tick: %v", seed, err)
+			}
 			rt.housekeep(filepath.Join(dir, "logs", "daemon.log"), at)
 		}
-		rt.housekeep(filepath.Join(dir, "logs", "daemon.log"), wake)
+
+		// 掃除は 1 時間ごとに、tick の後に走る。待機明けの直前の回まで回す。
+		for at := entryAt; !at.After(wake); at = at.Add(housekeepInterval) {
+			tickThenHousekeep(at)
+		}
+		tickThenHousekeep(wake)
 
 		if got, _ := rt.turnFailures.Load("sid-1"); got == nil {
 			t.Fatalf("seed %d: %s の上限 (解除は entry の %v 後) の待機が明ける %v に、turn の失敗の記録が消えている", seed, kind, untilReset, wake)

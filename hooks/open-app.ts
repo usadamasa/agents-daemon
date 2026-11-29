@@ -1,5 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
+import { homeDir } from './daemon-bin'
 import { logEvent } from './log'
 
 // 依存図のアプリ (agent-tasks) を開く。対話のセッションが始まったら前面を奪わずに開き、閉じた後は /agent-tasks で開き直す。
@@ -10,15 +11,15 @@ import { logEvent } from './log'
 const COMMAND = 'agent-tasks'
 const OPEN = '/usr/bin/open'
 
-// guiApp は hooks/lib/daemon-bin.sh の GUI_APP と同じ置き場を返す。
+// guiApp は hooks/lib/daemon-bin.sh の GUI_APP と同じ置き場を返す。$HOME が絶対パスでなければ投げる。
 async function guiApp($: EngineInterface): Promise<string> {
-  return `${await $.env.get('HOME')}/Applications/agent-tasks.app`
+  return `${await homeDir($)}/Applications/agent-tasks.app`
 }
 
 // open は agent-tasks を開き、開けなければ理由を返す (開けたら空)。background は前面を奪わない。
 async function open($: EngineInterface, background: boolean): Promise<string> {
-  const app = await guiApp($)
   try {
+    const app = await guiApp($)
     const res = await $.process.run(background ? [OPEN, '-g', app] : [OPEN, app], { timeoutMs: 5000 })
     return res.exitCode === 0 ? '' : res.stderr.trim() || `exit ${res.exitCode}`
   } catch (err) {

@@ -78,7 +78,7 @@ run models/refstate RefState RefStateSweepOnTransition.cfg violated
 run models/rexlist PaneList PaneList.cfg holds
 # session_not_found を全列挙の失敗にすると、session を閉じただけで失敗する (FailOnlyWhenDown の反例)。
 run models/rexlist PaneList PaneListNoSkip.cfg violated
-# 購読を張ってから全列挙し、全列挙と Fill の後に Sync の seq まで当ててから見せる形 (今の実装)。liveness も見る。
+# 購読を張ってから全列挙し、全列挙と Fill の後に Sync の seq まで当ててから見せる。liveness も見る。
 run models/rexwatch RexWatch RexWatch.cfg holds
 # rex が Sync の seq までの event を欠くと、cache が rex に追いつかない (CatchesUp の反例)。
 run models/rexwatch RexWatch RexWatchLossy.cfg violated
@@ -90,63 +90,63 @@ run models/rexwatch RexWatch RexWatchNoSnapshotSync.cfg violated
 run models/rexwatch RexWatch RexWatchNoFillSync.cfg violated
 # 全列挙の後に購読を張ると、間の変化を取りこぼす (CatchesUp の反例)。
 run models/rexwatch RexWatch RexWatchSnapshotFirst.cfg violated
-# daemon の起動と停止 (今の実装)。tick を回す daemon は lock で 1 つに絞られる。
+# daemon の起動と停止。tick を回す daemon は lock で 1 つに絞られる (lock を取れた process だけが PID ファイルを書く)。
 run models/daemonlife DaemonLife DaemonLifeNow.cfg holds
-# 今の実装の stop は lock の外で PID ファイルを消し、起動した daemon の PID ファイルを消す (PidFileNamesDaemon の反例)。
+# stop が lock の外で PID ファイルを消すと、起動した daemon の PID ファイルを消す (PidFileNamesDaemon の反例)。
 run models/daemonlife DaemonLife DaemonLifeStaleRemove.cfg violated
-# 今の実装の stop は signal 0 だけで生存を読み、使い回された pid の process へ SIGTERM を送る (SignalOnlyWriter の反例)。
+# stop が signal 0 だけで生存を読むと、使い回された pid の process へ SIGTERM を送る (SignalOnlyWriter の反例)。
 run models/daemonlife DaemonLife DaemonLifePidReuse.cfg violated
-# 今の実装の --ensure と入れ替わりは lock を離してから子を起こし、その間の stop が成功で返る (StopMeansStopped の反例)。
+# --ensure と入れ替わりが lock を離してから子を起こすと、その間の stop が成功で返る (StopMeansStopped の反例)。
 run models/daemonlife DaemonLife DaemonLifeStopGap.cfg violated
-# 直し方の案 (未実装) を全部入れた形。stop の生存の判定と kill の間に pid が使い回されない前提で成り立つ。
+# lock の中で PID ファイルを消し、PID ファイルの process の印を比べ、lock を子へ継がせる手順を全部入れた形。stop の生存の判定と kill の間に pid が使い回されない前提で成り立つ。
 run models/daemonlife DaemonLife DaemonLifeFixed.cfg holds
-# 案から lock の中で PID ファイルを消す案を外す (PidFileNamesDaemon の反例)。
+# 全部入れた形から、lock の中で PID ファイルを消す手順を外す (PidFileNamesDaemon の反例)。
 run models/daemonlife DaemonLife DaemonLifeFixedNoLock.cfg violated
-# 案から PID ファイルの process の印を外す (SignalOnlyWriter の反例)。
+# 同じく、PID ファイルの process の印の比べを外す (SignalOnlyWriter の反例)。
 run models/daemonlife DaemonLife DaemonLifeFixedNoToken.cfg violated
-# 案を全部入れても、生存の判定と kill の間に pid が使い回されると別の process へ送る (SignalOnlyWriter の反例、残る前提)。
+# 手順を全部入れても、生存の判定と kill の間に pid が使い回されると別の process へ送る (SignalOnlyWriter の反例、受け入れた限界)。
 run models/daemonlife DaemonLife DaemonLifeFixedReuseInGap.cfg violated
-# 案から入れ替わりの lock の受け渡しを外す (StopMeansStopped の反例)。
+# 同じく、入れ替わりの lock の受け渡しを外す (StopMeansStopped の反例)。
 run models/daemonlife DaemonLife DaemonLifeFixedNoReplaceHandOver.cfg violated
-# 案から --ensure の lock の受け渡しを外す (StopMeansStopped の反例)。
+# 同じく、--ensure の lock の受け渡しを外す (StopMeansStopped の反例)。
 run models/daemonlife DaemonLife DaemonLifeFixedNoEnsureHandOver.cfg violated
-# 今の実装では、pane が 1 tick 一覧から欠けると同じ上限の entry へ再開をもう 1 巡送る (SendsBounded の反例)。
+# 送った回数を pane の状態に持つと、pane が 1 tick 一覧から欠けたときに回数が消え、同じ上限の entry へ再開をもう 1 巡送る (SendsBounded の反例)。
 run models/resumesend ResumeSend ResumeSendDropped.cfg violated
 # 一覧から欠けなければ MaxRetries 回で止まる。
 run models/resumesend ResumeSend ResumeSendNoDrop.cfg holds
-# 直し方の案 (未実装): 送った回数を上限の entry ごとに pane の状態と別に持つ。
+# 送った回数を session と上限の entry ごとに pane の状態と別に持つ。
 run models/resumesend ResumeSend ResumeSendKept.cfg holds
-# 今の実装の harvest は日付のファイルを lock 無しで読んで書き直し、並行の harvest の record を落とす (NoLostRecord の反例)。
+# 日付のファイルを lock 無しで読んで書き直すと、並行の harvest の record を落とす (NoLostRecord の反例)。
 run models/harvest Harvest HarvestRace.cfg violated
 # 落とした record は --incremental の LastRunTS より前なので、次の harvest も拾わない (FinalComplete の反例)。
 run models/harvest Harvest HarvestRaceStays.cfg violated
 # --incremental でなければ次の harvest が拾い直す。
 run models/harvest Harvest HarvestRaceFull.cfg holds
-# 直し方の案 (未実装): 日付のファイルの lock の中で読んでから書く。
+# harvest の置き場の lock の中で日付のファイルを読んでから書く。
 run models/harvest Harvest HarvestLocked.cfg holds
-# 今の実装のログの退避は、並行の書き手の Rename が行を捨てる (NoLostLine の反例)。
+# 退避先を Stat で見てから Rename すると、並行の書き手の Rename が行を捨てる (NoLostLine の反例)。
 run models/logrotate LogRotate LogRotateNow.cfg violated
 # 同じく、後の Rename が新しい現行のファイルで退避先を上書きする (RotatedKept の反例)。
 run models/logrotate LogRotate LogRotateNowOverwrite.cfg violated
-# 直し方の案 (未実装): 上書きしない 1 回の rename で退避し、失敗したら開いたファイルへ書く。
+# 退避先が在れば失敗する排他の退避 (hard link と現行の名前の削除) にし、失敗したら開いたファイルへ書く。
 run models/logrotate LogRotate LogRotateExcl.cfg holds
-# worktree の回収 (今の実装)。新しいセッションが死んだ lock を取り替えると、回収の unlock がその lock を外す (InUseKept の反例)。
+# worktree の回収は lock の判定、unlock、remove を別々に打つ。新しいセッションが死んだ lock を取り替えると、回収の unlock がその lock を外す (InUseKept の反例)。
 run models/worktreeprune WorktreePrune WorktreePruneTakeOver.cfg violated
 # 同じく、新しいセッションが lock より先に使い始めると、unlock と lock の間に remove が通る (InUseKept の反例)。
 run models/worktreeprune WorktreePrune WorktreePruneUseFirst.cfg violated
 # 新しいセッションが lock を付けられたときだけ使い、死んだ lock を取り替えなければ消さない。
 run models/worktreeprune WorktreePrune WorktreePruneLockFirst.cfg holds
-# 今の実装の build の lock は、2 つの build が同じ残骸を片付けると両方が取る (OneBuilder の反例)。
+# 残骸の lock を片付けて取り直すのを別の lock で守らないと、2 つの build が同じ残骸を片付けて両方が取る (OneBuilder の反例)。
 run models/buildlock BuildLock BuildLockStale.cfg violated
 # 同じく、mkdir と pid の書き込みの間に覗くと両方が取る (OneBuilder の反例、build-lock.sh が受け入れている二重 build)。
 run models/buildlock BuildLock BuildLockPidWindow.cfg violated
-# 今の実装は lock の中で stamp を比べず、古い plugin の build が新しい stamp を戻す (StampMonotone の反例)。
+# lock の中で stamp を読み直さないと、古い plugin の build が新しい stamp を戻す (StampMonotone の反例)。
 run models/buildlock BuildLock BuildLockDowngrade.cfg violated
-# 直し方の案 (未実装) を全部入れた形: lock の中で stamp を読み直し、残骸の片付けを reap の lock の中で行う。
+# lock の中で stamp を読み直し、残骸の片付けを reap の lock の中で行う。
 run models/buildlock BuildLock BuildLockFixed.cfg holds
-# 案から stamp の読み直しを外す (StampMonotone の反例)。
+# 同じく、stamp の読み直しを外す (StampMonotone の反例)。
 run models/buildlock BuildLock BuildLockFixedNoRecheck.cfg violated
-# 案から残骸の片付けの lock を外すと、lock が 2 本になり stamp が戻る (StampMonotone の反例)。
+# 同じく、残骸の片付けの lock を外すと、lock が 2 本になり stamp が戻る (StampMonotone の反例)。
 run models/buildlock BuildLock BuildLockFixedUnsafeStale.cfg violated
 # 終了したセッションの完了タスクを作業の記録が消えるまで掃除しない形 (#483)。カードの状態を実装の式で導く。liveness も見る。
 run models/card Card Card.cfg holds
@@ -245,49 +245,49 @@ run models/spawnedclose SpawnedClose SpawnedCloseNoRecount.cfg violated
 run models/spawnedclose SpawnedClose SpawnedCloseDownAsGone.cfg violated
 # 印を見ずに閉じると、起こしていない session を閉じる (NoKillUnmarked の反例)。
 run models/spawnedclose SpawnedClose SpawnedCloseIgnoreMark.cfg violated
-# tell が文面を打った後に Enter を送らずに失敗したら、戻さず handed のまま残す案。
+# tell が文面を打った後に Enter を送らずに失敗したら、戻さず handed のまま残す。
 run models/handoff HandoffTyped HandoffTyped.cfg holds
-# 文面を打った後の失敗も open に戻すと、残った文面の Enter と取り直した送信で 2 回届く (AtMostOneDelivery の反例、今の実装)。
+# 文面を打った後の失敗も open に戻すと、残った文面の Enter と取り直した送信で 2 回届く (AtMostOneDelivery の反例)。
 run models/handoff HandoffTyped HandoffTypedRevert.cfg violated
-# update をロックの中で読んで書き、sync は status を進める向きにだけ書き、blockedBy の和を取り、墓標を残す案。
+# update をロックの中で読んで書き、墓標を残し、sync は status を進める向きにだけ書いて blockedBy の和を取る (sync の 2 つは未実装で、実装は一覧の値で置き換える)。
 run models/handoff TaskUpdate TaskUpdate.cfg holds
-# 古い一覧の sync が後の TaskUpdate の completed を巻き戻す (StatusConverges の反例、今の実装)。
+# sync が一覧の値で status を置き換えると、古い一覧の sync が後の TaskUpdate の completed を巻き戻す (StatusConverges の反例、残る窓)。
 run models/handoff TaskUpdate TaskUpdateStaleList.cfg violated
-# 消したタスクの記録を、古い一覧の sync が作り直す (DeletedStays の反例、今の実装)。
+# 墓標を残さないと、消したタスクの記録を古い一覧の sync が作り直す (DeletedStays の反例)。
 run models/handoff TaskUpdate TaskUpdateResurrect.cfg violated
-# 同じタスクへの並列の TaskUpdate がロック無しで読んで書き、片方の blocker を失う (BlockedConverges の反例、今の update)。
+# 同じタスクへの並列の TaskUpdate がロック無しで読んで書き、片方の blocker を失う (BlockedConverges の反例)。
 run models/handoff TaskUpdate TaskUpdateRace.cfg violated
-# tasks/.lock を hook の MkdirAll から rename までと、掃除の空のディレクトリの削除で取る案。
+# tasks/ のディレクトリの flock を、hook は MkdirAll から rename まで共有で、掃除は排他で取る。
 run models/handoff TaskDir TaskDirLock.cfg holds
-# MkdirAll と CreateTemp の間に掃除が空のディレクトリを消すと、hook が記録を落とす (NoLostWrite の反例、今の実装)。
+# lock を取らないと、MkdirAll と CreateTemp の間に掃除が空のディレクトリを消し、hook が記録を落とす (NoLostWrite の反例)。
 run models/handoff TaskDir TaskDirNone.cfg violated
-# ENOENT で 1 回やり直す案は、1 回の書き込みの間に掃除が 1 回しか走らないときだけ成り立つ。
+# lock の代わりに ENOENT で 1 回やり直す形 (実装していない) は、1 回の書き込みの間に掃除が 1 回しか走らないときだけ成り立つ。
 run models/handoff TaskDir TaskDirRetry.cfg holds
-# やり直しの間にもう 1 回掃除が走ると落とす (NoLostWrite の反例、やり直しの案の限界)。
+# やり直しの間にもう 1 回掃除が走ると落とす (NoLostWrite の反例、やり直す形の限界)。
 run models/handoff TaskDir TaskDirRetryTwice.cfg violated
-# 終了を確かめてから記録を消すとき、ロックの中で updated_at が確認のときと同じかを見る案。
+# 終了を確かめてから記録を消すとき、ロックの中で updated_at が確認のときと同じかを見る。
 run models/work Dismiss WorkDismiss.cfg holds
-# 確認の後に別のステップで消すと、間の resume の書き込みごと消す (WrittenKept の反例、今の実装)。
+# 確認の後に別のステップで消すと、間の resume の書き込みごと消す (WrittenKept の反例)。
 run models/work Dismiss WorkDismissSplit.cfg violated
-# resume の後、次の tick と最初の hook の前は、生き返ったセッションの記録も消しうる (LiveNotRemoved の反例、案でも残る限界)。
+# resume の後、次の tick と最初の hook の前は、生き返ったセッションの記録も消しうる (LiveNotRemoved の反例、受け入れた限界)。
 run models/work Dismiss WorkDismissStale.cfg violated
-# daemon の停止と起動を足し、起動後の掃除を最初の tick の後に限る案。
+# daemon の停止と起動を足し、起動後の掃除を最初の tick の後に限る (housekeep は直前の tick が pane を一覧できたときだけ消す)。
 run models/card CardRestart CardRestart.cfg holds
-# 7 日以上止めた後の起動で、掃除が最初の tick より先に走り、生きているセッションの作業の記録を消す (LiveWorkKept の反例、今の実装)。
+# 7 日以上止めた後の起動で、掃除が最初の tick より先に走り、生きているセッションの作業の記録を消す (LiveWorkKept の反例)。
 run models/card CardRestart CardRestartPruneFirst.cfg violated
-# task dismiss で、済んだ PR の辺を消すのと「導かない」の記録を同じロックの中で行う案。
+# task dismiss で、済んだ PR の辺を消すのと「導かない」の記録を同じロックの中で行う。
 run models/prlink PRDismiss PRDismiss.cfg holds
-# 辺を消した後、記録を書く前の tick が、どの辺にも無い PR を出した生きているセッションから導く (NoRederive の反例、今の実装)。
+# 辺を消した後、記録を書く前の tick が、どの辺にも無い PR を出した生きているセッションから導く (NoRederive の反例)。
 run models/prlink PRDismiss PRDismissSplit.cfg violated
-# 数えてから閉じる間に足したタブごと閉じる (NoKillAddedTab の反例、今の実装の c())。
+# c() が数えてから閉じるまでの間に足されたタブごと閉じる (NoKillAddedTab の反例、閉じていない窓)。
 run models/reapcount ReapCount ReapCountSplit.cfg violated
-# 同じく reaper (NoReaperKillAddedTab の反例、今の実装)。
+# 同じく reaper (NoReaperKillAddedTab の反例、閉じていない窓)。
 run models/reapcount ReapCount ReapCountReaper.cfg violated
-# タブを足すのが spawn だけでも同じ (NoKillAddedTab の反例、今の実装)。
+# タブを足すのが spawn だけでも同じ (NoKillAddedTab の反例、閉じていない窓)。
 run models/reapcount ReapCount ReapCountSpawnOnly.cfg violated
-# c()、reaper、spawn が同じロックを取る案。spawn の足したタブは巻き込まない。
+# c()、reaper、spawn が同じロックを取る形 (未実装)。spawn の足したタブは巻き込まない。
 run models/reapcount ReapCount ReapCountSpawnLock.cfg holds
-# ロックの案でも、利用者が rex の画面から足すタブは巻き込む (NoKillAddedTab の反例、案の限界)。
+# ロックを取っても、利用者が rex の画面から足すタブは巻き込む (NoKillAddedTab の反例、ロックで閉じられない窓)。
 run models/reapcount ReapCount ReapCountLockUser.cfg violated
 # rex が「block の数が今も同じなら閉じる」を 1 回で受ける形 (rex に無い操作)。
 run models/reapcount ReapCount ReapCountAtomic.cfg holds

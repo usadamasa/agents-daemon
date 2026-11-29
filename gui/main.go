@@ -23,8 +23,13 @@ var version = "dev"
 
 func main() {
 	disablePressAndHold()
-	daemon := newDaemon()
-	daemon.upgrader = newUpgrader()
+	daemon, err := newDaemon()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if daemon.upgrader, err = newUpgrader(); err != nil {
+		log.Fatal(err)
+	}
 	if s, ok := loadRestore(daemon.upgrader.restore, version, time.Now()); ok {
 		daemon.restored = &s
 	}

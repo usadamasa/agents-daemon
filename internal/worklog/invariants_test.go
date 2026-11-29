@@ -71,7 +71,6 @@ func TestSubjectOf_貼り付けを並べたpromptの題は包みのタグにな�
 
 // 終了の確認を通った後に、同じ session ID のセッション (resume) が記録を書いたら、Dismiss はその記録を消さない。
 func TestDismiss_終了の確認の後に書かれた記録を消さない(t *testing.T) {
-	t.Skip("終了の確認が通った直後に同じ session_id の resume が UserPromptSubmit を書くと、確認と削除が別のロック取得なので、Dismiss がその書き込みごと作業の記録を消す")
 	s := New(t.TempDir())
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "最初"`), now)
 	exited := func(string, time.Time) error {
@@ -89,7 +88,6 @@ func TestDismiss_終了の確認の後に書かれた記録を消さない(t *te
 // PR を作ったコマンドの出力から記録に足す PR は、そのコマンドが作った PR だけ。同じ Bash の呼び出しで続けた別のコマンドが
 // 出した PR の URL は足さない。
 func TestIngest_PRを作ったコマンドの出力からはそのPRだけを足す(t *testing.T) {
-	t.Skip("`gh pr create --fill; gh pr view 12 --json url -q .url` のように gh pr create に別の PR の URL を出すコマンドが続くと、prCreatePattern が command に合い、prURLPattern が stdout の URL を全部拾うので、作っていない PR 12 も prs に足す")
 	others := []string{"gh pr view 12 --json url -q .url", "gh pr list --json url -q '.[].url'", "echo https://github.com/o/r/pull/12"}
 	seps := []string{"; ", " && ", "\n"}
 	for seed := range 60 {
@@ -110,7 +108,6 @@ func TestIngest_PRを作ったコマンドの出力からはそのPRだけを足
 
 // hook の process がどの順で lock を取っても、記録の updated_at は書き込みの順に戻らない (書いた hook の時刻の最大になる)。
 func TestIngest_updated_atは書き込みの順に戻らない(t *testing.T) {
-	t.Skip("hook は起動時の時刻を now に取ってから lock を待つので、起動が t1 < t2 の 2 つの hook が t2、t1 の順に書くと updated_at が t2 から t1 に戻る")
 	events := []string{"UserPromptSubmit", "Stop"}
 	for seed := range 100 {
 		r := rand.New(rand.NewPCG(uint64(seed), 38)) // #nosec G115 -- seed は非負

@@ -120,7 +120,7 @@ test("segments: 任意の本文で、片をつなぐと元に戻り、リンク�
 });
 
 // http(s) のリンク先は、URL として読めて host を持つ。読めない URL はリンクに見えても開けない。
-test("segments: 任意の本文で、http(s) のリンク先は host を持つ URL として読める", { skip: "本文 `http://.` の URL は末尾の . を外して target が `http://` になり、host の無い開けないリンクになる (`https://[` なども同じ)" }, () => {
+test("segments: 任意の本文で、http(s) のリンク先は host を持つ URL として読める", () => {
   forSeeds(SEEDS * 10, (r) => {
     const { text, ctx, input } = randomText(r);
     for (const s of segments(text, ctx)) {

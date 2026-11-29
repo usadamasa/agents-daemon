@@ -4,7 +4,6 @@
 package graph
 
 import (
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -587,16 +586,30 @@ func parked(n Node, memos []parking.Item) int {
 }
 
 // KeyLess は Key を比べる。同じセッションの task ID と TodoWrite の項目の番号は数字なので、"10" が "9" より後に
-// なるように数で比べる。
+// なるように数で比べる。key を / で区切った列の辞書順にし、区切りどうしは segmentLess で比べる (sort に渡せる
+// 厳密弱順序にする)。
 func KeyLess(a, b string) bool {
-	da, ia := filepath.Split(a)
-	db, ib := filepath.Split(b)
-	if da == db {
-		na, errA := strconv.Atoi(ia)
-		nb, errB := strconv.Atoi(ib)
-		if errA == nil && errB == nil {
-			return na < nb
+	sa, sb := strings.Split(a, "/"), strings.Split(b, "/")
+	for i := range min(len(sa), len(sb)) {
+		if sa[i] == sb[i] {
+			continue
 		}
+		return segmentLess(sa[i], sb[i])
 	}
-	return a < b
+	return len(sa) < len(sb)
+}
+
+// segmentLess は数の区切りを数の順に先へ、数でない区切りを文字列の順に後へ置く。数が同じ区切り ("1" と "01") は
+// 文字列で分ける。
+func segmentLess(a, b string) bool {
+	na, errA := strconv.Atoi(a)
+	nb, errB := strconv.Atoi(b)
+	switch {
+	case errA == nil && errB == nil && na != nb:
+		return na < nb
+	case (errA == nil) != (errB == nil):
+		return errA == nil
+	default:
+		return a < b
+	}
 }

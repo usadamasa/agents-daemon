@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -80,7 +81,8 @@ func Ended(r Record) bool {
 
 // Dismiss は終了したセッションの作業の記録を消す (依存図の Remove)。exited はセッションが記録の時刻より後に
 // 終了したと確かめる (daemonstate.SessionExited)。確かめられなければ消さない (生きているセッションの記録を消すと、
-// 次の hook まで依存図から落ちる)。
+// 次の hook まで依存図から落ちる)。確認の後に記録が書き換わっていれば、resume したセッションの書き込みなので消さずに
+// 返す (models/work の WorkDismiss)。
 func (s Store) Dismiss(sessionID string, exited func(sessionID string, after time.Time) error) error {
 	rec, ok := s.Get(sessionID)
 	if !ok {
@@ -89,7 +91,42 @@ func (s Store) Dismiss(sessionID string, exited func(sessionID string, after tim
 	if err := exited(sessionID, rec.UpdatedAt); err != nil {
 		return fmt.Errorf("セッション %s の作業は消さない: %w", sessionID, err)
 	}
-	return s.Remove(sessionID)
+	_, err := s.RemoveIfUnchanged(sessionID, rec, nil)
+	return err
+}
+
+// RemoveIfUnchanged は lock の中で記録を読み直し、seen と同じときだけ消して true を返す。終了を確かめた後に書かれた
+// 記録 (生き返ったセッションのもの) を消さないため、確認と削除の間の書き込みをここで見分ける。before は nil でなければ
+// 消す直前に同じ lock の中で呼び、失敗したら消さない (記録を移す先を書いてから消す。park adopt)。
+func (s Store) RemoveIfUnchanged(sessionID string, seen Record, before func() error) (bool, error) {
+	if s.Dir == "" {
+		return false, errors.New("work の置き場所が無い")
+	}
+	path, err := statefile.SessionPath(s.Dir, sessionID, ".json")
+	if err != nil {
+		return false, err
+	}
+	if path == "" {
+		return false, errors.New("session_id が無い")
+	}
+	removed := false
+	err = s.locked(func() error {
+		cur, ok := read(path)
+		if !ok || !reflect.DeepEqual(cur, seen) {
+			return nil
+		}
+		if before != nil {
+			if err := before(); err != nil {
+				return err
+			}
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("作業の記録を消せない: %w", err)
+		}
+		removed = true
+		return nil
+	})
+	return removed, err
 }
 
 // Change は `work set` で書き換える欄。nil の欄は触らない。
@@ -154,7 +191,7 @@ func createdPRs(in hookInput) []string {
 	var urls *regexp.Regexp
 	switch {
 	case prCreatePattern.MatchString(in.ToolInput.Command):
-		urls = prURLPattern
+		return createdPR(in)
 	case stackPRPattern.MatchString(in.ToolInput.Command):
 		urls = stackCreatedPattern
 	default:
@@ -165,6 +202,27 @@ func createdPRs(in hookInput) []string {
 		prs = append(prs, "pr:"+m[1]+"#"+m[2])
 	}
 	return prs
+}
+
+// createdPR は gh pr create の出した PR を返す。gh pr create が stdout に出す PR の URL は 1 つで、同じ呼び出しのほかの
+// コマンド (gh pr view など) も URL を出しうる。gh pr create がコマンドの先頭なら stdout の最初の URL がその PR で、
+// 先頭でなければ stdout の URL が 1 つのときだけ拾う (どれが作った PR か決まらなければ足さない)。
+func createdPR(in hookInput) []string {
+	all := prURLPattern.FindAllStringSubmatch(in.ToolResponse.Stdout, -1)
+	if len(all) == 0 {
+		return nil
+	}
+	first := "pr:" + all[0][1] + "#" + all[0][2]
+	loc := prCreatePattern.FindStringIndex(in.ToolInput.Command)
+	if strings.TrimSpace(in.ToolInput.Command[:loc[0]]) == "" {
+		return []string{first}
+	}
+	for _, m := range all[1:] {
+		if "pr:"+m[1]+"#"+m[2] != first {
+			return nil
+		}
+	}
+	return []string{first}
 }
 
 // addPRs は rec に無い PR を足し、足したかを返す。
@@ -342,7 +400,11 @@ func (s Store) modify(sessionID string, fn func(rec *Record, found bool) bool, n
 			return nil
 		}
 		rec.SessionID = sessionID
-		rec.UpdatedAt = now
+		// hook は起動時の時刻を now に取ってから lock を待つので、後から lock を取った hook の now が古いことがある。
+		// updated_at は戻さない (終了の確認が記録の時刻と status.json を比べるため)。
+		if now.After(rec.UpdatedAt) {
+			rec.UpdatedAt = now
+		}
 		return statefile.WriteJSONAtomic(path, ".work.*", rec)
 	})
 }
@@ -383,26 +445,6 @@ func (s Store) List() ([]Record, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].SessionID < out[j].SessionID })
 	return out, nil
-}
-
-// Remove はセッションの記録を消す。無ければ何もしない。
-func (s Store) Remove(sessionID string) error {
-	if s.Dir == "" {
-		return errors.New("work の置き場所が無い")
-	}
-	path, err := statefile.SessionPath(s.Dir, sessionID, ".json")
-	if err != nil {
-		return err
-	}
-	if path == "" {
-		return errors.New("session_id が無い")
-	}
-	return s.locked(func() error {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("作業の記録を消せない: %w", err)
-		}
-		return nil
-	})
 }
 
 // Touch は生きているセッションの記録の mtime を now に進める。中身は変えず (依存図は UpdatedAt で並べる)、無い記録は

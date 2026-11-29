@@ -31,7 +31,9 @@ func (f *walkFilter) accept(path, projectsDir string) bool {
 		if err != nil {
 			return false
 		}
-		if info.ModTime().Before(last) {
+		// mtime だけでなく ctime も前回の走査より前のときだけ読まない。mtime を保ったまま置いたファイル (cp -p、
+		// 復元) と、前回は権限が無くて読めなかったファイル (chmod で ctime が進む) を拾うため。
+		if info.ModTime().Before(last) && changeTime(info).Before(last) {
 			return false
 		}
 	}

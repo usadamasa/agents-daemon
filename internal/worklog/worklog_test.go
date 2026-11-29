@@ -603,14 +603,15 @@ func TestList_Remove_Prune(t *testing.T) {
 	if err != nil || len(list) != 2 || list[0].SessionID != "s1" || list[1].SessionID != "s2" {
 		t.Errorf("List() = %+v, %v", list, err)
 	}
-	if err := s.Remove("s2"); err != nil {
-		t.Fatal(err)
+	rec, _ := s.Get("s2")
+	if removed, err := s.RemoveIfUnchanged("s2", rec, nil); err != nil || !removed {
+		t.Fatalf("RemoveIfUnchanged() = %v, %v", removed, err)
 	}
 	if _, ok := s.Get("s2"); ok {
-		t.Error("Remove の後に残っている")
+		t.Error("RemoveIfUnchanged の後に残っている")
 	}
-	if err := s.Remove("s2"); err != nil {
-		t.Errorf("無い記録の Remove = %v", err)
+	if removed, err := s.RemoveIfUnchanged("s2", rec, nil); err != nil || removed {
+		t.Errorf("無い記録の RemoveIfUnchanged = %v, %v", removed, err)
 	}
 
 	old := now.Add(-Retention - time.Hour)

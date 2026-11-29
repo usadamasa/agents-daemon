@@ -56,6 +56,10 @@ func dismiss(stateDir string, tasks tasklog.Store, works worklog.Store, edges ed
 	}
 	if sessionID, ok := ref.ParseSessionID(r); ok {
 		removed, err := dismissSession(works, edges, sessionID, r, exited)
+		if errors.Is(err, errDismissKept) {
+			_ = eventlog.Record(stateDir, viewer, "work.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
+			return nil
+		}
 		if err != nil {
 			_ = eventlog.Record(stateDir, viewer, "work.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
 			return err
@@ -71,6 +75,10 @@ func dismiss(stateDir string, tasks tasklog.Store, works worklog.Store, edges ed
 	if err != nil {
 		_ = eventlog.Record(stateDir, viewer, "task.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
 		return err
+	}
+	if _, kept := tasks.Get(sessionID, taskID); kept {
+		_ = eventlog.Record(stateDir, viewer, "task.dismiss.failed", []string{kv("ref", r), kv("reason", errDismissKept)}, now)
+		return nil
 	}
 	_ = eventlog.Record(stateDir, viewer, "task.dismiss", []string{kv("from_session", sessionID), kv("task", taskID)}, now)
 	return nil
@@ -91,33 +99,23 @@ func dismissRef(refs refstate.Store, works worklog.Store, edges edge.Store, r st
 	if !refstate.Done(rec.State) {
 		return 0, fmt.Errorf("%s は済んでいない (%s)", r, rec.State)
 	}
-	removed, err := edges.RemoveByEndpoint(r)
-	if err != nil {
-		return len(removed), err
-	}
 	if it, _ := ref.ParseItem(r); it.Kind != "pr" {
-		return len(removed), nil
-	}
-	sessions := map[string]bool{}
-	for _, e := range removed {
-		if id, ok := ref.ParseSessionID(e.Before.Ref); ok {
-			sessions[id] = true
-		}
+		removed, err := edges.RemoveByEndpoint(r)
+		return len(removed), err
 	}
 	recs, err := works.List()
 	if err != nil {
-		return len(removed), err
+		return 0, err
 	}
+	var authors []string
 	for _, w := range recs {
 		if slices.ContainsFunc(w.Prs, func(pr string) bool { return strings.EqualFold(pr, r) }) {
-			sessions[w.SessionID] = true
+			authors = append(authors, w.SessionID)
 		}
 	}
-	var errs []error
-	for id := range sessions {
-		errs = append(errs, edges.Decline(id, r))
-	}
-	return len(removed), errors.Join(errs...)
+	// 辺を消すのと「導かない」の記録は同じロックの中で行う (間に走った tick が導き直さない)。
+	removed, err := edges.DismissPR(r, authors)
+	return len(removed), err
 }
 
 // dismissSession は終了したセッションの作業の記録と、そのセッションを端点に持つ辺を消し、消した辺の数を返す。
@@ -136,7 +134,15 @@ func dismissSession(works worklog.Store, edges edge.Store, sessionID, r string, 
 		if err := works.Dismiss(sessionID, exited); err != nil {
 			return 0, err
 		}
+		// 確かめた後に記録が書き換わった (resume した) なら、記録を残した Dismiss に合わせて辺も残す。
+		if _, kept := works.Get(sessionID); kept {
+			return 0, errDismissKept
+		}
 	}
 	removed, err := edges.RemoveByEndpoint(r)
 	return len(removed), err
 }
+
+// errDismissKept は、終了を確かめた後に記録が書き換わった (resume した) ので消さなかったこと。利用者には成功で返し、
+// ログにだけ理由を残す。
+var errDismissKept = errors.New("終了を確かめた後に記録が書き換わった (resume した) ので消さずに残した")

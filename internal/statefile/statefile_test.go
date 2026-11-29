@@ -12,7 +12,7 @@ func TestValidSessionID(t *testing.T) {
 			t.Errorf("ValidSessionID(%q) = false", ok)
 		}
 	}
-	for _, bad := range []string{"", "../x", "a/b", "a b", "日本語"} {
+	for _, bad := range []string{"", "../x", "a/b", "a b", "日本語", ".", "..", "-x", "--help"} {
 		if ValidSessionID(bad) {
 			t.Errorf("ValidSessionID(%q) = true (ディレクトリの外へ出られる)", bad)
 		}

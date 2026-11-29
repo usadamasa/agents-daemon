@@ -83,8 +83,6 @@ func TestWriteRead_書いた候補の列がそのまま読み戻せる(t *testin
 
 // mine が candidates.jsonl を書き直している間に読んでも、書き直す前か後のどちらかの全件が見える。
 func TestRead_書き直しの途中の候補の列を見せない(t *testing.T) {
-	t.Skip("既存の candidates.jsonl を Write で書き直している間に Read すると、0 件か途中までの候補の列が返る。" +
-		"Write が os.Create で切り詰めてから書き、一時ファイルからの rename で置き換えないため")
 	const n = 300
 	path := filepath.Join(t.TempDir(), "candidates", "p-2026-01-01.jsonl")
 	sets := [][]Candidate{candidateSet("old", n), candidateSet("new", n)}
@@ -129,8 +127,6 @@ func TestRead_書き直しの途中の候補の列を見せない(t *testing.T) 
 
 // Path が返すパスは、どの project と date でも stateDir/candidates の直下にある。
 func TestPath_どのprojectとdateでもcandidatesの直下(t *testing.T) {
-	t.Skip("project -/../../x と date 2026-01-01 で、Path が stateDir の外の x-2026-01-01.jsonl を返す。" +
-		"filename が project と date の区切り文字を検証せず、filepath.Join が .. を解くため")
 	stateDir := filepath.Join(string(filepath.Separator), "state", "dream")
 	want := filepath.Join(stateDir, "candidates")
 	inputs := [][2]string{{"-/../../x", "2026-01-01"}, {"-Users-x", "/../../y"}}

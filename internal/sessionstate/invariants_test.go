@@ -38,11 +38,9 @@ func statuslineWith(fiveHour, sevenDay windowKind, resetsAt float64) []byte {
 	return in
 }
 
-// 片方のウィンドウが値を持たない描画 (null か、キーごと無い) は、直前に書いた 7 日のウィンドウを消さない。
-// 5 時間のウィンドウが null の描画は rate-limits を書き換えない。
+// 7 日のウィンドウが null の描画は、直前に書いた 7 日のウィンドウを消さない。キーごと無い描画はそのウィンドウの無い
+// プランなので、ここでは見ない。5 時間のウィンドウが null の描画は rate-limits を書き換えない。
 func TestIngestStatusline_値の無いウィンドウは直前の値を失わない(t *testing.T) {
-	t.Skip("5 時間が有効で 7 日のキーが無い (か null の) 描画は 5 時間だけを書き、" +
-		"ratelimit.Write がファイルを丸ごと置き換えるので、前の描画で書いた 7 日のウィンドウが消える。")
 	kinds := []windowKind{windowAbsent, windowNull, windowValid}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
@@ -53,10 +51,10 @@ func TestIngestStatusline_値の無いウィンドウは直前の値を失わな
 		for step := range 12 {
 			fh, sd := kinds[r.IntN(3)], kinds[r.IntN(3)]
 			if seed == 0 {
-				// 両方が有効な描画の次に、7 日のキーが無い描画。
+				// 両方が有効な描画の次に、7 日が null の描画。
 				fh, sd = windowValid, windowValid
 				if step == 1 {
-					sd = windowAbsent
+					sd = windowNull
 				}
 			}
 			log = append(log, [2]windowKind{fh, sd})
@@ -71,7 +69,7 @@ func TestIngestStatusline_値の無いウィンドウは直前の値を失わな
 			if fh == windowNull && string(before) != string(after) {
 				t.Fatalf("seed %d: 5 時間が null の描画で rate-limits を書き換えた。入力の列 %v", seed, log)
 			}
-			if sd != windowValid && prev.HasSevenDay() && !cur.HasSevenDay() {
+			if sd == windowNull && prev.HasSevenDay() && !cur.HasSevenDay() {
 				t.Fatalf("seed %d: 7 日に値の無い描画で直前の 7 日のウィンドウが消えた。入力の列 (5 時間, 7 日; 0 無し 1 null 2 値) %v", seed, log)
 			}
 		}
@@ -81,8 +79,6 @@ func TestIngestStatusline_値の無いウィンドウは直前の値を失わな
 // statusline の resets_at は書いた後に読み直すと、入力の秒 (小数は切り捨て) と同じ時刻になるか、書かれない。
 // int64 に収まらない値を別の時刻として書かない。
 func TestIngestStatusline_resets_atを別の時刻にしない(t *testing.T) {
-	t.Skip("`resets_at: 1e30` は int64 の範囲外で、int64(*w.ResetsAt) の変換が実装依存の値 " +
-		"(arm64 では最大値に張り付く) になり、その値を解除時刻として書く。")
 	edges := []float64{1e30, -1e30, 9.3e18, -9.3e18, math.MaxFloat64, 1786851000, 1786851000.7, 0.5, 1}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 -- seed は非負

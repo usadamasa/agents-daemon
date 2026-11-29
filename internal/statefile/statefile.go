@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 )
 
@@ -18,9 +19,10 @@ import (
 // 出られないことをここで保証する。
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// ValidSessionID は id をファイル名に使ってよいかを返す。空は不可。
+// ValidSessionID は id をファイル名に使ってよいかを返す。空、`.` と `..` (自分と親のディレクトリを指す)、
+// `-` 始まり (コマンドの引数に渡すと option に読まれる) は不可。
 func ValidSessionID(id string) bool {
-	return sessionIDPattern.MatchString(id)
+	return sessionIDPattern.MatchString(id) && id != "." && id != ".." && id[0] != '-'
 }
 
 // SessionPath は dir 配下で sessionID に対応するファイルのパスを返す。
@@ -37,7 +39,8 @@ func SessionPath(dir, sessionID, ext string) (string, error) {
 }
 
 // ReadJSON は path の JSON を v へ読む。ファイルが無ければ (false, nil) で v に触らない。
-// 読めない・JSON として壊れている場合はエラーで、無いのとは区別する。
+// 読めない・JSON として壊れている・型が合わない場合はエラーで、無いのとは区別する。エラーのときも v に触らない
+// (json.Unmarshal は型の合わない欄の前までを書いてから失敗するので、先に v と同じ型の空の値へ読んで確かめる)。
 // 壊れていても読み飛ばしたい読み手 (ディレクトリを走査して拾えるものだけ集める側) は使わない。
 func ReadJSON(path string, v any) (bool, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- 呼び出し元が state 配下の検証済みのパスを渡す
@@ -46,6 +49,11 @@ func ReadJSON(path string, v any) (bool, error) {
 			return false, nil
 		}
 		return false, fmt.Errorf("%s の読み込みに失敗: %w", path, err)
+	}
+	if t := reflect.TypeOf(v); t != nil && t.Kind() == reflect.Pointer {
+		if err := json.Unmarshal(data, reflect.New(t.Elem()).Interface()); err != nil {
+			return false, fmt.Errorf("%s のパースに失敗: %w", path, err)
+		}
 	}
 	if err := json.Unmarshal(data, v); err != nil {
 		return false, fmt.Errorf("%s のパースに失敗: %w", path, err)

@@ -7,7 +7,7 @@ SessionEnd)、companion (mod の推定の題)、人 (`work set`)、daemon (prune
 | モジュール | 写しているもの |
 | ---- | ---- |
 | `Work.tla` | 記録を hook が作り・更新し、companion が推定の題を足し、人が subject を直し、prune が消す。`Locked` で書き込みが lock の中の読んで書くの 1 ステップか、読んだ写しを別のステップで書くかを切り替える |
-| `Dismiss.tla` | 終了を確かめてから記録を消す手順 (`worklog` の `Dismiss`、`parking` の `AdoptWork`) と、resume の後の hook の書き込み、daemon の tick の交錯。`parking` の `Adopt` と `tasklog` の `Dismiss` はタスク 1 つのファイルで同じ形だが、`tasklog` の書き込みはロックを取らないので、`cas` の案にはそのロックも要る |
+| `Dismiss.tla` | 終了を確かめてから記録を消す手順 (`worklog` の `Dismiss`、`parking` の `AdoptWork`) と、resume の後の hook の書き込み、daemon の tick の交錯。`parking` の `Adopt` と `tasklog` の `Dismiss` はタスク 1 つのファイルで同じ形で、`tasklog` の書き込みと削除はセッションのロックの中で行う |
 
 | cfg | 不変条件 / 性質 | 成り立つ理由 |
 | ---- | ---- | ---- |
@@ -20,8 +20,8 @@ SessionEnd)、companion (mod の推定の題)、人 (`work set`)、daemon (prune
 | `WorkRace.cfg` | `HumanSubjectKept` が破れる (`violated` を期待) | lock 無しで読んだ写しを書くと、間に人が直した subject を prompt の hook が戻す |
 | `WorkRaceEnded.cfg` | `EndedStays` が破れる (`violated` を期待) | 同じく、SessionEnd の前に読んだ Stop の写しが ended を消す |
 | `WorkRaceTurns.cfg` | `NoLostUpdate` が破れる (`violated` を期待) | 同じく、ターンの途中に入った delivery の UserPromptSubmit と Stop が同じ写しを書く |
-| `WorkDismiss.cfg` | `WrittenKept`: 生きているセッションの hook が書いた記録は、そのセッションが終了するまで消えない | 直し方の案。消すときに lock の中で記録を読み直し、updated_at が確認のときと同じときだけ消す |
-| `WorkDismissSplit.cfg` | `WrittenKept` が破れる (`violated` を期待) | 今の実装。終了の確認を lock の外で済ませてから別のステップで消すので、間の resume の書き込みごと消す。`WorkDismiss.cfg` と `Mode` だけが違う |
+| `WorkDismiss.cfg` | `WrittenKept`: 生きているセッションの hook が書いた記録は、そのセッションが終了するまで消えない | 実装済み (`RemoveIfUnchanged`)。消すときに lock の中で記録を読み直し、確認のときと同じときだけ消す。実装は updated_at でなく記録の中身全体で比べる (updated_at は戻さないので、時計の遅れた hook の書き込みで変わらないことがある) |
+| `WorkDismissSplit.cfg` | `WrittenKept` が破れる (`violated` を期待) | 以前の実装。終了の確認を lock の外で済ませてから別のステップで消すので、間の resume の書き込みごと消す。`WorkDismiss.cfg` と `Mode` だけが違う |
 | `WorkDismissStale.cfg` | `LiveNotRemoved`: 生きているセッションの記録を消さない。破れる (`violated` を期待) | 直し方の案でも残る限界。resume の後、daemon の次の tick (既定 5 秒) と最初の hook の書き込みの前は、status.json が終了を示したままなので、生き返ったセッションの記録を消しうる。次の UserPromptSubmit が記録を作り直す |
 
 同じ不変条件を、実物の Store へ hook の入力と `work set` を goroutine で交錯させる乱択テストが実装に対して持つ

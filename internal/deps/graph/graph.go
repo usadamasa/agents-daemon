@@ -458,11 +458,25 @@ func (g *builder) finish() Graph {
 // fold は完了したノードを隠した図を組む (#392)。隠したノードを通り抜けていた辺は畳んで残し、段はこの図の辺で
 // 数え直す (#395。全部の図の段のままだと、隠したノードの段が空いて線が伸びる)。
 func (g *builder) fold(a *dag.Graph, order []string, pairs [][2]string) protocol.FoldedGraph {
+	// 終了の置き場は見せる相手があるときだけ見せるので、ほかのノードを先に決める。
 	shown := map[string]bool{}
+	for _, key := range order {
+		if !g.exitedRef(key) && g.shownWhenFolded(a, key) {
+			shown[key] = true
+		}
+	}
+	var exited []string
+	for _, key := range order {
+		if g.exitedRef(key) && g.exitedInUse(a, key, shown) {
+			exited = append(exited, key)
+		}
+	}
+	for _, key := range exited {
+		shown[key] = true
+	}
 	keys := make([]string, 0, len(order))
 	for _, key := range order {
-		if g.shownWhenFolded(a, key) {
-			shown[key] = true
+		if shown[key] {
 			keys = append(keys, key)
 		}
 	}
@@ -487,13 +501,16 @@ func (g *builder) fold(a *dag.Graph, order []string, pairs [][2]string) protocol
 	return protocol.FoldedGraph{Nodes: nodes, Links: links}
 }
 
-// shownWhenFolded は完了したノードを隠した図にノードを見せるか。完了したノードは隠すが、下流に完了していないノードが
-// 無く、完了も終了もしていない上流を直接持つものは残す。peer に渡した作業の報告を受けて完了にしたタスクがこれで、
-// 隠すと peer が線を持たずに浮く。上流が完了・終了したら隠す。
+// exitedRef は終了したセッションの置き場のノードか。
+func (g *builder) exitedRef(key string) bool {
+	n := g.nodes[key]
+	return n.Kind == KindRef && n.State == StateExited
+}
+
+// shownWhenFolded は完了したノードを隠した図に、終了の置き場でないノードを見せるか。完了したノードは隠すが、
+// 下流に完了していないノードが無く、完了も終了もしていない上流を直接持つものは残す。peer に渡した作業の報告を受けて
+// 完了にしたタスクがこれで、隠すと peer が線を持たずに浮く。上流が完了・終了したら隠す。
 func (g *builder) shownWhenFolded(a *dag.Graph, key string) bool {
-	if n := g.nodes[key]; n.Kind == KindRef && n.State == StateExited {
-		return g.exitedInUse(a, key)
-	}
 	if g.nodes[key].State != StateCompleted {
 		return true
 	}
@@ -514,12 +531,14 @@ func (g *builder) shownWhenFolded(a *dag.Graph, key string) bool {
 	return false
 }
 
-// exitedInUse は終了したセッションの置き場に完了していない相手が残っているか (#455)。下流があれば下流で、無ければ
-// 直接の上流で決める。全部済んでいると、完了を隠した図では相手が畳まれて線の無いカードになる。
-func (g *builder) exitedInUse(a *dag.Graph, key string) bool {
+// exitedInUse は終了したセッションの置き場に、完了していない相手が完了を隠した図に残っているか (#455)。下流があれば
+// 下流で、無ければ直接の上流で決める。相手が全部済むか隠れると線の無いカードになる。shown は完了を隠した図に見せる
+// ノードで、終了の置き場を含まない。
+func (g *builder) exitedInUse(a *dag.Graph, key string, shown map[string]bool) bool {
+	pending := func(k string) bool { return shown[k] && g.nodes[k].State != StateCompleted }
 	down, _ := a.Reach(key)
 	for k := range down {
-		if g.nodes[k].State != StateCompleted {
+		if pending(k) {
 			return true
 		}
 	}
@@ -527,7 +546,7 @@ func (g *builder) exitedInUse(a *dag.Graph, key string) bool {
 		return false
 	}
 	for _, l := range g.links {
-		if l.After == key && g.nodes[l.Before].State != StateCompleted {
+		if l.After == key && pending(l.Before) {
 			return true
 		}
 	}

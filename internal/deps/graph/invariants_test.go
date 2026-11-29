@@ -255,10 +255,6 @@ func settledStatusOnly(in Input, sessionID string) bool {
 
 // 完了を隠した図に載る終了したセッションの置き場は、その図で線を 1 本以上持つ (#455)。
 func TestBuild_完了を隠した図の終了の置き場は線を持つ(t *testing.T) {
-	// 反例 (seed 413): sid:D → issue:o/r#2 (closed) → sid:F、sid:A (どれも終了の置き場)。sid:D は下流に完了していない
-	// sid:F を持つので残るが、issue と sid:F・sid:A は隠れ、sid:D だけが線の無いカードになる (exitedInUse は下流の
-	// 完了していないノードが隠れるかを見ない)。
-	t.Skip("反例あり: 下流に隠れる終了の置き場しか無い終了の置き場が、完了を隠した図で線を持たずに残る")
 	forEachBuild(t, func(_ Input, g Graph) string {
 		shown := map[string]bool{}
 		for _, n := range g.Folded.Nodes {

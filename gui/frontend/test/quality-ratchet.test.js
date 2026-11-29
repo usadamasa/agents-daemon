@@ -16,7 +16,8 @@ for (const [id, s] of cases()) {
     assert.ok(base, `${id} の基準が無い`);
     const verdict = compare(now, base);
     assert.notEqual(verdict.better, "b", `${id} は ${verdict.metric} で悪くなった: ${JSON.stringify({ base, now })}`);
-    assert.deepEqual(now, base, `${id} は ${verdict.metric} で良くなった。人の評価を経て基準を書き換える`);
+    const changed = verdict.better === null ? "比べる順に入らない値が変わった" : `${verdict.metric} で良くなった`;
+    assert.deepEqual(now, base, `${id} は ${changed}。人の評価を経て基準を書き換える`);
   });
 }
 

@@ -67,11 +67,15 @@ test("measure は水平に近い区間と折れ点を数える", () => {
   assert.equal(m.bends, 2);
 });
 
-test("measure は面積と横幅を、ノードと枠と辺を囲む矩形で出し、横幅は比べる順に入れない", () => {
+test("measure は面積と縦横比のずれを、ノードと枠と辺を囲む矩形で出し、縦横比は比べる順に入れない", () => {
   const s = shape({ pos: { a: node(120, 36) }, boxes: [rect(0, 0, 300, 100)], edges: [edge("a", "a", [120, 72], [400, 200])] });
   assert.equal(measure(s).area, 400 * 200);
-  assert.equal(measure(s).width, 400);
-  assert.ok(!METRICS.includes("width"));
+  // 400x200 (2:1) は 16:10 から ln(2 / 1.6) = 0.223 ずれる。値は 100 倍して丸める。
+  assert.equal(measure(s).aspect, 22);
+  // 16:10 ちょうどは 0。縦長に同じだけずれても同じ値。
+  assert.equal(measure(shape({ boxes: [rect(0, 0, 320, 200)] })).aspect, 0);
+  assert.equal(measure(shape({ boxes: [rect(0, 0, 320, 250)] })).aspect, measure(shape({ boxes: [rect(0, 0, 320, 160)] })).aspect);
+  assert.ok(!METRICS.includes("aspect"));
 });
 
 test("measure は辺が両端でない箱の上を通る数を数え、端の箱は数えない", () => {

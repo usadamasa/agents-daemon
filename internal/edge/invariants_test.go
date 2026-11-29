@@ -93,7 +93,7 @@ func TestStore_交錯しても参照の組ごとに1つの辺になる(t *testin
 	}
 }
 
-// 「導かない」と記録した sid → pr の組は、記録と導きのどちらの PR の参照を owner/repo の大文字小文字で綴り変えても、
+// 「導かない」と記録した pr → sid の組は、記録と導きのどちらの PR の参照を owner/repo の大文字小文字で綴り変えても、
 // 導き直さない (#715)。
 func TestAnchor_導かないの記録は綴りの変種のどれからも導きを止める(t *testing.T) {
 	const letters = "abcdefghijklmnopqrstuvwxyz0123456789-."
@@ -319,10 +319,11 @@ func TestRemove_成功で返った組の辺はFindに残らない(t *testing.T) 
 	}
 }
 
-// unanchorRefs は Unanchor の検査で端点に使う参照。sid → pr と pr → 同じセッションを組めば、自分の PR を待つ輪になる。
+// unanchorRefs は Unanchor の検査で端点に使う参照。pr → sid と同じセッション → pr を組めば輪になる。
 var unanchorRefs = []string{"sid:A", "sid:B", "pr:o/r#1", "pr:o/r#2", "task:A/1", "task:B/1"}
 
-// 人が書いた辺と導いた辺をどう混ぜても、Unanchor は人が書いた辺 (導いた印の無い辺) を消さず、消すのは導いた sid: の辺だけ。
+// 人が書いた辺と導いた辺をどう混ぜても、Unanchor は人が書いた辺 (導いた印の無い辺) を消さず、消すのは導いた、after が
+// sid: の辺だけ。
 func TestUnanchor_人が書いた辺は消さない(t *testing.T) {
 	humanLoops, unanchored := 0, 0
 	defer func() {
@@ -355,12 +356,12 @@ func TestUnanchor_人が書いた辺は消さない(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		waits := map[[2]string]bool{}
+		precedes := map[[2]string]bool{}
 		for _, e := range prior {
-			waits[[2]string{e.Before.Ref, owner(e.After.Ref)}] = true
+			precedes[[2]string{owner(e.Before.Ref), e.After.Ref}] = true
 		}
 		for _, e := range prior {
-			if id, ok := strings.CutPrefix(e.Before.Ref, "sid:"); ok && !e.Derived && waits[[2]string{e.After.Ref, id}] {
+			if id, ok := strings.CutPrefix(e.After.Ref, "sid:"); ok && !e.Derived && precedes[[2]string{id, e.Before.Ref}] {
 				humanLoops++
 			}
 		}
@@ -370,8 +371,8 @@ func TestUnanchor_人が書いた辺は消さない(t *testing.T) {
 		}
 		unanchored += len(removed)
 		for _, e := range removed {
-			if !e.Derived || !strings.HasPrefix(e.Before.Ref, "sid:") {
-				t.Fatalf("seed %d (%v): 導いた sid: の辺でない %s → %s (derived %v) を消した", seed, ops, e.Before.Ref, e.After.Ref, e.Derived)
+			if !e.Derived || !strings.HasPrefix(e.After.Ref, "sid:") {
+				t.Fatalf("seed %d (%v): 導いた → sid: の辺でない %s → %s (derived %v) を消した", seed, ops, e.Before.Ref, e.After.Ref, e.Derived)
 			}
 		}
 		left, err := s.Find("", "")
@@ -392,8 +393,8 @@ var (
 	anchorOthers = []string{"task:H/1", "issue:o/r#2", "session:peer", "task:A/2", "sid:A"}
 )
 
-// 人が書く辺をどの綴りで重ねても、Anchor(A, P) が書くのは P が辺の before にあり、P を after に持つ辺も P → A の辺も
-// 無いときだけ。参照は owner/repo の大文字小文字を区別せずに比べる。
+// 人が書く辺をどの綴りで重ねても、Anchor(A, P) が書くのは P が辺の端点にあり、P から導いた辺も、A (sid:A か A の
+// タスク) → P の辺も無いときだけ。参照は owner/repo の大文字小文字を区別せずに比べる。
 func TestAnchor_導く条件は綴りに依らない(t *testing.T) {
 	anchored, refused := 0, 0
 	defer func() {
@@ -413,8 +414,9 @@ func TestAnchor_導く条件は綴りに依らない(t *testing.T) {
 			if r.IntN(2) == 0 {
 				before, after = other, pr
 			}
-			if strings.HasPrefix(before, "sid:") {
-				// sid: → pr を人が消すと「導かない」の記録が残る。その組の性質は別の検査が持つので、ここでは書かない。
+			if after == "sid:A" {
+				// pr → sid:A を人が消すと「導かない」の記録が残り、書くと導いた印を付け直す。その組の性質は別の検査が
+				// 持つので、ここでは書かない。
 				continue
 			}
 			switch r.IntN(3) {
@@ -429,22 +431,20 @@ func TestAnchor_導く条件は綴りに依らない(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				inBefore, inAfter, waitsOwn := false, false, false
+				onEdge, derived, loop := false, false, false
 				for _, e := range prior {
-					inAfter = inAfter || strings.EqualFold(e.After.Ref, pr)
-					if strings.EqualFold(e.Before.Ref, pr) {
-						inBefore = true
-						waitsOwn = waitsOwn || e.After.Ref == "sid:A" || strings.HasPrefix(e.After.Ref, "task:A/")
-					}
+					onEdge = onEdge || strings.EqualFold(e.Before.Ref, pr) || strings.EqualFold(e.After.Ref, pr)
+					derived = derived || (e.Derived && strings.EqualFold(e.Before.Ref, pr))
+					loop = loop || (strings.EqualFold(e.After.Ref, pr) && owner(e.Before.Ref) == "A")
 				}
-				want := inBefore && !inAfter && !waitsOwn
+				want := onEdge && !derived && !loop
 				ops = append(ops, "anchor "+pr)
 				_, ok, err := s.Anchor("A", "/w", "/w", pr, now)
 				if err != nil {
 					t.Fatalf("seed %d (%v): Anchor() error = %v", seed, ops, err)
 				}
 				if ok != want {
-					t.Fatalf("seed %d (%v): Anchor(A, %s) が書いたか %v (書くべきか %v。before に有るか %v、after に有るか %v、自分を待つか %v)", seed, ops, pr, ok, want, inBefore, inAfter, waitsOwn)
+					t.Fatalf("seed %d (%v): Anchor(A, %s) が書いたか %v (書くべきか %v。端点に有るか %v、導いた辺が有るか %v、輪になるか %v)", seed, ops, pr, ok, want, onEdge, derived, loop)
 				}
 				if ok {
 					anchored++
@@ -510,7 +510,7 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけでTouch
 			e := &Edge{ID: edgeID(before, after), Before: Endpoint{Ref: before, CWD: "/w"}, After: Endpoint{Ref: after, CWD: "/w"}, CreatedAt: now}
 			place(e.ID+".json", e, nil)
 		}
-		place(edgeID("sid:a", "pr:o/r#1")+declineExt, nil, []byte("sid:a pr:o/r#1\n"))
+		place(edgeID("pr:o/r#1", "sid:a")+declineExt, nil, []byte("pr:o/r#1 sid:a\n"))
 		place(".edge.123", nil, []byte("{"))
 		place(lockFile, nil, nil)
 		var ops []string

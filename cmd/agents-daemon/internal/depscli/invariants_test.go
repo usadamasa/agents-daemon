@@ -174,9 +174,9 @@ func TestDismiss_消えるのは済んだ参照か終了したセッションの
 	}
 }
 
-// 済んだ PR を task dismiss で外すと、daemon の tick がどこで割り込んでも、PR を出したセッションから外した PR への辺は
-// 残らない (外した後に導き直さない)。
-func TestDismiss_外したPRへの辺をtickが導き直さない(t *testing.T) {
+// 済んだ PR を task dismiss で外すと、daemon の tick がどこで割り込んでも、外した PR から PR を出したセッションへの
+// 導いた辺は残らない (外した後に導き直さない)。
+func TestDismiss_外したPRからの辺をtickが導き直さない(t *testing.T) {
 	const (
 		sessionID = "A"
 		pr        = "pr:o/r#1"
@@ -225,8 +225,8 @@ func TestDismiss_外したPRへの辺をtickが導き直さない(t *testing.T) 
 			t.Fatal(err)
 		}
 		for _, e := range left {
-			if strings.EqualFold(e.After.Ref, pr) {
-				t.Fatalf("round %d: 外した %s への辺 %s → %s を tick が導き直した", round, pr, e.Before.Ref, e.After.Ref)
+			if e.Derived && strings.EqualFold(e.Before.Ref, pr) {
+				t.Fatalf("round %d: 外した %s からの辺 %s → %s を tick が導き直した", round, pr, e.Before.Ref, e.After.Ref)
 			}
 		}
 	}

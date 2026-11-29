@@ -119,6 +119,56 @@ func TestGraph_乱択のグラフで参照実装と一致する(t *testing.T) {
 	}
 }
 
+// 隠したノードを Fold で畳んだ図 (見せるノードどうしの辺と畳んだ辺) の到達関係は、見せるノードの間では元のグラフの
+// 到達関係と一致する。畳んだ辺の Via は、隠したノードだけを元の辺でたどる経路になる (#392)。
+func TestFold_見せるノードの間の到達関係を保つ(t *testing.T) {
+	for seed := range graphCount {
+		r := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 -- seed は非負
+		links, nodes := randomGraph(r)
+		shown := map[string]bool{}
+		for _, k := range nodes {
+			shown[k] = r.IntN(2) == 0
+		}
+		fail := func(msg string) {
+			t.Fatalf("seed %d links=%v shown=%v: %s", seed, links, shown, msg)
+		}
+		folded := New(links, less).Fold(nodes, func(k string) bool { return shown[k] })
+		var view [][2]string
+		for _, l := range links {
+			if shown[l[0]] && shown[l[1]] {
+				view = append(view, l)
+			}
+		}
+		for _, f := range folded {
+			path := append(append([]string{f.Before}, f.Via...), f.After)
+			for i := 1; i < len(path); i++ {
+				if !isEdge(links, path[i-1], path[i]) {
+					fail(fmt.Sprintf("畳んだ辺 %+v の %s → %s が元の辺でない", f, path[i-1], path[i]))
+				}
+			}
+			for _, v := range f.Via {
+				if shown[v] {
+					fail(fmt.Sprintf("畳んだ辺 %+v が見せるノード %s を通り抜けた", f, v))
+				}
+			}
+			view = append(view, [2]string{f.Before, f.After})
+		}
+		all, viewRef := newRef(links), newRef(view)
+		for _, from := range nodes {
+			if !shown[from] {
+				continue
+			}
+			want, _ := all.reach(from)
+			got, _ := viewRef.reach(from)
+			for _, to := range nodes {
+				if shown[to] && to != from && want[to] != got[to] {
+					fail(fmt.Sprintf("%s → %s の到達が元のグラフで %v、畳んだ図で %v", from, to, want[to], got[to]))
+				}
+			}
+		}
+	}
+}
+
 // checkDepthAndLongest は Depth と Longest が問い合わせの順に依らず、輪が無ければ総当たりと一致し、
 // Longest が辺をたどる重複の無い鎖であることを見る。
 func checkDepthAndLongest(t *testing.T, fail func(key, msg string), links [][2]string, rf ref, shared *Graph, key string, nodes []string) {

@@ -90,6 +90,48 @@ func TestStore_交錯しても参照の組ごとに1つの辺になる(t *testin
 	}
 }
 
+// 「導かない」と記録した sid → pr の組は、記録と導きのどちらの PR の参照を owner/repo の大文字小文字で綴り変えても、
+// 導き直さない (#715)。
+func TestAnchor_導かないの記録は綴りの変種のどれからも導きを止める(t *testing.T) {
+	const letters = "abcdefghijklmnopqrstuvwxyz0123456789-."
+	word := func(r *rand.Rand) string {
+		b := []byte{"abcdefghijklmnopqrstuvwxyz"[r.IntN(26)]}
+		for range r.IntN(6) {
+			b = append(b, letters[r.IntN(len(letters))])
+		}
+		return string(b)
+	}
+	variant := func(r *rand.Rand, s string) string {
+		b := []byte(s)
+		for i, c := range b {
+			if c >= 'a' && c <= 'z' && r.IntN(2) == 0 {
+				b[i] = c - 'a' + 'A'
+			}
+		}
+		return string(b)
+	}
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
+		repo, number := word(r)+"/"+word(r), fmt.Sprint(1+r.IntN(999))
+		recorded, derived := "pr:"+variant(r, repo)+"#"+number, "pr:"+variant(r, repo)+"#"+number
+		s := New(t.TempDir())
+		if err := s.Decline("A", recorded); err != nil {
+			t.Fatalf("seed %d: Decline(%s) error = %v", seed, recorded, err)
+		}
+		_, ok, err := s.AnchorAlone("A", "/a", "/a", derived, testNow)
+		if err != nil {
+			t.Fatalf("seed %d: AnchorAlone(%s) error = %v", seed, derived, err)
+		}
+		if ok {
+			t.Fatalf("seed %d: %s で「導かない」と記録した組を %s から導き直した", seed, recorded, derived)
+		}
+		// 記録はその組だけを止める。別のセッションからは同じ綴りで導く。
+		if _, ok, err := s.AnchorAlone("B", "/b", "/b", derived, testNow); err != nil || !ok {
+			t.Fatalf("seed %d: 記録の無いセッション B から %s へ導かなかった (err %v)", seed, derived, err)
+		}
+	}
+}
+
 // pick は端点の組を引く。cwd は /home の下の参照ごとのディレクトリ。
 func pick(r *rand.Rand) (Endpoint, Endpoint) {
 	ep := func() Endpoint {

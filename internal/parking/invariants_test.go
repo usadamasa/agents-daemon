@@ -183,6 +183,41 @@ func TestHandoff_不変条件を乱択の交錯で破らない(t *testing.T) {
 	}
 }
 
+// 同じメモを置き直す列がどんな順でも、置いた (session、task、detail) の組はどれも sources から読み戻せる。
+// detail は source の detail か、source の detail が空ならメモの detail (c635571、#147)。
+func TestAdd_置き直した組はどれもsourcesに残る(t *testing.T) {
+	titles := []string{"同じ メモ", "同じメモ", " 同じ  メモ ", "同じ メモ"}
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		type placement struct{ session, task, detail string }
+		var placed []placement
+		for range 1 + r.IntN(8) {
+			p := placement{"s" + strconv.Itoa(r.IntN(3)), []string{"", "1", "2"}[r.IntN(3)], "detail " + strconv.Itoa(r.IntN(3))}
+			e := aside(titles[r.IntN(len(titles))])
+			e.Detail = p.detail
+			mustAdd(t, s, testRepo, e, source(p.session, p.task))
+			placed = append(placed, p)
+		}
+		items := readDir(s.Dir)
+		if len(items) != 1 {
+			t.Fatalf("seed %d: 同じ題の置き直し %v でメモが %d 個になった", seed, placed, len(items))
+		}
+		item := items[0]
+		for _, p := range placed {
+			if !slices.ContainsFunc(item.Sources, func(src Source) bool {
+				detail := src.Detail
+				if detail == "" {
+					detail = item.Detail
+				}
+				return src.SessionID == p.session && src.TaskID == p.task && detail == p.detail
+			}) {
+				t.Fatalf("seed %d: 置いた %+v が sources %+v (メモの detail %q) に無い\n  置いた列: %+v", seed, p, item.Sources, item.Detail, placed)
+			}
+		}
+	}
+}
+
 // checkHandoff は 1 つのメモについて、全 mod が止まった後の不変条件を見て、破れていればその説明を返す。
 func checkHandoff(item Item, c *memoCounts, held bool) string {
 	switch {

@@ -1,0 +1,57 @@
+{
+  "crossed": {
+    "overlap": 0,
+    "crossings": 0,
+    "unrelatedFrames": 0,
+    "travel": 686,
+    "foldbacks": 0,
+    "borderBends": 0,
+    "flats": 2,
+    "bends": 6,
+    "area": 764860
+  },
+  "crossed-lone": {
+    "overlap": 0,
+    "crossings": 0,
+    "unrelatedFrames": 0,
+    "travel": 646,
+    "foldbacks": 0,
+    "borderBends": 0,
+    "flats": 2,
+    "bends": 6,
+    "area": 996696
+  },
+  "far": {
+    "overlap": 0,
+    "crossings": 2,
+    "unrelatedFrames": 0,
+    "travel": 2657,
+    "foldbacks": 0,
+    "borderBends": 2,
+    "flats": 8,
+    "bends": 26,
+    "area": 929160
+  },
+  "deps": {
+    "overlap": 0,
+    "crossings": 1,
+    "unrelatedFrames": 0,
+    "travel": 606,
+    "foldbacks": 0,
+    "borderBends": 0,
+    "flats": 1,
+    "bends": 4,
+    "area": 537648
+  },
+  "deps-completed": {
+    "overlap": 0,
+    "crossings": 0,
+    "unrelatedFrames": 0,
+    "travel": 606,
+    "foldbacks": 0,
+    "borderBends": 0,
+    "flats": 1,
+    "bends": 4,
+    "area": 650632
+  }
+}

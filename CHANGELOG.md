@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026.1129.1](https://github.com/usadamasa/agents-daemon/compare/2026.1129.0...2026.1129.1) - 2026-11-29
+
+### Bug Fixes
+- 過去のバグと不変条件を性質のテストとモデルにし、示された反例を直す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/779
+
 ## [2026.1129.0](https://github.com/usadamasa/agents-daemon/compare/2026.1128.6...2026.1129.0) - 2026-11-29
 
 ### Features

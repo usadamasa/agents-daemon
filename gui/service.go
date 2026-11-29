@@ -88,14 +88,32 @@ func checkOpenPath(target string) error {
 	}
 	for _, p := range []string{target, resolved} {
 		ext := strings.ToLower(filepath.Ext(strings.TrimRight(p, "/")))
-		if ext == ".app" || ext == ".command" {
+		if launchExts[ext] {
 			return fmt.Errorf("開かない: 起動するもの (%s) は開きません: %s", ext, target)
 		}
 	}
-	if !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
+	if info.IsDir() {
+		// 拡張子によらず、bundle は LaunchServices が中身を起動しうる。
+		for _, plist := range []string{"Contents/Info.plist", "Info.plist"} {
+			if _, err := os.Stat(filepath.Join(resolved, plist)); err == nil {
+				return fmt.Errorf("開かない: bundle は開きません: %s", target)
+			}
+		}
+		return nil
+	}
+	if info.Mode().Perm()&0o111 != 0 {
 		return fmt.Errorf("開かない: 実行権のあるファイルは開きません: %s", target)
 	}
 	return nil
+}
+
+// launchExts は、実行権が無くても open が interpreter、installer、別の宛先へ渡す種類の拡張子。拒む一覧なので、
+// ここに無い起動する種類は通る。
+var launchExts = map[string]bool{
+	".app": true, ".command": true, ".tool": true, ".terminal": true, ".workflow": true, ".action": true,
+	".scpt": true, ".scptd": true, ".applescript": true, ".jxa": true, ".osascript": true,
+	".pkg": true, ".mpkg": true, ".dmg": true, ".jar": true, ".prefpane": true, ".qlgenerator": true, ".saver": true,
+	".webloc": true, ".inetloc": true, ".fileloc": true, ".url": true, ".shortcut": true,
 }
 
 func openWithSystem(target string) error {

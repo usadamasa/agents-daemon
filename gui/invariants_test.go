@@ -30,9 +30,51 @@ func TestOpen_起動するものは開かない(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, target := range []string{app, exe, command} {
+	// 実行権が無くても、open が interpreter や installer や別の URL へ渡す種類。
+	launchers := []string{app, exe, command}
+	for _, name := range []string{"a.scpt", "a.terminal", "a.tool", "a.pkg", "a.jar", "a.webloc", "a.inetloc", "a.fileloc", "A.COMMAND"} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		launchers = append(launchers, p)
+	}
+	// 拡張子によらず、bundle (Contents/Info.plist を持つディレクトリ) は LaunchServices が中身を起動しうる。
+	for _, name := range []string{"a.workflow", "a.prefPane", "plain-bundle"} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Join(p, "Contents"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "Contents", "Info.plist"), []byte("<plist/>"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		launchers = append(launchers, p)
+	}
+	// 文書の名前の symlink でも、指す先が起動するものなら開かない。
+	link := filepath.Join(dir, "notes.txt")
+	if err := os.Symlink(command, link); err != nil {
+		t.Fatal(err)
+	}
+	launchers = append(launchers, link)
+	for _, target := range launchers {
 		d, opened := recordingDaemon(nil)
 		if err := d.Open(target); err == nil || len(*opened) != 0 {
+			t.Errorf("%s: err = %v, opened = %v", target, err, *opened)
+		}
+	}
+
+	// 文書とディレクトリは開く。
+	doc := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(doc, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, "v1.2")
+	if err := os.Mkdir(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{doc, folder} {
+		d, opened := recordingDaemon(nil)
+		if err := d.Open(target); err != nil || len(*opened) != 1 {
 			t.Errorf("%s: err = %v, opened = %v", target, err, *opened)
 		}
 	}

@@ -1,0 +1,121 @@
+// 線のある図の描く形状 (scene) から配置の良し悪しの指標を数え、2 つの配置を比べる。指標の選び方と優先順の根拠は
+// 文献調査のレポート「グラフ描画の美的基準と評価方法の文献調査」の「評価ツールへの示唆」。
+// 枠とノードの所属は形状から決める (ノードの中心を含む枠がそのノードの枠)。fixture に凍結した形状にも同じ測り方を使える。
+import { findJumps } from "./jumps.js";
+import { FRAME_PAD, NODE_H, NODE_W } from "./layout.js";
+
+// METRICS は compare が比べる順。前ほど読み手への害が大きい。無関係な枠の横切りを横の移動量より上に置くのは、
+// 意味を持つ枠を通る辺が「枠の境界を越える流れ」に読まれるため (Fuhrmann 2012 の順とは逆。人の評価で決め直す)。
+export const METRICS = ["overlap", "crossings", "unrelatedFrames", "travel", "foldbacks", "borderBends", "flats", "bends", "area"];
+
+const TOL = 0.5;
+// FLAT は水平に近いとみなす区間の傾き (15 度)。
+const FLAT = Math.tan((15 * Math.PI) / 180);
+
+const nodeRect = (p) => ({ left: p.x - NODE_W / 2, right: p.x + NODE_W / 2, top: p.y - NODE_H / 2, bottom: p.y + NODE_H / 2 });
+const boxRect = (b) => ({ left: b.x - b.width / 2, right: b.x + b.width / 2, top: b.y - b.height / 2, bottom: b.y + b.height / 2 });
+const overlaps = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > TOL && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > TOL;
+const contains = (p, q) => q.left >= p.left - TOL && q.right <= p.right + TOL && q.top >= p.top - TOL && q.bottom <= p.bottom + TOL;
+const inside = (r, p) => p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom;
+const segments = (pts) => pts.slice(1).map((b, i) => [pts[i], b]);
+
+// clipLength は線分 a-b のうち矩形 r の中にある部分の長さ (Liang-Barsky)。
+function clipLength(a, b, r) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [
+    [-dx, a.x - r.left],
+    [dx, r.right - a.x],
+    [-dy, a.y - r.top],
+    [dy, r.bottom - a.y],
+  ]) {
+    if (p === 0) {
+      if (q < 0) return 0;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+  }
+  return t1 > t0 ? (t1 - t0) * Math.hypot(dx, dy) : 0;
+}
+
+// bendPoints は点列の中の点のうち、前後の区間の向きが変わる点。
+function bendPoints(pts) {
+  return pts.slice(1, -1).filter((p, i) => {
+    const [a, b] = [pts[i], pts[i + 2]];
+    const cross = (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x);
+    return Math.abs(cross) > 1e-6 * Math.hypot(p.x - a.x, p.y - a.y) * Math.hypot(b.x - p.x, b.y - p.y);
+  });
+}
+
+// foldbackCount は点列の横の進む向きが逆になる回数。横に動かない区間は飛ばす。
+function foldbackCount(pts) {
+  let n = 0;
+  let last = 0;
+  for (const [a, b] of segments(pts)) {
+    const dx = b.x - a.x;
+    if (Math.abs(dx) <= TOL) continue;
+    const sign = Math.sign(dx);
+    if (last !== 0 && sign !== last) n++;
+    last = sign;
+  }
+  return n;
+}
+
+// measure は scene ({ pos: key → ノードの中心, boxes: 枠の key → { x, y, width, height }, edges: [{ before, after, points }] })
+// の指標を返す。どの値も小さいほど良い。
+export function measure(scene) {
+  const nodes = [...scene.pos.values()].map(nodeRect);
+  const frames = [...scene.boxes.values()].map(boxRect);
+  const edges = scene.edges;
+  const pairs = (xs, ok) => xs.reduce((n, p, i) => n + xs.slice(i + 1).filter((q) => ok(p, q)).length, 0);
+
+  const overlap = pairs(nodes, overlaps) + pairs(frames, (p, q) => overlaps(p, q) && !contains(p, q) && !contains(q, p));
+  const crossings = findJumps(
+    edges.map((e) => e.points),
+    { radius: 0, margin: 1 },
+  ).reduce((n, js) => n + js.length, 0);
+
+  let unrelatedFrames = 0;
+  let travel = 0;
+  let foldbacks = 0;
+  let borderBends = 0;
+  let flats = 0;
+  let bends = 0;
+  for (const e of edges) {
+    const ends = [scene.pos.get(e.before), scene.pos.get(e.after)].filter(Boolean);
+    for (const f of frames) {
+      if (ends.some((c) => inside(f, c))) continue;
+      if (segments(e.points).some(([a, b]) => clipLength(a, b, f) > TOL)) unrelatedFrames++;
+    }
+    for (const [a, b] of segments(e.points)) {
+      const dx = Math.abs(b.x - a.x);
+      const dy = Math.abs(b.y - a.y);
+      travel += dx;
+      if (Math.hypot(dx, dy) > 1 && dy < FLAT * dx) flats++;
+    }
+    foldbacks += foldbackCount(e.points);
+    const bent = bendPoints(e.points);
+    bends += bent.length;
+    borderBends += bent.filter((p) => frames.some((f) => p.x >= f.left && p.x <= f.right && (Math.abs(p.y - f.top) < FRAME_PAD || Math.abs(p.y - f.bottom) < FRAME_PAD))).length;
+  }
+
+  const xs = [...nodes.flatMap((r) => [r.left, r.right]), ...frames.flatMap((r) => [r.left, r.right]), ...edges.flatMap((e) => e.points.map((p) => p.x))];
+  const ys = [...nodes.flatMap((r) => [r.top, r.bottom]), ...frames.flatMap((r) => [r.top, r.bottom]), ...edges.flatMap((e) => e.points.map((p) => p.y))];
+  const area = xs.length === 0 ? 0 : Math.round((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)));
+
+  return { overlap, crossings, unrelatedFrames, travel: Math.round(travel), foldbacks, borderBends, flats, bends, area };
+}
+
+// compare は measure の値 a と b を METRICS の順に比べ、最初に差の出た指標で良いほう ("a" か "b") を返す。
+// 全部が同じなら better も metric も null。
+export function compare(a, b) {
+  for (const metric of METRICS) {
+    if (a[metric] < b[metric]) return { better: "a", metric };
+    if (a[metric] > b[metric]) return { better: "b", metric };
+  }
+  return { better: null, metric: null };
+}

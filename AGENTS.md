@@ -62,7 +62,7 @@ task vulncheck                              # govulncheck の symbol モード (
 task typecheck                              # mod の型検査 (tsc)
 task protocol:generate                      # schema を変えたら Go の型と mod の型を作り直す
 task release-verify                         # 隔離した環境で実データの複製に当てる (手元だけ)
-shellcheck hooks/*.sh hooks/lib/*.sh scripts/*.sh tests/lib/*.bash tests/fixtures/fake-go .envrc
+task shellcheck                             # hook、script、bats の helper と代役
 claude plugin validate --strict .           # plugin manifest と hooks.json
 claude plugin validate --strict skills      # skill の frontmatter
 claude plugin validate --strict .claude/skills  # 保守用 skill の frontmatter

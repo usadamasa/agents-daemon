@@ -94,7 +94,7 @@ jobs:
           devshell: base
 
       - name: Run shellcheck
-        run: shellcheck hooks/*.sh hooks/lib/*.sh scripts/*.sh tests/lib/*.bash tests/fixtures/fake-go .envrc
+        run: task shellcheck
 
   plugin-validate:
     name: plugin validate
@@ -196,7 +196,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.models == 'true'
     runs-on: ubuntu-latest
-    # cfg の書き換えで状態数が膨らんだときに 6 時間の既定まで回さない。今の所要は 1 分半ほど
+    # cfg の書き換えで状態数が膨らんだときに 6 時間の既定まで回さない。今の所要は 2 分弱
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1

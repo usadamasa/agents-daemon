@@ -8,36 +8,69 @@ set -euo pipefail
 # TLC は標準モジュールを java.io.tmpdir に展開し、探索の状態を -metadir に書く。どちらも ./tmp 配下にする
 # (sandbox の中では /var/folders に書けない)。TLC の exit code は 0 が反例なし、12 が不変条件の違反、13 が
 # liveness の性質 (PROPERTIES) の違反。
+#
+# cfg は MODEL_CHECK_JOBS 個 (既定は CPU の数) ずつ並列に回す。cfg ごとの結果を results/ に書かせ、全部が
+# 終わってから run 行と突き合わせる。結果の無い cfg は NG にする。
 
 cd "$(dirname "$0")/.."
+self="$PWD/scripts/model-check.sh"
 tmp="$PWD/tmp/tlc"
-mkdir -p "$tmp"
-export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.io.tmpdir=$tmp"
+list="$tmp/list"
+results="$tmp/results"
 
-failed=0
-
-# run <dir> <module> <cfg> <holds|violated>
-run() {
-  local dir=$1 module=$2 cfg=$3 expect=$4 rc=0
-  local log="$tmp/$cfg.log"
-  printf '==> %s/%s (%s)\n' "$dir" "$cfg" "$expect"
-  # TLC は metadir の下に秒単位の時刻の名前でディレクトリを作るので、cfg ごとに分けて同じ秒の衝突を避ける。
-  tlc -metadir "$tmp/states/$cfg" -config "$dir/$cfg" "$dir/$module.tla" >"$log" 2>&1 || rc=$?
+# check <dir> <module> <cfg> <holds|violated> [slow]
+# cfg を 1 つ回し、期待と突き合わせた結果 (ok か ng、秒数、文面) を results/ に書く。並列の worker が呼ぶ。
+check() {
+  local dir=$1 module=$2 cfg=$3 expect=$4 rc=0 verdict=ok message
+  local log="$tmp/$cfg.log" work="$tmp/work/$cfg" jit=""
+  # 探索が数秒の cfg は、C2 の compile に使う CPU のほうが探索より多い (全体の CPU 時間が 342 秒から 261 秒に減る)。
+  # 探索の長い cfg は C2 が無いと遅くなる (RexWatch.cfg が 48 秒から 67 秒) ので付けない。
+  if [ "${5:-}" != slow ]; then
+    jit=" -XX:TieredStopAtLevel=1"
+  fi
+  # 展開先を cfg ごとに分ける。同じ場所へ展開すると、並列の JVM が展開の途中のファイルを読んで parse に失敗する。
+  # TLC が metadir の下に作る時刻の名前のディレクトリも、前回の分をここで消す。
+  rm -rf "$work"
+  mkdir -p "$work"
+  SECONDS=0
+  # 既定の GC は CPU の数だけスレッドを持ち、並列の JVM どうしで CPU を取り合う (8 並列で全体が 2 倍遅くなった)。
+  JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.io.tmpdir=$work -XX:ParallelGCThreads=1$jit" \
+    tlc -metadir "$work/states" -config "$dir/$cfg" "$dir/$module.tla" >"$log" 2>&1 || rc=$?
   case "$expect:$rc" in
     holds:0)
-      printf '    反例なし (%s)\n' "$(awk '/^[0-9]+ states generated/ {print $1, "states,", $4, "distinct"}' "$log")"
+      message="反例なし ($(awk '/^[0-9]+ states generated/ {print $1, "states,", $4, "distinct"}' "$log"))"
       ;;
     violated:12)
-      printf '    反例あり (%s、trace は %s)\n' "$(awk '/^Error: Invariant/ {print $3}' "$log")" "$log"
+      message="反例あり ($(awk '/^Error: Invariant/ {print $3}' "$log")、trace は $log)"
       ;;
     violated:13)
-      printf '    反例あり (liveness、trace は %s)\n' "$log"
+      message="反例あり (liveness、trace は $log)"
       ;;
     *)
-      printf '    NG: exit %s (期待 %s)。log: %s\n' "$rc" "$expect" "$log"
-      failed=1
+      verdict=ng
+      message="exit $rc (期待 $expect)。log: $log"
       ;;
   esac
+  printf '%s\t%s\t%s\n' "$verdict" "$SECONDS" "$message" >"$results/$cfg"
+  printf '==> %s/%s (%s、%ss)\n    %s\n' "$dir" "$cfg" "$expect" "$SECONDS" "$message"
+}
+
+if [ "${1:-}" = --check ]; then
+  shift
+  check "$@"
+  exit 0
+fi
+
+rm -rf "$results"
+mkdir -p "$results"
+: >"$list"
+
+# run <dir> <module> <cfg> <holds|violated> [slow]
+# 回す cfg を一覧に足す。slow は探索が長い (5 秒以上の) cfg に付ける。付けた cfg は先に起こし
+# (後ろで起こすと、ほかが終わった後にその 1 つを待つ)、JIT を C1 で止めない。
+run() {
+  # slow の無い行は - で埋める。行末が空白だと、xargs -L が次の行とつなげて 1 回の呼び出しにする。
+  printf '%s %s %s %s %s\n' "$1" "$2" "$3" "$4" "${5:--}" >>"$list"
 }
 
 run models/handoff Handoff Handoff.cfg holds
@@ -45,7 +78,7 @@ run models/handoff Handoff Handoff.cfg holds
 run models/handoff Handoff HandoffSplit.cfg violated
 run models/handoff TaskLog TaskLog.cfg holds
 # 選ぶのと told に足すのを 1 回の update で行い、compact で told を空にする形 (hooks/notice.ts)。
-run models/handoff FileNotice FileNotice.cfg holds
+run models/handoff FileNotice FileNotice.cfg holds slow
 # told を読んでから別のステップで書くと、並列の Read が同じメモを 2 回添える (AtMostOnce の反例)。
 run models/handoff FileNotice FileNoticeRace.cfg violated
 # compact の後も told が残ると、compact の前に伝えたメモを model が忘れたまま伝え直さない (Informed の反例)。
@@ -79,11 +112,11 @@ run models/rexlist PaneList PaneList.cfg holds
 # session_not_found を全列挙の失敗にすると、session を閉じただけで失敗する (FailOnlyWhenDown の反例)。
 run models/rexlist PaneList PaneListNoSkip.cfg violated
 # 購読を張ってから全列挙し、全列挙と Fill の後に Sync の seq まで当ててから見せる。liveness も見る。
-run models/rexwatch RexWatch RexWatch.cfg holds
+run models/rexwatch RexWatch RexWatch.cfg holds slow
 # rex が Sync の seq までの event を欠くと、cache が rex に追いつかない (CatchesUp の反例)。
 run models/rexwatch RexWatch RexWatchLossy.cfg violated
 # 同じく、Fill の後の drain が w.mu を持ったまま待ち続ける (MutexReleased の反例)。
-run models/rexwatch RexWatch RexWatchLossyStall.cfg violated
+run models/rexwatch RexWatch RexWatchLossyStall.cfg violated slow
 # 全列挙の直後に公開すると、全列挙より古い event が公開した cache に当たる (NoRegress の反例)。
 run models/rexwatch RexWatch RexWatchNoSnapshotSync.cfg violated
 # Fill で埋めてすぐ w.mu を離すと、Fill より古い event が公開した cache に当たる (NoRegress の反例)。
@@ -91,7 +124,7 @@ run models/rexwatch RexWatch RexWatchNoFillSync.cfg violated
 # 全列挙の後に購読を張ると、間の変化を取りこぼす (CatchesUp の反例)。
 run models/rexwatch RexWatch RexWatchSnapshotFirst.cfg violated
 # daemon の起動と停止。tick を回す daemon は lock で 1 つに絞られる (lock を取れた process だけが PID ファイルを書く)。
-run models/daemonlife DaemonLife DaemonLifeNow.cfg holds
+run models/daemonlife DaemonLife DaemonLifeNow.cfg holds slow
 # stop が lock の外で PID ファイルを消すと、起動した daemon の PID ファイルを消す (PidFileNamesDaemon の反例)。
 run models/daemonlife DaemonLife DaemonLifeStaleRemove.cfg violated
 # stop が signal 0 だけで生存を読むと、使い回された pid の process へ SIGTERM を送る (SignalOnlyWriter の反例)。
@@ -99,7 +132,7 @@ run models/daemonlife DaemonLife DaemonLifePidReuse.cfg violated
 # --ensure と入れ替わりが lock を離してから子を起こすと、その間の stop が成功で返る (StopMeansStopped の反例)。
 run models/daemonlife DaemonLife DaemonLifeStopGap.cfg violated
 # lock の中で PID ファイルを消し、PID ファイルの process の印を比べ、lock を子へ継がせる手順を全部入れた形。stop の生存の判定と kill の間に pid が使い回されない前提で成り立つ。
-run models/daemonlife DaemonLife DaemonLifeFixed.cfg holds
+run models/daemonlife DaemonLife DaemonLifeFixed.cfg holds slow
 # 全部入れた形から、lock の中で PID ファイルを消す手順を外す (PidFileNamesDaemon の反例)。
 run models/daemonlife DaemonLife DaemonLifeFixedNoLock.cfg violated
 # 同じく、PID ファイルの process の印の比べを外す (SignalOnlyWriter の反例)。
@@ -298,5 +331,39 @@ run models/reapcount ReapCount ReapCountSpawnLock.cfg holds
 run models/reapcount ReapCount ReapCountLockUser.cfg violated
 # rex が「block の数が今も同じなら閉じる」を 1 回で受ける形 (rex に無い操作)。
 run models/reapcount ReapCount ReapCountAtomic.cfg holds
+
+jobs=${MODEL_CHECK_JOBS:-$(getconf _NPROCESSORS_ONLN)}
+failed=0
+SECONDS=0
+{
+  awk '$5 == "slow"' "$list"
+  awk '$5 != "slow"' "$list"
+} | xargs -P "$jobs" -L 1 "$self" --check || failed=1
+
+elapsed=$SECONDS
+total=0
+ng=0
+times="$tmp/times"
+: >"$times"
+while read -r dir _ cfg _; do
+  total=$((total + 1))
+  if [ -e "$results/$cfg" ]; then
+    IFS=$'\t' read -r verdict seconds message <"$results/$cfg"
+    printf '%s %s\n' "$seconds" "$cfg" >>"$times"
+  else
+    verdict=ng
+    message="結果が無い (worker が途中で終わった)"
+  fi
+  if [ "$verdict" != ok ]; then
+    printf 'NG: %s/%s: %s\n' "$dir" "$cfg" "$message"
+    ng=$((ng + 1))
+    failed=1
+  fi
+done <"$list"
+
+# slow を付ける cfg を見直せるよう、時間のかかった cfg を出す。
+printf '時間のかかった cfg:\n'
+sort -rn "$times" | head -n 5 | awk '{printf "    %ss %s\n", $1, $2}'
+printf '%s cfg、NG %s、%ss (並列 %s)\n' "$total" "$ng" "$elapsed" "$jobs"
 
 exit "$failed"

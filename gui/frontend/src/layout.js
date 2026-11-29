@@ -248,7 +248,28 @@ function pairCrossings(g, left, right) {
 // 枠の key → { x, y, width, height } (中心と大きさ)、全体の width、height、辺の経路を持つ dagre の graph。
 // 待ちの輪の辺は段が下へ進まない (輪の両端をバイナリが同じ段か逆の段に数える)。rankByDepth の段で dagre に渡すと
 // layout が落ちるので、段が下へ進む辺だけを dagre に渡し、残り (back) は箱の中心どうしを結ぶ点列で返す。
+// 辺のある箱と同じ区切りにいる辺の無い箱は、区切りの外へ出せないので isolateToEnd では端へ寄らない。一度配置して、
+// 同じ段で左右を辺のある箱に挟まれたものだけを区切りのいちばん下の段 (区切りの辺のある箱の最も深い段) へ沈め、
+// 配置し直す。挟まれていない箱まで沈めると、区切りが横に広がって図全体の並びが組み替わる (配置の評価で、人は
+// 沈めない配置を選んだ)。
 export function layout(tree, links, depth) {
+  const first = place(tree, links, depth);
+  const linked = new Set(links.flatMap((l) => [l.before, l.after]));
+  const deepest = new Map();
+  for (const [k, f] of tree.parentOf) if (linked.has(k)) deepest.set(f, Math.max(deepest.get(f) ?? 0, depth.get(k) ?? 0));
+  const flanked = (k) => {
+    const c = first.pos.get(k);
+    const row = [...first.pos].filter(([o, p]) => linked.has(o) && Math.abs(p.y - c.y) < NODE_H / 2).map(([, p]) => p.x);
+    return row.some((x) => x < c.x) && row.some((x) => x > c.x);
+  };
+  const sunk = [...tree.parentOf].filter(([k, f]) => !linked.has(k) && deepest.has(f) && deepest.get(f) !== (depth.get(k) ?? 0) && flanked(k));
+  if (sunk.length === 0) return first;
+  const moved = new Map(depth);
+  for (const [k, f] of sunk) moved.set(k, deepest.get(f));
+  return place(tree, links, moved);
+}
+
+function place(tree, links, depth) {
   const connected = tree.nodes;
   const g = new dagre.graphlib.Graph({ compound: true });
   g.setGraph({ rankdir: "TB", ranker: rankByDepth(depth), nodesep: GAP_X, ranksep: GAP_Y, marginx: MARGIN_X, marginy: MARGIN_Y });

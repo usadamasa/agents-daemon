@@ -6,11 +6,19 @@ import { FRAME_PAD, NODE_H, NODE_W } from "./layout.js";
 
 // METRICS は compare が比べる順。前ほど読み手への害が大きい。無関係な枠の横切りを横の移動量より上に置くのは、
 // 意味を持つ枠を通る辺が「枠の境界を越える流れ」に読まれるため (Fuhrmann 2012 の順とは逆。人の評価で決め直す)。
-export const METRICS = ["overlap", "crossings", "unrelatedFrames", "travel", "foldbacks", "borderBends", "flats", "bends", "area"];
+// 辺が無関係な箱の上を通る形 (nodeHits) は箱どうしの重なりと同じく読み手が箱の中身を読めなくなるので、交差より上に置く。
+// 寝て入る辺の数 (slantEntries) は measure が返すが、文献に定義が無いので比べる順には入れない。
+export const METRICS = ["overlap", "nodeHits", "crossings", "unrelatedFrames", "travel", "foldbacks", "borderBends", "flats", "bends", "area"];
+
+// CONTINUOUS は差が RELATIVE 以内なら同じとみなす連続値の指標。px の差で決着させると、下の指標が効かなくなる。
+// 5% は仮の値で、人の評価の「同じ」の判定から決め直す。
+const CONTINUOUS = new Set(["travel", "area"]);
+const RELATIVE = 0.05;
 
 const TOL = 0.5;
-// FLAT は水平に近いとみなす区間の傾き (15 度)。
+// FLAT は水平に近いとみなす区間の傾き (15 度)。SLANT は縦から寝ているとみなす最後の区間の傾き (30 度)。
 const FLAT = Math.tan((15 * Math.PI) / 180);
+const SLANT = Math.tan((30 * Math.PI) / 180);
 
 const nodeRect = (p) => ({ left: p.x - NODE_W / 2, right: p.x + NODE_W / 2, top: p.y - NODE_H / 2, bottom: p.y + NODE_H / 2 });
 const boxRect = (b) => ({ left: b.x - b.width / 2, right: b.x + b.width / 2, top: b.y - b.height / 2, bottom: b.y + b.height / 2 });
@@ -79,6 +87,8 @@ export function measure(scene) {
     { radius: 0, margin: 1 },
   ).reduce((n, js) => n + js.length, 0);
 
+  let nodeHits = 0;
+  let slantEntries = 0;
   let unrelatedFrames = 0;
   let travel = 0;
   let foldbacks = 0;
@@ -87,6 +97,12 @@ export function measure(scene) {
   let bends = 0;
   for (const e of edges) {
     const ends = [scene.pos.get(e.before), scene.pos.get(e.after)].filter(Boolean);
+    for (const [key, c] of scene.pos) {
+      if (key === e.before || key === e.after) continue;
+      if (segments(e.points).some(([a, b]) => clipLength(a, b, nodeRect(c)) > TOL)) nodeHits++;
+    }
+    const [p, q] = e.points.slice(-2);
+    if (Math.abs(q.x - p.x) > SLANT * Math.abs(q.y - p.y)) slantEntries++;
     for (const f of frames) {
       if (ends.some((c) => inside(f, c))) continue;
       if (segments(e.points).some(([a, b]) => clipLength(a, b, f) > TOL)) unrelatedFrames++;
@@ -107,13 +123,14 @@ export function measure(scene) {
   const ys = [...nodes.flatMap((r) => [r.top, r.bottom]), ...frames.flatMap((r) => [r.top, r.bottom]), ...edges.flatMap((e) => e.points.map((p) => p.y))];
   const area = xs.length === 0 ? 0 : Math.round((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)));
 
-  return { overlap, crossings, unrelatedFrames, travel: Math.round(travel), foldbacks, borderBends, flats, bends, area };
+  return { overlap, nodeHits, crossings, unrelatedFrames, travel: Math.round(travel), foldbacks, borderBends, flats, bends, area, slantEntries };
 }
 
 // compare は measure の値 a と b を METRICS の順に比べ、最初に差の出た指標で良いほう ("a" か "b") を返す。
 // 全部が同じなら better も metric も null。
 export function compare(a, b) {
   for (const metric of METRICS) {
+    if (CONTINUOUS.has(metric) && Math.abs(a[metric] - b[metric]) <= RELATIVE * Math.max(a[metric], b[metric])) continue;
     if (a[metric] < b[metric]) return { better: "a", metric };
     if (a[metric] > b[metric]) return { better: "b", metric };
   }

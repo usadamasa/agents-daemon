@@ -26,7 +26,7 @@ node gui/frontend/scripts/quality.mjs
 図ごとに「同じ」「良くなった (指標)」「悪くなった (指標)」と、値の変わった指標を出す。括弧の指標は、
 `compare` が勝ち負けを決めた最上位の指標になる。比べる順は `quality.js` の `METRICS` が持つ。
 横の移動量 (`travel`) と面積 (`area`) は差が 5% 以内なら同じとみなし、次の指標へ進む。
-`slantEntries` (縦から 30 度より寝て箱へ入る辺) は値だけで、勝ち負けには使わない。
+`slantEntries` は縦から 30 度より寝て箱へ入る辺の数。
 
 測る図は `gui/frontend/test/quality-cases.js` の `cases` にある。
 

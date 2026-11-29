@@ -7,8 +7,9 @@ import { FRAME_PAD, NODE_H, NODE_W } from "./layout.js";
 // METRICS は compare が比べる順。前ほど読み手への害が大きい。無関係な枠の横切りを横の移動量より上に置くのは、
 // 意味を持つ枠を通る辺が「枠の境界を越える流れ」に読まれるため (Fuhrmann 2012 の順とは逆。人の評価で決め直す)。
 // 辺が無関係な箱の上を通る形 (nodeHits) は箱どうしの重なりと同じく読み手が箱の中身を読めなくなるので、交差より上に置く。
-// 寝て入る辺の数 (slantEntries) は measure が返すが、文献に定義が無いので比べる順には入れない。
-export const METRICS = ["overlap", "nodeHits", "crossings", "unrelatedFrames", "travel", "foldbacks", "borderBends", "flats", "bends", "area"];
+// 寝て入る辺の数 (slantEntries) は横の移動量より上に置く。人の目隠しの判定 (fixtures/quality/judgments.json) で、
+// 横が長くなり折れが増えても縦で入る配置が選ばれた。
+export const METRICS = ["overlap", "nodeHits", "crossings", "unrelatedFrames", "slantEntries", "travel", "foldbacks", "borderBends", "flats", "bends", "area"];
 
 // CONTINUOUS は差が RELATIVE 以内なら同じとみなす連続値の指標。px の差で決着させると、下の指標が効かなくなる。
 // 5% は仮の値で、人の評価の「同じ」の判定から決め直す。

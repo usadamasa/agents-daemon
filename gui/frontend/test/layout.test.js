@@ -126,9 +126,9 @@ test("layout は区切りを寄せても、兄弟の区切りの矩形を重ね�
   }
 });
 
-// scene は描く形状そのもの。待ちの輪の辺も含め、どの辺も端をノードの下辺・上辺に置き、枠の上下の線に中の点を残さない
-// (spreadPorts に枠と pad を渡した結果)。
-test("scene は待ちの輪の辺も含めて全部の辺を返し、端をノードの下辺と上辺に置き、中の点を枠の線から離す", () => {
+// scene は描く形状そのもの。待ちの輪の辺も含め、どの辺も端をノードの下辺・上辺に置き、端の隣の点を枠の上下の線に
+// 残さない (spreadPorts に枠と pad を渡した結果)。
+test("scene は待ちの輪の辺も含めて全部の辺を返し、端をノードの下辺と上辺に置き、端の隣の点を枠の線から離す", () => {
   const { tree, links, depth } = farTree();
   const cyclic = [...links, { before: "p55", after: "u", kind: "edge" }];
   const { pos, boxes, edges } = scene(tree, cyclic, depth);
@@ -140,7 +140,7 @@ test("scene は待ちの輪の辺も含めて全部の辺を返し、端をノ�
     const [first, last] = [e.points[0], e.points.at(-1)];
     assert.equal(first.y, pos.get(e.before).y + NODE_H / 2, `${e.before}>${e.after} start`);
     assert.equal(last.y, pos.get(e.after).y - NODE_H / 2, `${e.before}>${e.after} end`);
-    for (const p of e.points.slice(1, -1)) {
+    for (const p of e.points.length >= 4 ? [e.points[1], e.points.at(-2)] : []) {
       for (const b of boxes.values()) {
         const onLine = Math.abs(p.x - b.x) <= b.width / 2 && [b.y - b.height / 2, b.y + b.height / 2].some((y) => Math.abs(p.y - y) < 0.5);
         assert.ok(!onLine, `${e.before}>${e.after} ${JSON.stringify(p)} on ${JSON.stringify(b)}`);

@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026.1129.3](https://github.com/usadamasa/agents-daemon/compare/2026.1129.2...2026.1129.3) - 2026-11-29
+
+### Features
+- 依存図: Draft の PR でも CI が走っている間は印を跳ねさせる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/806
+
 ## [2026.1129.2](https://github.com/usadamasa/agents-daemon/compare/2026.1129.1...2026.1129.2) - 2026-11-29
 
 ### Bug Fixes

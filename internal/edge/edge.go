@@ -4,7 +4,7 @@
 //
 //	edges/<id>.json       1 本 1 ファイル
 //	edges/<id>.declined   人が消した pr → sid の組。Anchor が導き直さない (#576)
-//	edges/.lock           Add、Remove、Sweep、Bind、Anchor、Unanchor、Prune を直列にするロック
+//	edges/.lock           Add、Remove、Sweep、Withdraw、Bind、Anchor、Unanchor、Prune を直列にするロック
 //
 // 辺は「before が済まないと after を始められない」を表す。端点は参照 (ref の Ref のうち todo: 以外) と、
 // その作業の cwd から求めた repo (依存図の repo と同じ鍵) を持つ。
@@ -50,7 +50,7 @@ import (
 // 渡す側が登録し直すと数え直す。
 const Retention = 7 * 24 * time.Hour
 
-// lockFile は edges/ で Add、Remove、Sweep、Bind、Anchor、Unanchor、Prune を直列にするロック。
+// lockFile は edges/ で Add、Remove、Sweep、Withdraw、Bind、Anchor、Unanchor、Prune を直列にするロック。
 const lockFile = ".lock"
 
 // sessionPrefix は結びつける前のセッションの参照の種類。
@@ -154,13 +154,24 @@ func (s Store) Remove(before, after Endpoint) (Removed, error) {
 // (呼び手が読んだ後に Anchor が印を付け直した辺も残す)。「導かない」は記録しない。手順の性質は models/prlink の
 // KeepDerived と SweepLocked が持つ。
 func (s Store) Sweep(before, after Endpoint) (Removed, error) {
+	return s.removeIf(before, after, false)
+}
+
+// Withdraw は取りやめた PR から導いた辺を消す daemon の掃除。edges/.lock の中で辺を読み直し、導いた辺だけを消す
+// (人の辺は付け替えるか外すまで残す)。「導かない」は記録しない。手順の性質は models/prlink の NoDroppedDerived が持つ。
+func (s Store) Withdraw(before, after Endpoint) (Removed, error) {
+	return s.removeIf(before, after, true)
+}
+
+// removeIf は辺を、導いた印が derived と同じときだけ消す。「導かない」は記録しない。
+func (s Store) removeIf(before, after Endpoint, derived bool) (Removed, error) {
 	removed := Removed{ID: edgeID(before.Ref, after.Ref)}
 	if s.Dir == "" {
 		return removed, nil
 	}
 	err := s.locked(func(dir string) error {
 		existing, found := s.match(dir, before.Ref, after.Ref)
-		if !found || existing.Derived {
+		if !found || existing.Derived != derived {
 			return nil
 		}
 		removed.ID = existing.ID

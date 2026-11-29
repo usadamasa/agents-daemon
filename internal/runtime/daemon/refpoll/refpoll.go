@@ -153,7 +153,7 @@ func (p *Poller) anchor(edges []edge.Edge, cached map[string]refstate.Record, no
 	candidates := p.candidates(edges, cached)
 	records := p.issuers()
 	issued := foldRefs(records)
-	alone := lonePRs(edges, records)
+	alone := lonePRs(edges, records, dropped(cached))
 	var live []Session
 	if len(candidates) > 0 || len(alone) > 0 {
 		live = p.sessions()
@@ -184,10 +184,24 @@ func (p *Poller) anchor(edges []edge.Edge, cached map[string]refstate.Record, no
 	}
 }
 
-// lonePRs は PR を出した記録にある PR のうち、どの辺の端点にも無いもの。綴りは記録のもので、大文字小文字だけが
-// 違う参照は 1 つにまとめる。
-func lonePRs(edges []edge.Edge, records map[string][]Session) []string {
+// dropped は写しが取りやめの参照の鍵 (小文字)。
+func dropped(cached map[string]refstate.Record) map[string]bool {
+	out := map[string]bool{}
+	for key, rec := range cached {
+		if rec.State == refstate.StateDropped {
+			out[strings.ToLower(key)] = true
+		}
+	}
+	return out
+}
+
+// lonePRs は PR を出した記録にある PR のうち、どの辺の端点にも無く、写しが取りやめでないもの。綴りは記録のもので、
+// 大文字小文字だけが違う参照は 1 つにまとめる。
+func lonePRs(edges []edge.Edge, records map[string][]Session, skip map[string]bool) []string {
 	seen := map[string]bool{}
+	for key := range skip {
+		seen[key] = true
+	}
 	for _, e := range edges {
 		seen[strings.ToLower(e.Before.Ref)] = true
 		seen[strings.ToLower(e.After.Ref)] = true
@@ -261,7 +275,8 @@ func (p *Poller) issuer(pr string, rec refstate.Record, issued, live []Session, 
 	return matched[0], "branch " + rec.HeadBranch, true
 }
 
-// candidates は導く候補の PR: 写しが head branch を持ち、辺の端点にあり、その PR から導いた辺が無いもの。
+// candidates は導く候補の PR: 写しが head branch を持って取りやめでなく、辺の端点にあり、その PR から導いた辺が
+// 無いもの。
 func (p *Poller) candidates(edges []edge.Edge, cached map[string]refstate.Record) []string {
 	derived := map[string]bool{}
 	for _, e := range edges {
@@ -273,7 +288,7 @@ func (p *Poller) candidates(edges []edge.Edge, cached map[string]refstate.Record
 	var prs []string
 	for _, e := range edges {
 		for _, pr := range []string{e.Before.Ref, e.After.Ref} {
-			if seen[pr] || derived[strings.ToLower(pr)] || cached[pr].HeadBranch == "" {
+			if seen[pr] || derived[strings.ToLower(pr)] || cached[pr].HeadBranch == "" || cached[pr].State == refstate.StateDropped {
 				continue
 			}
 			if it, ok := ref.ParseItem(pr); ok && it.Kind == "pr" {
@@ -348,13 +363,19 @@ func (p *Poller) due(edges []edge.Edge, mentions []mention.Mention, cached map[s
 // (閉じた参照は引き直さないため、変わったときだけだと残り続ける。models/refstate の EdgeRemoved)。
 // PR からそれを出したセッションへ導いた辺は残し、マージ後も PR をセッションにつないでおく。edges は tick の始めに
 // 読んだ辺なので、導いた印の有無は edge の Sweep が edges/.lock の中で読み直す (models/prlink の SweepLocked)。
+// 取りやめた PR から導いた辺は消す。出したセッションの作業が取りやめの PR に止められて見えないようにする
+// (models/prlink の NoDroppedDerived)。
 func (p *Poller) sweep(edges []edge.Edge, cached map[string]refstate.Record) {
 	for _, e := range edges {
 		state := cached[e.Before.Ref].State
-		if !refstate.Done(state) || e.Derived {
+		remove := p.edges.Sweep
+		switch {
+		case e.Derived && state == refstate.StateDropped:
+			remove = p.edges.Withdraw
+		case !refstate.Done(state) || e.Derived:
 			continue
 		}
-		removed, err := p.edges.Sweep(e.Before, e.After)
+		removed, err := remove(e.Before, e.After)
 		if err != nil {
 			p.log.Logf("辺 %s を消せません: %v", e.ID, err)
 			continue

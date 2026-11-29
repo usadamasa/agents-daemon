@@ -1,0 +1,663 @@
+{
+  "history-767-two": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 16170,
+      "felt": 7,
+      "choiceMs": 5416,
+      "at": "2026-11-29T01:43:32.805Z",
+      "seed": 620237365
+    }
+  ],
+  "synthetic-far-bend-off-line": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 11363,
+      "felt": 1,
+      "choiceMs": 69219,
+      "at": "2026-11-29T01:45:02.302Z",
+      "seed": 620237365
+    }
+  ],
+  "synthetic-far-vertical-entry": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 6450,
+      "felt": 3,
+      "choiceMs": 15698,
+      "at": "2026-11-29T01:45:38.851Z",
+      "seed": 620237365
+    }
+  ],
+  "history-760-crossed": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 7529,
+      "felt": 7,
+      "choiceMs": 7933,
+      "at": "2026-11-29T01:46:10.231Z",
+      "seed": 620237365
+    }
+  ],
+  "history-767-frames": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5066,
+      "felt": 7,
+      "choiceMs": 7535,
+      "at": "2026-11-29T01:46:25.564Z",
+      "seed": 620237365
+    }
+  ],
+  "repeat-history-766-far": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 7898,
+      "felt": 5,
+      "choiceMs": 19480,
+      "at": "2026-11-29T01:47:08.362Z",
+      "seed": 620237365
+    }
+  ],
+  "history-760-crossed-lone": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 6616,
+      "felt": 6,
+      "choiceMs": 7102,
+      "at": "2026-11-29T01:47:27.750Z",
+      "seed": 620237365
+    }
+  ],
+  "history-766-far": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 18564,
+      "felt": 5,
+      "choiceMs": 10268,
+      "at": "2026-11-29T01:48:06.795Z",
+      "seed": 620237365
+    }
+  ],
+  "history-755-out": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5599,
+      "felt": 5,
+      "choiceMs": 1946,
+      "at": "2026-11-29T01:48:22.364Z",
+      "seed": 620237365
+    }
+  ],
+  "history-767-far": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 8481,
+      "felt": 6,
+      "choiceMs": 24799,
+      "at": "2026-11-29T01:49:00.263Z",
+      "seed": 620237365
+    }
+  ],
+  "history-758-s1": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 4899,
+      "felt": 7,
+      "choiceMs": 3433,
+      "at": "2026-11-29T01:49:12.646Z",
+      "seed": 620237365
+    }
+  ],
+  "repeat-history-760-crossed": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 6916,
+      "felt": 7,
+      "choiceMs": 241664,
+      "at": "2026-11-29T01:53:29.795Z",
+      "seed": 620237365
+    }
+  ],
+  "conflict-travel-bends": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 10397,
+      "felt": 7,
+      "choiceMs": 35165,
+      "at": "2026-11-29T01:54:17.875Z",
+      "seed": 620237365
+    }
+  ],
+  "history-767-crossed": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 6418,
+      "felt": 7,
+      "choiceMs": 11534,
+      "at": "2026-11-29T01:54:39.777Z",
+      "seed": 620237365
+    }
+  ],
+  "history-755-in": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 7785,
+      "felt": 5,
+      "choiceMs": 6546,
+      "at": "2026-11-29T01:55:00.261Z",
+      "seed": 620237365
+    }
+  ],
+  "conflict-crossings-travel": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 14317,
+      "felt": 5,
+      "choiceMs": 11650,
+      "at": "2026-11-29T01:55:29.910Z",
+      "seed": 620237365
+    }
+  ],
+  "conflict-travel-bends-mid": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 10019,
+      "felt": 7,
+      "choiceMs": 21631,
+      "at": "2026-11-29T02:11:54.947Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4-corner-only": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 4448,
+      "felt": 7,
+      "choiceMs": 10919,
+      "at": "2026-11-29T02:12:13.099Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-travel-bends-2.5x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 5110,
+      "felt": 7,
+      "choiceMs": 4784,
+      "at": "2026-11-29T02:12:25.581Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5117,
+      "felt": 7,
+      "choiceMs": 5784,
+      "at": "2026-11-29T02:12:41.247Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-fan5-extreme": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 7719,
+      "felt": 7,
+      "choiceMs": 6934,
+      "at": "2026-11-29T02:12:57.845Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4-angle-only": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 2801,
+      "felt": 7,
+      "choiceMs": 2920,
+      "at": "2026-11-29T02:13:05.548Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4-extreme": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 4035,
+      "felt": 7,
+      "choiceMs": 4933,
+      "at": "2026-11-29T02:13:17.362Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-far-all-upright": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5133,
+      "felt": 6,
+      "choiceMs": 16700,
+      "at": "2026-11-29T02:13:48.994Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-extreme": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 2152,
+      "felt": 7,
+      "choiceMs": 1966,
+      "at": "2026-11-29T02:13:54.946Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-mild": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2700,
+      "felt": 7,
+      "choiceMs": 3218,
+      "at": "2026-11-29T02:14:02.897Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-travel-bends-1.5x": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3396,
+      "felt": 7,
+      "choiceMs": 6416,
+      "at": "2026-11-29T02:14:15.197Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-fan3": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 4135,
+      "felt": 7,
+      "choiceMs": 3149,
+      "at": "2026-11-29T02:14:24.830Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-travel-bends-4x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3813,
+      "felt": 7,
+      "choiceMs": 4765,
+      "at": "2026-11-29T02:14:35.711Z",
+      "seed": 621721901
+    }
+  ],
+  "repeat-conflict-travel-bends": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 7884,
+      "felt": 7,
+      "choiceMs": 26476,
+      "at": "2026-11-29T02:15:15.541Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-travel-bends-1.6x": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3597,
+      "felt": 7,
+      "choiceMs": 16050,
+      "at": "2026-11-29T02:20:45.344Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-1.8x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 4169,
+      "felt": 7,
+      "choiceMs": 41774,
+      "at": "2026-11-29T02:21:33.632Z",
+      "comments": [
+        {
+          "side": "a",
+          "x": 170,
+          "y": 351,
+          "text": "右の線がジグザグしてることよりも､左の図全体が横長なのが気になる｡"
+        }
+      ],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-2.0x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 3124,
+      "felt": 7,
+      "choiceMs": 3846,
+      "at": "2026-11-29T02:21:43.456Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-2.2x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2837,
+      "felt": 7,
+      "choiceMs": 3067,
+      "at": "2026-11-29T02:21:51.359Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-2.4x": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3433,
+      "felt": 7,
+      "choiceMs": 9149,
+      "at": "2026-11-29T02:22:06.093Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "repeat-synthetic-travel-bends-1.5x": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5432,
+      "felt": 7,
+      "choiceMs": 3933,
+      "at": "2026-11-29T02:22:17.193Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "repeat-synthetic-travel-bends-2.5x": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3952,
+      "felt": 7,
+      "choiceMs": 1980,
+      "at": "2026-11-29T02:22:25.789Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-aspect-4-chains": [
+    {
+      "human": "same",
+      "shape": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 9466,
+      "felt": 7,
+      "choiceMs": 15114,
+      "at": "2026-11-29T02:30:07.721Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-6-chains": [
+    {
+      "human": "same",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 8531,
+      "felt": 7,
+      "choiceMs": 22471,
+      "at": "2026-11-29T02:30:41.591Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-8-chains": [
+    {
+      "human": "same",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 8081,
+      "felt": 7,
+      "choiceMs": 8084,
+      "at": "2026-11-29T02:31:00.557Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-tall": [
+    {
+      "human": "same",
+      "shape": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 10097,
+      "felt": 7,
+      "choiceMs": 11116,
+      "at": "2026-11-29T02:31:29.805Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-12-chains-extreme": [
+    {
+      "human": "same",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 13551,
+      "felt": 7,
+      "choiceMs": 15014,
+      "at": "2026-11-29T02:32:00.271Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "conflict-aspect-real": [
+    {
+      "human": "same",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5300,
+      "felt": 7,
+      "choiceMs": 82133,
+      "at": "2026-11-29T02:33:29.923Z",
+      "comments": [
+        {
+          "side": "b",
+          "x": 1791,
+          "y": 92,
+          "text": "左だとFはどことも依存がない割にど真ん中にあるのが気に入らない｡ 孤立してるなら孤立してる風に見えて欲しい｡そういう意味で右の方が好ましい｡"
+        }
+      ],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-corner-upright": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 10075,
+      "felt": 7,
+      "choiceMs": 11423,
+      "at": "2026-11-29T02:38:33.928Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-isolated-in-fan-extreme": [
+    {
+      "human": "b",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2160,
+      "felt": 7,
+      "choiceMs": 20599,
+      "at": "2026-11-29T02:39:03.619Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "repeat-conflict-aspect-real": [
+    {
+      "human": "b",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5880,
+      "felt": 7,
+      "choiceMs": 14832,
+      "at": "2026-11-29T02:39:26.916Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-isolated-gap": [
+    {
+      "human": "same",
+      "shape": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 3920,
+      "felt": 7,
+      "choiceMs": 7048,
+      "at": "2026-11-29T02:39:40.364Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-corner-extreme": [
+    {
+      "human": "b",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2338,
+      "felt": 7,
+      "choiceMs": 8767,
+      "at": "2026-11-29T02:39:53.817Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-corner-slant": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 1725,
+      "felt": 7,
+      "choiceMs": 5454,
+      "at": "2026-11-29T02:40:03.704Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-corner-fan-ports": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": false,
+      "tracedSide": "a",
+      "traceMs": 3428,
+      "felt": 7,
+      "choiceMs": 18460,
+      "at": "2026-11-29T02:40:27.648Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-isolated-middle-vs-end": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 5081,
+      "felt": 7,
+      "choiceMs": 9606,
+      "at": "2026-11-29T02:40:44.696Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 // 線のある図の配置。dagre で箱と枠と辺の経路を決める。段はバイナリが数えた depth をそのまま使う。
 import * as dagre from "./vendor/dagre.esm.js";
-import { fitEdges } from "./ports.js";
+import { fitEdges, spreadPorts } from "./ports.js";
 
 export const NODE_W = 240;
 export const NODE_H = 72;
@@ -248,4 +248,13 @@ export function layout(tree, links, depth) {
     return { ...l, points: [{ x: a.x, y: a.y }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { x: b.x, y: b.y }] };
   });
   return { g, pos, boxes, back, width: g.graph().width, height: g.graph().height };
+}
+
+// scene は線のある図の描く形状 (ノードの中心、枠の矩形、端を置き直した辺の点列、全体の大きさ) を返す。描画と配置の
+// 評価 (quality.js) が同じ形状を見るよう、DOM に触れずに組む。edges は links のうち描く辺で、links の項目に points を足したもの。
+export function scene(tree, links, depth) {
+  const { g, pos, boxes, back, width, height } = layout(tree, links, depth);
+  const drawn = [...links.filter((l) => g.hasEdge(l.before, l.after)).map((l) => ({ ...l, points: g.edge(l.before, l.after).points })), ...back];
+  const edges = spreadPorts(drawn, pos, NODE_W, NODE_H, { frames: [...boxes.values()], pad: FRAME_PAD });
+  return { pos, boxes, edges, width, height };
 }

@@ -44,7 +44,7 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 | `models/worktreeprune/` | worktree の回収と、同じ名前の worktree に入る新しいセッションの交錯の TLA+ のモデル |
 | `models/buildlock/` | daemon の build の mkdir の lock と stamp の置き換えの交錯の TLA+ のモデル |
 | `models/noterepo/` | 依存図の辺の note の `#N` を補う repo を、端点の参照の番号で決める TLA+ のモデル |
-| `models/prlink/` | PR を出したセッションから PR への辺を daemon が導く TLA+ のモデル |
+| `models/prlink/` | PR からそれを出したセッションへの辺を daemon が導く TLA+ のモデル |
 | `models/spawnedclose/` | 起こした rex session を close で畳む手順と、包み・reaper・利用者が同じ session を閉じる交錯の TLA+ のモデル |
 | `models/card/` | 記録の更新と保持期間の掃除から依存図のカードの状態を導く TLA+ のモデル |
 | `models/reapcount/` | 起こした rex session の block を数えてから閉じる手順と、その間に足されるタブの交錯の TLA+ のモデル |

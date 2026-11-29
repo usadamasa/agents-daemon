@@ -295,7 +295,7 @@ export type ParkAdded = {
   item: ParkingItem
 }
 
-// セッションをまたぐ辺の記録 1 つ。derived は daemon が PR の head branch とセッションの branch の一致から導いた sid → pr の辺
+// セッションをまたぐ辺の記録 1 つ。derived は daemon が PR からそれを出したセッションへ導いた pr → sid の辺で、PR が済んでも掃除しない
 export type Edge = {
   id: string
   before: EdgeEndpoint

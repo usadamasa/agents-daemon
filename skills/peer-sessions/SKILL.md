@@ -98,7 +98,7 @@ after に置くのは、peer の成果が無いと始められない自分の作
 
 peer の成果が PR になったら、報告を受けて PR 番号が分かった時点で、`sid:<peer> → task` の辺を `edge rm` し、
 before を `pr:<owner>/<repo>#<番号>` へ替えた辺として書き直す。
-peer から PR への辺は daemon が導くので、手で書くものは無い。
+PR から peer への辺 (`pr:` → `sid:<peer>`) は daemon が導くので、手で書くものは無い。`sid:<peer> → pr:` は輪になるので書かない。
 マージせずに閉じた PR の辺は残るので、代わりの PR へ付け替えるか `edge rm` する。
 
 辺の書き方は `agents-daemon:agents-daemon` skill の [operations.md](../agents-daemon/references/operations.md)

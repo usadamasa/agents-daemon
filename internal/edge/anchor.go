@@ -49,23 +49,8 @@ func (s Store) anchor(sessionID, cwd, repo, pr string, alone bool, now time.Time
 	var anchored Edge
 	var ok bool
 	err := s.locked(func(dir string) error {
-		var source *Endpoint
-		var manual *Edge
-		for _, e := range readAll(dir) {
-			fromPR, toPR := strings.EqualFold(e.Before.Ref, pr), strings.EqualFold(e.After.Ref, pr)
-			switch {
-			case fromPR && e.Derived, toPR && ownedBy(e.Before.Ref, sessionID):
-				return nil
-			case fromPR && e.After.Ref == session.Ref:
-				manual = &e
-			}
-			if source == nil && fromPR {
-				source = &Endpoint{CWD: e.Before.CWD, Repo: e.Before.Repo}
-			} else if source == nil && toPR {
-				source = &Endpoint{CWD: e.After.CWD, Repo: e.After.Repo}
-			}
-		}
-		if source == nil && !alone {
+		source, manual, blocked := scanPR(readAll(dir), pr, sessionID)
+		if blocked || (source == nil && !alone) {
 			return nil
 		}
 		if skip, err := declined(dir, pr, session.Ref, now); skip || err != nil {
@@ -98,6 +83,29 @@ func (s Store) anchor(sessionID, cwd, repo, pr string, alone bool, now time.Time
 		return Edge{}, false, err
 	}
 	return anchored, ok, nil
+}
+
+// scanPR は辺のうち pr を端点に持つものを見て、pr の端点の cwd と repo を写す元 (pr が辺に無ければ nil)、人が書いた
+// pr → sid:<sessionID> の辺 (無ければ nil)、導かない形 (pr から導いた辺があるか、セッションが pr の before にある)
+// かを返す。
+func scanPR(edges []Edge, pr, sessionID string) (source *Endpoint, manual *Edge, blocked bool) {
+	for _, e := range edges {
+		fromPR, toPR := strings.EqualFold(e.Before.Ref, pr), strings.EqualFold(e.After.Ref, pr)
+		switch {
+		case fromPR && e.Derived, toPR && ownedBy(e.Before.Ref, sessionID):
+			return nil, nil, true
+		case fromPR && e.After.Ref == ref.SessionID(sessionID):
+			manual = &e
+		}
+		switch {
+		case source != nil:
+		case fromPR:
+			source = &Endpoint{CWD: e.Before.CWD, Repo: e.Before.Repo}
+		case toPR:
+			source = &Endpoint{CWD: e.After.CWD, Repo: e.After.Repo}
+		}
+	}
+	return source, manual, false
 }
 
 // Unanchor は導いた辺 (pr:P → sid:S) のうち、S (sid:S かそのタスク) を before・P を after に持つ辺と輪になるものを

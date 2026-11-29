@@ -16,6 +16,7 @@ export const METRICS = ["overlap", "nodeHits", "crossings", "unrelatedFrames", "
 const CONTINUOUS = new Set(["travel", "area"]);
 const RELATIVE = 0.05;
 
+const SCREEN = 16 / 10;
 const TOL = 0.5;
 // FLAT は水平に近いとみなす区間の傾き (15 度)。SLANT は縦から寝ているとみなす最後の区間の傾き (30 度)。
 const FLAT = Math.tan((15 * Math.PI) / 180);
@@ -122,9 +123,15 @@ export function measure(scene) {
 
   const xs = [...nodes.flatMap((r) => [r.left, r.right]), ...frames.flatMap((r) => [r.left, r.right]), ...edges.flatMap((e) => e.points.map((p) => p.x))];
   const ys = [...nodes.flatMap((r) => [r.top, r.bottom]), ...frames.flatMap((r) => [r.top, r.bottom]), ...edges.flatMap((e) => e.points.map((p) => p.y))];
-  const area = xs.length === 0 ? 0 : Math.round((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)));
+  const w = xs.length === 0 ? 0 : Math.max(...xs) - Math.min(...xs);
+  const h = ys.length === 0 ? 0 : Math.max(...ys) - Math.min(...ys);
+  const area = Math.round(w * h);
+  // aspect は図全体の縦横比と SCREEN (ラップトップの画面の 16:10) の比の対数の差を 100 倍して丸めたもの。横長と縦長の
+  // ずれが同じ値になる。読みやすさとは別の物差しで、compare の順に入れない。人の評価で、読みやすさに差が無くても
+  // 図が画面の形に対して横長なことが気になると答えられたので、別に測って別に聞く。
+  const aspect = w > 0 && h > 0 ? Math.round(Math.abs(Math.log(w / h / SCREEN)) * 100) : 0;
 
-  return { overlap, nodeHits, crossings, unrelatedFrames, travel: Math.round(travel), foldbacks, borderBends, flats, bends, area, slantEntries };
+  return { overlap, nodeHits, crossings, unrelatedFrames, travel: Math.round(travel), foldbacks, borderBends, flats, bends, area, slantEntries, aspect };
 }
 
 // compare は measure の値 a と b を METRICS の順に比べ、最初に差の出た指標で良いほう ("a" か "b") を返す。

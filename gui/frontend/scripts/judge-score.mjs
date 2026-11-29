@@ -40,12 +40,19 @@ for (const [token, k] of Object.entries(key.pairs)) {
   const s = scenes.get(k.id);
   const v = compare(measure(thaw(s.b)), measure(thaw(s.a)));
   const machine = v.better === null ? null : v.better === "a" ? "b" : "a";
+  // 図の形 (縦横比) の問いは、aspect (16:10 からのずれ) の小さいほうと比べる。差が 5 未満なら同じとみなす。
+  const toSide = (c) => (c === undefined ? undefined : c === "same" ? "same" : c === "left" ? k.left : right);
+  const [aa, ab] = [measure(thaw(s.a)).aspect, measure(thaw(s.b)).aspect];
+  const shapeMachine = Math.abs(aa - ab) < 5 ? "same" : aa < ab ? "a" : "b";
   rows.push({
     id: k.id,
     human: human ?? "same",
     machine: machine ?? "same",
     metric: v.metric,
     agree: human === machine,
+    shape: toSide(ans.shape),
+    shapeMachine,
+    aspect: [aa, ab],
     traceCorrect: ans.trace === k.answer,
     tracedSide: k.traced === "left" ? k.left : right,
     traceMs: ans.traceMs,
@@ -59,6 +66,7 @@ for (const [token, k] of Object.entries(key.pairs)) {
 for (const r of rows) {
   if (r.missing) console.log(`${r.id}: 答えなし`);
   else console.log(`${r.id}: 人=${r.human} 評価器=${r.machine}${r.metric ? ` (${r.metric})` : ""} ${r.agree ? "一致" : "食い違い"} | たどる問い ${r.traceCorrect ? "正解" : "不正解"} (${r.tracedSide} 側、${r.traceMs}ms) 気分 ${r.felt}`);
+  if (r.shape) console.log(`  図の形: 人=${r.shape} 縦横比=${r.shapeMachine} (16:10 からのずれ a ${r.aspect[0]} / b ${r.aspect[1]}) ${r.shape === r.shapeMachine ? "一致" : "食い違い"}`);
   for (const c of r.comments ?? []) console.log(`  コメント ${c.side} (${c.x}, ${c.y}): ${c.text}`);
 }
 const answered = rows.filter((r) => !r.missing);
@@ -68,7 +76,7 @@ const record = arg("--record");
 if (record) {
   const old = fs.existsSync(record) ? read(record) : {};
   for (const r of answered) {
-    const { id, agree, machine, metric, ...rest } = r;
+    const { id, agree, machine, metric, shapeMachine, aspect, ...rest } = r;
     old[id] = [...(old[id] ?? []), { ...rest, seed: key.seed }];
   }
   fs.writeFileSync(record, `${JSON.stringify(old, null, 2)}\n`);

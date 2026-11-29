@@ -235,20 +235,41 @@ textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.
     var list = notesList();
     var views = el("div", { class: "views" });
     views.append(panel("左", p.left, sc, "m-" + p.token + "-l", "left", list), panel("右", p.right, sc, "m-" + p.token + "-r", "right", list));
-    var controls = el("div", { class: "controls" });
-    [["left", "左が読みやすい"], ["same", "差は無い"], ["right", "右が読みやすい"]].forEach(function (c) {
-      var b = el("button", { type: "button" }, c[1]);
-      b.addEventListener("click", function () { save(c[0]); });
-      controls.append(b);
-    });
-    wrap.append(el("p", { class: "prompt" }, "依存の流れを読み取りやすいのはどちらですか?"), views, el("p", { class: "note" }, "図をクリックすると、その場所にコメントを置けます (任意)。"), list, controls);
+    // 読みやすさと図の形 (縦横比) は別々に聞く。片方の理由でもう片方を選ばないよう、問いを分ける。
+    var go = el("button", { class: "primary", disabled: "" }, "次の組へ");
+    function choices(legend, labels, key) {
+      var f = el("fieldset", {});
+      f.append(el("legend", {}, legend));
+      var row = el("div", { class: "controls" });
+      [["left", labels[0]], ["same", "差は無い"], ["right", labels[1]]].forEach(function (c) {
+        var b = el("button", { type: "button", "aria-pressed": "false" }, c[1]);
+        b.addEventListener("click", function () {
+          current[key] = c[0];
+          row.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+          if (current.choice && current.shape) go.removeAttribute("disabled");
+        });
+        row.append(b);
+      });
+      f.append(row);
+      return f;
+    }
+    go.addEventListener("click", function () { save(current.choice); });
+    wrap.append(
+      el("p", { class: "prompt" }, "2 つを見比べてください。"),
+      views,
+      el("p", { class: "note" }, "図をクリックすると、その場所にコメントを置けます (任意)。"),
+      list,
+      choices("依存の流れを読み取りやすいのはどちらですか?", ["左が読みやすい", "右が読みやすい"], "choice"),
+      choices("ノート PC の画面に出したとき、図の形 (縦横比) が気にならないのはどちらですか?", ["左が気にならない", "右が気にならない"], "shape"),
+      go,
+    );
     stage.append(wrap);
   }
 
   function save(choice) {
     var p = current.pair;
     var comments = current.comments.filter(function (c) { return c.text.trim() !== ""; }).map(function (c) { return { side: c.side, x: c.x, y: c.y, text: c.text.trim() }; });
-    var a = { choice: choice, felt: current.felt, trace: current.trace, traceMs: current.traceMs, choiceMs: Math.round(performance.now() - current.pairShownAt), at: new Date().toISOString(), comments: comments };
+    var a = { choice: choice, shape: current.shape, felt: current.felt, trace: current.trace, traceMs: current.traceMs, choiceMs: Math.round(performance.now() - current.pairShownAt), at: new Date().toISOString(), comments: comments };
     answers[p.token] = a;
     if (db) {
       db.collection("judgments").doc(p.token).set(a).catch(function () {

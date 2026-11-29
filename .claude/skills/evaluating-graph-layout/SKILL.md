@@ -27,6 +27,8 @@ node gui/frontend/scripts/quality.mjs
 `compare` が勝ち負けを決めた最上位の指標になる。比べる順は `quality.js` の `METRICS` が持つ。
 横の移動量 (`travel`) と面積 (`area`) は差が 5% 以内なら同じとみなし、次の指標へ進む。
 `slantEntries` は縦から 30 度より寝て箱へ入る辺の数。
+`aspect` (図全体の縦横比の、ラップトップの画面の 16:10 からのずれ) は読みやすさとは別の物差しで、勝ち負けには使わない。
+人の評価のページも、読みやすさと図の形を別の問いで聞く。
 
 測る図は `gui/frontend/test/quality-cases.js` の `cases` にある。
 
@@ -49,7 +51,8 @@ node gui/frontend/scripts/quality.mjs
    どちらが変更後かは伝えない。答えを待つ間、基準は書き換えない。
 7. 答えを取る: ArtifactData の `list` で collection `judgments` を `out_dir: ./tmp/judge/answers` 付きで読む。
 8. 突き合わせる: `node gui/frontend/scripts/judge-score.mjs --key ./tmp/judge/pr-key.json --answers ./tmp/judge/answers --before ./tmp/judge/before.json --after ./tmp/judge/after.json`
-   組ごとに人の判定と評価器の判定、たどる問いの正誤と時間、分かった気分 (1〜7) を出す。
+   組ごとに人の判定と評価器の判定、たどる問いの正誤と時間、分かった気分 (1〜7)、図の形の判定と `aspect` の比較、
+   図に置かれたコメントを出す。
    人の「差は無い」は、評価器が引き分けのときだけ一致に数える。食い違いがあると終了コードが 1 になる。
 9. 全組が一致したら `node gui/frontend/scripts/quality.mjs --write` で基準を書き換え、配置の変更とは別の commit にする。
    食い違った組があれば基準を書き換えず、8 の出力の該当行を利用者へ返す。

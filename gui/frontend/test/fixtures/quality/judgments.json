@@ -547,5 +547,117 @@
       ],
       "seed": 623047276
     }
+  ],
+  "synthetic-corner-upright": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 10075,
+      "felt": 7,
+      "choiceMs": 11423,
+      "at": "2026-11-29T02:38:33.928Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-isolated-in-fan-extreme": [
+    {
+      "human": "b",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2160,
+      "felt": 7,
+      "choiceMs": 20599,
+      "at": "2026-11-29T02:39:03.619Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "repeat-conflict-aspect-real": [
+    {
+      "human": "b",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5880,
+      "felt": 7,
+      "choiceMs": 14832,
+      "at": "2026-11-29T02:39:26.916Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-isolated-gap": [
+    {
+      "human": "same",
+      "shape": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 3920,
+      "felt": 7,
+      "choiceMs": 7048,
+      "at": "2026-11-29T02:39:40.364Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-corner-extreme": [
+    {
+      "human": "b",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2338,
+      "felt": 7,
+      "choiceMs": 8767,
+      "at": "2026-11-29T02:39:53.817Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-corner-slant": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 1725,
+      "felt": 7,
+      "choiceMs": 5454,
+      "at": "2026-11-29T02:40:03.704Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-corner-fan-ports": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": false,
+      "tracedSide": "a",
+      "traceMs": 3428,
+      "felt": 7,
+      "choiceMs": 18460,
+      "at": "2026-11-29T02:40:27.648Z",
+      "comments": [],
+      "seed": 623481463
+    }
+  ],
+  "synthetic-isolated-middle-vs-end": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 5081,
+      "felt": 7,
+      "choiceMs": 9606,
+      "at": "2026-11-29T02:40:44.696Z",
+      "comments": [],
+      "seed": 623481463
+    }
   ]
 }

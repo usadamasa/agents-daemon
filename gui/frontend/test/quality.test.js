@@ -110,6 +110,36 @@ test("compare は面積を比べず、compareShape は 16:10 からのずれが 
   assert.deepEqual(compareShape({ aspect: 98 }, { aspect: 94 }), { better: null });
 });
 
+test("measure は、行き先の箱の上の縁の両端から幅の 20% 以内に着く辺を数え、出る側の端は数えない", () => {
+  const pos = { a: node(0, 0), b: node(0, 300) };
+  const at = (x) => shape({ pos, edges: [edge("a", "b", [0, 36], [0, 150], [x, 264])] });
+  assert.equal(measure(at(-120 + 12)).cornerEntries, 1);
+  assert.equal(measure(at(120 - 40)).cornerEntries, 1);
+  assert.equal(measure(at(0)).cornerEntries, 0);
+  assert.equal(measure(shape({ pos, edges: [edge("a", "b", [-110, 36], [0, 264])] })).cornerEntries, 0);
+});
+
+test("measure は、どの辺ともつながらない箱の真横の左右両方に、つながった箱か辺がある数を数える", () => {
+  const chain = (x) => ({ [`c${x}a`]: node(x, 0), [`c${x}b`]: node(x, 160) });
+  const links = (x) => edge(`c${x}a`, `c${x}b`, [x, 36], [x, 124]);
+  const between = shape({ pos: { ...chain(0), ...chain(600), f: node(300, 160) }, edges: [links(0), links(600)] });
+  const end = shape({ pos: { ...chain(0), ...chain(300), f: node(600, 160) }, edges: [links(0), links(300)] });
+  // 扇: s から左下と右下へ出る辺のあいだに f がある。真横に箱は無いが辺がある。
+  const fan = shape({
+    pos: { s: node(600, 0), l: node(0, 400), r: node(1200, 400), f: node(600, 200) },
+    edges: [edge("s", "l", [560, 36], [0, 364]), edge("s", "r", [640, 36], [1200, 364])],
+  });
+  assert.equal(measure(between).isolatedInside, 1);
+  assert.equal(measure(end).isolatedInside, 0);
+  assert.equal(measure(fan).isolatedInside, 1);
+});
+
+test("compare は角に着く辺とつながらない箱の挟まれを、寝て入る辺の次、横の移動量の前に比べる", () => {
+  const i = (k) => METRICS.indexOf(k);
+  assert.ok(i("slantEntries") < i("cornerEntries") && i("cornerEntries") < i("travel"));
+  assert.ok(i("slantEntries") < i("isolatedInside") && i("isolatedInside") < i("travel"));
+});
+
 test("compare は寝て入る辺の数を、横の移動量より先に比べる", () => {
   const base = Object.fromEntries(METRICS.map((k) => [k, 0]));
   assert.deepEqual(compare({ ...base, slantEntries: 0, travel: 1200 }, { ...base, slantEntries: 1, travel: 1000 }), { better: "a", metric: "slantEntries" });

@@ -1,23 +1,25 @@
 # PR とそれを出したセッションの辺のモデル (TLA+)
 
 渡す側が `pr:P → task` だけを書いても、P の head branch で動くセッション A と P のノードがつながるよう、
-daemon が `sid:A → pr:P` の辺を導く手順 (#487) と、A の branch を使い回す窓 (#577) と、人が消した組を導き直さない
-記録 (#576) を TLA+ に写したもの。照合の相手 (どのセッションから導くか、#575) は別のモジュール `PRAuthor.tla` が持つ。
-回し方と期待の突き合わせは `models/handoff/README.md` と同じ `task model-check`。
+daemon が `pr:P → sid:A` の辺 (P が済まないと A の作業を終えられない) を導く手順 (#487) と、A の branch を使い回す窓
+(#577) と、人が消した組を導き直さない記録 (#576) を TLA+ に写したもの。照合の相手 (どのセッションへ導くか、#575) は
+別のモジュール `PRAuthor.tla` が持つ。回し方と期待の突き合わせは `models/handoff/README.md` と同じ `task model-check`。
 
 | cfg | 性質 | 成り立つ理由 |
 | ---- | ---- | ---- |
-| `PRLink.cfg` | `PRKept`: 写しが済んだ状態の P を掃除する tick の始めに導く条件が揃っていたら、P が A につながったまま残る | 導きを掃除より前に行い、写しが済んだ状態の P を照合するときは branch を引き直す。マージで `pr:P → task` が消えても `sid:A → pr:P` は残る |
-| | `NoDaemonLoop`: daemon は自分の PR を待つ辺と輪になる辺を tick の終わりに残さない | `pr:P → task:A/x` があれば導かず、導いた後に書かれたら導いた辺を消す |
+| `PRLink.cfg` | `PRKept`: 写しが済んだ状態の P を掃除する tick の始めに導く条件が揃っていたら、P が A につながったまま残る | 導きを掃除より前に行い、写しが済んだ状態の P を照合するときは branch を引き直す。人が書いた同じ組の辺には導いた印を付け直す。掃除は edges/.lock の中で辺を読み直し、導いた辺を消さない。マージで `pr:P → task` が消えても `pr:P → sid:A` は残る |
+| | `NoDaemonLoop`: daemon は輪になる辺を tick の終わりに残さない | A (`sid:A` か `task:A/x`) を before、P を after に持つ辺があれば導かず、導いた後に書かれたら導いた辺を消す |
 | | `LoopResolved` (liveness): 導いた辺の輪はいずれ解ける | 同上を tick ごとに行う |
 | | `EventuallyAnchored` (liveness): A が P の branch で生きていて P が open の間に、人が「導かない」と記録していなければ、いずれ A とつながる | 写しが無いか open なら引き直して head branch を写し、使い回しの期限が切れたら branch を引き直して導く |
-| | `NoRederive`: 人が `sid:A → pr:P` を消したら、人が同じ組を書き直すか記録が期限切れになるまで導き直さない | CLI の `edge rm` でもアプリの Unlink でも、辺を消すのと同じロックの中で組を記録し、導きは記録のある組を飛ばす。飛ばすたびに記録の保持期間を数え直す |
+| | `NoRederive`: 人が `pr:P → sid:A` を消したら、人が同じ組を書き直すか記録が期限切れになるまで導き直さない | CLI の `edge rm` でもアプリの Unlink でも、辺を消すのと同じロックの中で組を記録し、導きは記録のある組を飛ばす。飛ばすたびに記録の保持期間を数え直す |
 | `PRLinkEveryTick.cfg` | 同上が成り立つ | branch を tick ごとに引く基準の形 |
+| `PRLinkSweepDerived.cfg` | `PRKept` が破れる | 掃除が導いた辺も消す形。P のマージで `pr:P → sid:A` が消え、P が A から外れる |
+| `PRLinkSweepSnapshot.cfg` | `PRKept` が破れる | 掃除が tick の始めに読んだ辺で消す形。同じ tick で印を付け直した `pr:P → sid:A` を人の辺として消す |
 | `PRLinkStaleBranch.cfg` | `PRKept` が破れる (`violated` を期待) | #577 の修正前の形。branch を切り替えた直後の窓で初めて引いた P がマージ済みだと、古い branch で照合して導けず、同じ tick に `pr:P → task` が消える |
 | `PRLinkRefetchFirst.cfg` | `PRKept` が破れる | P を初めて引いた tick と open から済んだ状態へ変わった tick だけ引き直す形。マージ済みの P へ後から `pr:P → task` を書くと、引き直さずに掃除する |
 | `PRLinkHoldSweep.cfg` | `PRKept` が破れる | 済んだ候補の掃除を 1 tick 遅らせる形。使い回しの窓 (1 分) は tick (5 秒) より長く、遅らせた次の tick も古い branch で照合する |
 | `PRLinkSweepFirst.cfg` | `PRKept` が破れる | 掃除の後に導くと、初めて引いた時点でマージ済みの PR は `pr:P → task` が消えて導く元が無くなる |
-| `PRLinkNoSelfWait.cfg` | `NoDaemonLoop` が破れる | 自分の PR を待つ辺を見ずに導くと、A のタスクと P の間に待ちの輪を作る |
+| `PRLinkNoSelfWait.cfg` | `NoDaemonLoop` が破れる | A を before、P を after に持つ辺を見ずに導くと、A のタスクと P の間に待ちの輪を作る |
 | `PRLinkRederive.cfg` | `NoRederive` が破れる | #576 の修正前の形。人が消した組を記録せず、次の tick で導き直す |
 | `PRLinkDeclineApp.cfg` | `NoRederive` が破れる | アプリの Unlink だけ記録する形。CLI の `edge rm` で消した組を導き直す |
 | `PRLinkHideDerived.cfg` | `NoRederive` が破れる | アプリが導いた辺に Unlink を出さない形。CLI の `edge rm` で消した組を導き直し、アプリからは外せない |
@@ -25,7 +27,7 @@ daemon が `sid:A → pr:P` の辺を導く手順 (#487) と、A の branch を�
 | `PRLinkNoTouchDecline.cfg` | `NoRederive` が破れる | 記録で導きを飛ばしても保持期間を数え直さない形。導く条件が揃ったまま記録が期限切れになり、導き直す |
 | `PRDismiss.cfg` | `NoRederive` が成り立つ | `PRDismiss.tla` (人が消す経路を `task dismiss` に差し替えた形) で、P を端点に持つ辺を消すのと「導かない」の記録を同じロックの中で行う。実装済み (`edge` の `Store.DismissPR`) |
 | `PRDismissSplit.cfg` | `NoRederive` が破れる | 以前の `task dismiss`。済んだ P の辺を全部消した後、記録を書く前の tick が、どの辺にも無い P を出した生きている A から導く (`Alone`)。`PRLinkSplitDecline.cfg` と同じ「消す → tick → 記録」の交錯だが、導く元は `ByRecord` の `Alone` で、`ByRecord = FALSE` の `PRLinkSplitDecline.cfg` (`edge rm` で消した後、残った `pr:P → task` から導く) は済んだ P のこの経路を通らない。`PRDismiss.cfg` と `SplitDecline` だけが違う |
-| `PRLinkRecord.cfg` | `PRLink.cfg` の性質がすべて成り立つ | A が P を出した記録で導く形 (#575)。A が終了していても別の branch にいても導くので、掃除の前に導く順序、自分の PR を待つ形、人が外した組の記録とそのまま両立する |
+| `PRLinkRecord.cfg` | `PRLink.cfg` の性質がすべて成り立つ | A が P を出した記録で導く形 (#575)。A が終了していても別の branch にいても導くので、掃除の前に導く順序、輪になる形、人が外した組の記録とそのまま両立する |
 | | `EventuallyShown` (liveness): P を待つ辺が 1 本も無くても、A が生きている間に人が「導かない」と記録していなければ、いずれ A とつながる | P がどの辺にも無ければ、写しを待たずに生きている A から導く (#610)。自分の P を待つ辺がマージの掃除で消えた後も導き直す |
 
 ## 照合の相手 (PRAuthor)
@@ -67,7 +69,7 @@ A の終了後にも辺を導く daemon、終了した A の作業をメモへ�
 
 | cfg | 性質 | 成り立つ理由 |
 | ---- | ---- | ---- |
-| `PRRepoKey.cfg` | `AnchoredRepo`: 導いた辺の before の repo の鍵は、いつ導いても本来のリポジトリで、worktree のパスにならない | hook が cwd を記録に書くとき、記録が新しいか cwd が変わったときだけ鍵を求め、cwd が無くなっていて記録に鍵があれば求め直さない |
+| `PRRepoKey.cfg` | `AnchoredRepo`: 導いた辺のセッションの端点 (after) の repo の鍵は、いつ導いても本来のリポジトリで、worktree のパスにならない | hook が cwd を記録に書くとき、記録が新しいか cwd が変わったときだけ鍵を求め、cwd が無くなっていて記録に鍵があれば求め直さない |
 | | `MemoRepo`: 終了した A の作業を移したメモの repo の鍵は本来のリポジトリ | 移すときに記録の鍵を使い、鍵の無い記録は移さない |
 | | `PlacedRepo`: 記録のある間、依存図は A のノードを本来のリポジトリの列へ置く | cwd を git で引けなければ記録の鍵を使う |
 | `PRRepoKeyAdoptCwd.cfg` | `MemoRepo` が破れる | 移すときに記録の cwd から求める形 (メモ 20261115T003548-a4ffe588 の修正前)。worktree の消えたセッションのメモが worktree のパスの repo に入る |
@@ -86,11 +88,11 @@ A の終了後にも辺を導く daemon、終了した A の作業をメモへ�
 | `Tick` の `look` と `reread` (`Locate = "done"`) | `Poller.anchor` が候補ごとに呼ぶ `Poller.place`。写しが済んだ状態 (`refstate.Done`) の候補では `locateTTL` を見ずに引き直す |
 | `Tick` の `CanAnchor` | `edge` の `Store.Anchor` (edges/.lock の中で辺の条件を確かめ直す) |
 | `Tick` の `s2` | `edge` の `Store.Unanchor` |
-| `Tick` の `swept` | `Poller.sweep` |
+| `Tick` の `swept` と `sweptSid` | `Poller.sweep` が `edge` の `Store.Sweep` を呼ぶ。edges/.lock の中で辺を読み直し、導いた辺を残す (`SweepLocked`、`KeepDerived`) |
 | `Expire` | `locateTTL` (1 分) が過ぎる |
 | `OtherLocate` | ほかの候補の PR を照合するために `Poller.place` が同じ cwd を引く |
 | `Tick` の `CanAnchor` の `~declined` | `Store.Anchor` が `edges/<id>.declined` を見て導きを飛ばし、mtime を進める (`TouchDecline`) |
-| `RemoveSidPr("cli")` / `RemoveSidPr("app")` | `edge rm` (`Store.Remove`)。アプリの Unlink も同じ `edge rm` を呼ぶ。`sid:` → `pr:` の辺を消したら同じロックの中で `edges/<id>.declined` を書く |
+| `RemovePrSid("cli")` / `RemovePrSid("app")` | `edge rm` (`Store.Remove`)。アプリの Unlink も同じ `edge rm` を呼ぶ。`pr:` → `sid:` の辺を消したら同じロックの中で `edges/<id>.declined` を書く |
 | `AddManual` | `edge add` (`Store.Add`)。書いた組の `edges/<id>.declined` を消す |
 | PRDismiss の `DismissRef` と `WriteDecline` | `depscli` の `dismissRef`。`edge` の `Store.DismissPR` が edges/.lock の 1 回の取得の中で辺を消して記録する |
 | `ForgetDecline` | housekeeping の `Store.Prune` が `Retention` (7 日) を過ぎた記録を mtime で消す |
@@ -98,7 +100,7 @@ A の終了後にも辺を導く daemon、終了した A の作業をメモへ�
 | PRAuthor の `Targets` (`Match = "record"`) | `Poller.issuer`。記録のあるセッションがちょうど 1 つならそれ、無ければ branch の合う生きているセッションがちょうど 1 つのときだけ |
 | PRAuthor の `Forget` | housekeeping の `worklog` の `Store.Prune` が終了から `worklog.Retention` (7 日) を過ぎた作業の記録を消す |
 | PRRepoKey の `WriteCWD` (`Mode = "oncwdexists"`) | `worklog` の `Store.setCWD`。hook の cwd を記録に書き、鍵を `repo` に残す。タスクの記録は `tasklog` の `writer.setCWD` が同じ規則で書く |
-| PRRepoKey の `Anchor` | `refpoll` の `WorkSessions.Issuers` が記録の `repo` を `refpoll.Session` に載せ、`edge` の `Store.Anchor` が before の repo に使う |
+| PRRepoKey の `Anchor` | `refpoll` の `WorkSessions.Issuers` が記録の `repo` を `refpoll.Session` に載せ、`edge` の `Store.Anchor` が after (セッションの端点) の repo に使う |
 | PRRepoKey の `Adopt` (`AdoptKey = "record"`) | `parking` の `Store.AdoptWork` と `Store.Adopt` (タスク)。記録の `repo` をメモの repo にし、メモを書いてから記録を消す |
 | PRRepoKey の `Placed` (`PlaceKey = "record"`) | `deps` の `locator.row`。cwd を git で引けなければ、作業の記録とタスクの記録の cwd → `repo` の表から引く |
 
@@ -130,7 +132,7 @@ A の終了後にも辺を導く daemon、終了した A の作業をメモへ�
   確かめていない。
 - 導き、導いた辺の除去、`edge add` / `edge rm` は `edges/.lock` の中で読んで書くので、交錯は 1 ステップで足りる
   (`models/handoff` の `EdgeBind` と同じ)。
-- 人が `sid:A → pr:P` を消すのは、同じ名前の branch を別の作業で使い回したような取り違えを外すとき。導いた辺でも
+- 人が `pr:P → sid:A` を消すのは、同じ名前の branch を別の作業で使い回したような取り違えを外すとき。導いた辺でも
   人が書いた辺でも組を記録する。daemon 自身の削除 (導いた辺の除去、済んだ参照の掃除) は記録しない。済んだ PR を
   `task dismiss` で外すときは、消した辺の `sid:` と P を出した記録のあるセッションとの組を記録する (`PRDismiss.tla`。
   モデルは A の 1 つだけを写す)。

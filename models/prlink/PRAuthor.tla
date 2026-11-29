@@ -1,11 +1,11 @@
 ----------------------------- MODULE PRAuthor -----------------------------
-(* PR P の辺 sid → pr:P を、どのセッションから導くかの照合を写したモデル (#575)。tick の順序 (導きと掃除)、
-   branch の使い回し、自分の PR を待つ形、人が外した組は PRLink が持つので、ここでは照合の相手だけを見る。
+(* PR P の辺 pr:P → sid を、どのセッションへ導くかの照合を写したモデル (#575)。tick の順序 (導きと掃除)、
+   branch の使い回し、輪になる形、人が外した組は PRLink が持つので、ここでは照合の相手だけを見る。
 
    - A は P を出したセッション (Issuer)、B はほかのセッション。どちらも終了しうり、branch を移りうる。
      B は始めから P の branch にいてもよい (同じ branch の複数セッション、レビューのための checkout)。
    - daemon の tick を 1 ステップにする。写しが無いか open なら引き直し、P が辺 pr:P → task:H/1 (prTask) の
-     before にあり、sid → pr:P の辺がまだ無ければ照合の相手 (Targets) へ導き、写しが済んだ状態なら prTask を消す。
+     before にあり、pr:P → sid の辺がまだ無ければ照合の相手 (Targets) へ導き、写しが済んだ状態なら prTask を消す。
      tick ごとに生きているセッションの今の branch を引く (使い回しは PRLink が持つ)。
    - 照合の形 (Match):
        "live":       生きているセッションのうち P の branch にいるものがちょうど 1 つならそれ (#575 の修正前)。
@@ -43,11 +43,11 @@ VARIABLES
   onBranch,  \* セッションごとの、今の cwd が P の head branch か
   last,      \* セッションごとの、最後の hook のときの branch が P の head branch か
   rec,       \* A の作業の記録に P を出した記録があるか
-  sidPr,     \* セッションごとの、辺 sid → pr:P (none / derived)
+  prSid,     \* セッションごとの、辺 pr:P → sid (none / derived)
   ops,       \* 人の操作の数
   lost       \* 記録が残っている間に、A につながらないまま prTask が掃除されたことがあるか (履歴)
 
-vars == <<remote, cache, prTask, live, onBranch, last, rec, sidPr, ops, lost>>
+vars == <<remote, cache, prTask, live, onBranch, last, rec, prSid, ops, lost>>
 
 TypeOK ==
   /\ remote \in {"open", "merged"}
@@ -57,7 +57,7 @@ TypeOK ==
   /\ onBranch \in [S -> BOOLEAN]
   /\ last \in [S -> BOOLEAN]
   /\ rec \in BOOLEAN
-  /\ sidPr \in [S -> {None, "derived"}]
+  /\ prSid \in [S -> {None, "derived"}]
   /\ ops \in 0..MaxOps
   /\ lost \in BOOLEAN
 
@@ -70,7 +70,7 @@ Init ==
   /\ onBranch \in {f \in [S -> BOOLEAN] : f[Issuer] /\ (f["B"] => Shared)}
   /\ last = onBranch
   /\ rec = Recorded
-  /\ sidPr = [s \in S |-> None]
+  /\ prSid = [s \in S |-> None]
   /\ ops = 0
   /\ lost = FALSE
 
@@ -89,14 +89,14 @@ Targets ==
 
 Tick ==
   LET c == IF cache \in {None, "open"} THEN remote ELSE cache
-      cand == c # None /\ prTask /\ \A s \in S : sidPr[s] = None
+      cand == c # None /\ prTask /\ \A s \in S : prSid[s] = None
   IN
   /\ cache' = c
   /\ IF cand /\ Targets # {}
-       THEN \E t \in Targets : sidPr' = [sidPr EXCEPT ![t] = "derived"]
-       ELSE UNCHANGED sidPr
+       THEN \E t \in Targets : prSid' = [prSid EXCEPT ![t] = "derived"]
+       ELSE UNCHANGED prSid
   /\ prTask' = (prTask /\ c \notin Done)
-  /\ lost' = (lost \/ (prTask /\ c \in Done /\ rec /\ sidPr'[Issuer] = None))
+  /\ lost' = (lost \/ (prTask /\ c \in Done /\ rec /\ prSid'[Issuer] = None))
   /\ UNCHANGED <<remote, live, onBranch, last, rec, ops>>
 
 \* セッションの hook (UserPromptSubmit、Stop など) が今の branch を記録する。
@@ -104,25 +104,25 @@ Hook(s) ==
   /\ live[s]
   /\ last[s] # onBranch[s]
   /\ last' = [last EXCEPT ![s] = onBranch[s]]
-  /\ UNCHANGED <<remote, cache, prTask, live, onBranch, rec, sidPr, ops, lost>>
+  /\ UNCHANGED <<remote, cache, prTask, live, onBranch, rec, prSid, ops, lost>>
 
 Merge ==
   /\ remote = "open"
   /\ remote' = "merged"
-  /\ UNCHANGED <<cache, prTask, live, onBranch, last, rec, sidPr, ops, lost>>
+  /\ UNCHANGED <<cache, prTask, live, onBranch, last, rec, prSid, ops, lost>>
 
 \* セッションが終わる (起き直さない)。
 End(s) ==
   /\ live[s]
   /\ live' = [live EXCEPT ![s] = FALSE]
-  /\ UNCHANGED <<remote, cache, prTask, onBranch, last, rec, sidPr, ops, lost>>
+  /\ UNCHANGED <<remote, cache, prTask, onBranch, last, rec, prSid, ops, lost>>
 
 \* A の作業の記録が、A の終了から保持期間が過ぎて消える (生きている間は daemon が mtime を進めるので消えない)。
 Forget ==
   /\ Expire
   /\ rec /\ ~live[Issuer]
   /\ rec' = FALSE
-  /\ UNCHANGED <<remote, cache, prTask, live, onBranch, last, sidPr, ops, lost>>
+  /\ UNCHANGED <<remote, cache, prTask, live, onBranch, last, prSid, ops, lost>>
 
 Human(change) ==
   /\ ops < MaxOps
@@ -134,12 +134,12 @@ Switch(s) ==
   Human(/\ live[s]
         /\ (s = Issuer \/ Shared)
         /\ onBranch' = [onBranch EXCEPT ![s] = ~onBranch[s]]
-        /\ UNCHANGED <<remote, cache, prTask, live, last, rec, sidPr, lost>>)
+        /\ UNCHANGED <<remote, cache, prTask, live, last, rec, prSid, lost>>)
 
 \* 渡す側が pr:P → task:H/1 を書く・消す。
 ToggleTask ==
   Human(/\ prTask' = ~prTask
-        /\ UNCHANGED <<remote, cache, live, onBranch, last, rec, sidPr, lost>>)
+        /\ UNCHANGED <<remote, cache, live, onBranch, last, rec, prSid, lost>>)
 
 Next ==
   \/ Tick \/ Merge \/ Forget \/ ToggleTask
@@ -152,11 +152,11 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Tick)
 IssuerKept == ~lost
 
 \* daemon が導く辺は、P を出したセッションからだけ。
-NoWrongAnchor == \A s \in S : sidPr[s] = "derived" => s = Issuer
+NoWrongAnchor == \A s \in S : prSid[s] = "derived" => s = Issuer
 
 \* 記録があり、渡す側の辺があり P が open の間に、いずれ A とつながる。
 EventuallyIssuer ==
-  [](prTask /\ rec /\ remote = "open" /\ (\A s \in S : sidPr[s] = None)
-     =><>(sidPr[Issuer] # None \/ ~prTask \/ ~rec \/ remote # "open"))
+  [](prTask /\ rec /\ remote = "open" /\ (\A s \in S : prSid[s] = None)
+     =><>(prSid[Issuer] # None \/ ~prTask \/ ~rec \/ remote # "open"))
 
 =============================================================================

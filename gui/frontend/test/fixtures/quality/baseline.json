@@ -22,7 +22,7 @@
     "unrelatedFrames": 0,
     "slantEntries": 0,
     "cornerEntries": 0,
-    "isolatedInside": 1,
+    "isolatedInside": 0,
     "travel": 348,
     "foldbacks": 0,
     "borderBends": 0,

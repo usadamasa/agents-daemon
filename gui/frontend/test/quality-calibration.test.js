@@ -35,6 +35,9 @@ const KNOWN = [
   "synthetic-travel-bends-2.4x",
   "repeat-synthetic-travel-bends-1.5x",
   "repeat-synthetic-travel-bends-2.5x",
+  // lane2 の案の比較。farTree の h を区切りの下の段へ沈めると交差は 2 から 0 に減るが、区切りが横に広がって図全体の
+  // 並びが組み替わり、人は沈めない配置を選んだ。評価器は交差で沈めた配置を良いとする。
+  "lane2-far-sink",
 ];
 
 test("評価器は較正の組で、KNOWN の組を除いて人の判定と一致する", () => {
@@ -61,6 +64,10 @@ const KNOWN_SHAPE = [
   "synthetic-isolated-in-fan-extreme",
   // 縦横比の同じ組で、人は角に着かないほうを形の問いでも選んだ。
   "synthetic-corner-extreme",
+  // lane2 の案の比較の 3 組。ずれの差が 7〜19 あるが、人は形に差を見なかった。
+  "lane2-crossed-lone-sink",
+  "lane2-crossed-lone-sink-vs-frame-end",
+  "lane2-far-sink",
 ];
 
 test("図の形の判定は、KNOWN_SHAPE の組を除いて人の判定と一致する", () => {

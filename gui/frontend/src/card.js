@@ -133,8 +133,10 @@ export function cardHint(n) {
 const ATTENTION = new Set(["question", "permission", "limit", "error", "dropped"]);
 
 // emphasis はカード全体に付ける強調の class。作業中は working、手当ての要る状態は attn と色の鍵、ほかは強調しない。
+// Draft の PR は塗りを Draft のままにして、CI を待つ間だけ印を跳ねさせる。
 export function emphasis(n) {
   const lead = leadStage(n);
+  if (lead === PR_STAGE.draft && n.pr_stages.includes("ci_running")) return [...lead.card, "bounce"];
   if (lead) return lead.card;
   if (n.state === "working") return ["working"];
   if (ATTENTION.has(n.state)) return ["attn", STATE_TONE[n.state]];

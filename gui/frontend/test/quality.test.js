@@ -96,6 +96,12 @@ test("compare は横の移動量と面積の差が 5% 以内なら同じとみ�
   assert.deepEqual(compare({ ...base, travel: 0 }, { ...base, travel: 3 }), { better: "a", metric: "travel" });
 });
 
+test("compare は寝て入る辺の数を、横の移動量より先に比べる", () => {
+  const base = Object.fromEntries(METRICS.map((k) => [k, 0]));
+  assert.deepEqual(compare({ ...base, slantEntries: 0, travel: 1200 }, { ...base, slantEntries: 1, travel: 1000 }), { better: "a", metric: "slantEntries" });
+  assert.ok(METRICS.indexOf("unrelatedFrames") < METRICS.indexOf("slantEntries"));
+});
+
 test("compare は指標を METRICS の順に比べ、最初に差の出た指標で勝ちを決める", () => {
   const base = Object.fromEntries(METRICS.map((k) => [k, 0]));
   const fewerCrossings = { ...base, crossings: 1, travel: 900 };

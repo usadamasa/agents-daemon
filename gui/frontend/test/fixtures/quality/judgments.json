@@ -190,5 +190,173 @@
       "at": "2026-11-29T01:55:29.910Z",
       "seed": 620237365
     }
+  ],
+  "conflict-travel-bends-mid": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 10019,
+      "felt": 7,
+      "choiceMs": 21631,
+      "at": "2026-11-29T02:11:54.947Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4-corner-only": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 4448,
+      "felt": 7,
+      "choiceMs": 10919,
+      "at": "2026-11-29T02:12:13.099Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-travel-bends-2.5x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 5110,
+      "felt": 7,
+      "choiceMs": 4784,
+      "at": "2026-11-29T02:12:25.581Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5117,
+      "felt": 7,
+      "choiceMs": 5784,
+      "at": "2026-11-29T02:12:41.247Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-fan5-extreme": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 7719,
+      "felt": 7,
+      "choiceMs": 6934,
+      "at": "2026-11-29T02:12:57.845Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4-angle-only": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 2801,
+      "felt": 7,
+      "choiceMs": 2920,
+      "at": "2026-11-29T02:13:05.548Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-fig4-extreme": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 4035,
+      "felt": 7,
+      "choiceMs": 4933,
+      "at": "2026-11-29T02:13:17.362Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-far-all-upright": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5133,
+      "felt": 6,
+      "choiceMs": 16700,
+      "at": "2026-11-29T02:13:48.994Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-extreme": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 2152,
+      "felt": 7,
+      "choiceMs": 1966,
+      "at": "2026-11-29T02:13:54.946Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-mild": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2700,
+      "felt": 7,
+      "choiceMs": 3218,
+      "at": "2026-11-29T02:14:02.897Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-travel-bends-1.5x": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3396,
+      "felt": 7,
+      "choiceMs": 6416,
+      "at": "2026-11-29T02:14:15.197Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-slant-fan3": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 4135,
+      "felt": 7,
+      "choiceMs": 3149,
+      "at": "2026-11-29T02:14:24.830Z",
+      "seed": 621721901
+    }
+  ],
+  "synthetic-travel-bends-4x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3813,
+      "felt": 7,
+      "choiceMs": 4765,
+      "at": "2026-11-29T02:14:35.711Z",
+      "seed": 621721901
+    }
+  ],
+  "repeat-conflict-travel-bends": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 7884,
+      "felt": 7,
+      "choiceMs": 26476,
+      "at": "2026-11-29T02:15:15.541Z",
+      "seed": 621721901
+    }
   ]
 }

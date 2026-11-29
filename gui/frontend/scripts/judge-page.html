@@ -16,7 +16,7 @@
   --bg: #12161c; --panel: #1a2029; --fg: #e4e8ee; --muted: #9aa4b2; --line: #3a4350;
   --edge: #b9c3d0; --frame: #222a35; --accent: #7aa2ff; --accent-fg: #0e1420; color-scheme: dark }
 body { background: var(--bg); color: var(--fg); font-family: var(--font); line-height: 1.6; }
-main { max-width: 1200px; margin: 0 auto; padding-block: 24px 48px;
+main { max-width: 1800px; margin: 0 auto; padding-block: 24px 48px;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: flex; flex-direction: column; gap: 20px; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
@@ -26,9 +26,10 @@ h1 { font-size: 1.25rem; margin: 0; text-wrap: balance; }
 .prompt { font-size: 1.05rem; margin: 0; }
 .prompt b { font-family: var(--mono); }
 .views { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.views.single { grid-template-columns: minmax(0, 1fr); justify-items: start; }
 .view { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .view h2 { font-size: 0.85rem; letter-spacing: 0.06em; color: var(--muted); margin: 0; }
-.scroll { overflow: auto; max-height: 70vh; }
+.scroll { overflow: auto; max-height: 80vh; }
 svg .frame { fill: var(--frame); stroke: var(--line); stroke-width: 1.5; }
 svg .node { fill: var(--panel); stroke: var(--edge); stroke-width: 1.5; }
 svg .label { fill: var(--fg); font: 600 26px var(--mono); }
@@ -102,9 +103,12 @@ textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.
     return svg;
   }
 
+  // scaleFor は 2 つを並べたときに片側が収まる縮尺。片側だけを見せるときも同じ縮尺にし、並べたときと大きさを変えない。
+  // 画面が狭く縦に積むときは全幅を使う。
   function scaleFor(p) {
-    var avail = Math.max(260, Math.min(560, (document.querySelector("main").clientWidth - 64) / 2));
-    return Math.min(0.6, avail / Math.max(p.left.box[2], p.right.box[2]));
+    var width = document.querySelector("main").clientWidth;
+    var avail = width >= 600 ? (width - 16) / 2 - 26 : width - 26;
+    return Math.min(1, avail / Math.max(p.left.box[2], p.right.box[2]));
   }
 
   function panel(title, v, scale, id) {
@@ -129,7 +133,7 @@ textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.
     var p = current.pair;
     var v = p[p.traced];
     stage.replaceChildren();
-    var box = el("div", { class: "views" });
+    var box = el("div", { class: "views single" });
     box.append(panel("図", v, scaleFor(p), "m-" + p.token + "-t"));
     var q = el("p", { class: "prompt" });
     q.append("「", el("b", {}, p.from), "」から矢印の向きに線をたどって、「", el("b", {}, p.to), "」に着きますか?");

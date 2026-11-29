@@ -72,6 +72,30 @@ test("measure は面積を、ノードと枠と辺を囲む矩形で出す", () 
   assert.equal(measure(s).area, 400 * 200);
 });
 
+test("measure は辺が両端でない箱の上を通る数を数え、端の箱は数えない", () => {
+  const pos = { a: node(0, 0), m: node(0, 300), b: node(0, 600), c: node(600, 300) };
+  const over = shape({ pos, edges: [edge("a", "b", [0, 36], [0, 564])] });
+  const around = shape({ pos, edges: [edge("a", "b", [0, 36], [0, 200], [300, 300], [0, 400], [0, 564])] });
+  assert.equal(measure(over).nodeHits, 1);
+  assert.equal(measure(around).nodeHits, 0);
+});
+
+test("measure は最後の区間が縦から 30 度より寝て箱へ入る辺を数える", () => {
+  const pos = { a: node(0, 0), b: node(400, 300), c: node(0, 300) };
+  const slant = shape({ pos, edges: [edge("a", "b", [0, 36], [400, 264])] });
+  const upright = shape({ pos, edges: [edge("a", "b", [0, 36], [400, 200], [400, 264]), edge("a", "c", [0, 36], [20, 264])] });
+  assert.equal(measure(slant).slantEntries, 1);
+  assert.equal(measure(upright).slantEntries, 0);
+});
+
+test("compare は横の移動量と面積の差が 5% 以内なら同じとみなし、次の指標で決める", () => {
+  const base = Object.fromEntries(METRICS.map((k) => [k, 0]));
+  assert.deepEqual(compare({ ...base, travel: 1030, bends: 1 }, { ...base, travel: 1000, bends: 2 }), { better: "a", metric: "bends" });
+  assert.deepEqual(compare({ ...base, travel: 1100 }, { ...base, travel: 1000 }), { better: "b", metric: "travel" });
+  assert.deepEqual(compare({ ...base, area: 1000 }, { ...base, area: 1049 }), { better: null, metric: null });
+  assert.deepEqual(compare({ ...base, travel: 0 }, { ...base, travel: 3 }), { better: "a", metric: "travel" });
+});
+
 test("compare は指標を METRICS の順に比べ、最初に差の出た指標で勝ちを決める", () => {
   const base = Object.fromEntries(METRICS.map((k) => [k, 0]));
   const fewerCrossings = { ...base, crossings: 1, travel: 900 };

@@ -1,0 +1,83 @@
+// 配置のテストと配置の評価の ratchet が共有する入力 (layout と scene の tree、links、depth)。
+
+// session の枠 1 つに window の区切りを 6 つ並べた図。区切りとノードと辺の並び、段は、2 本の辺が左右から同じ区切りへ
+// 入って交差した実データの形を写した (dagre の並びは入力の順で変わるので、順も写す)。区切り H の中で、右の区切り W
+// から来る辺を受ける lane1 と、左の区切り P から来る辺を受ける lane3 が同じ段に並ぶ。lone は lane2 を辺の無い
+// 最上段の箱にした形 (O から lane2 への辺が無い)。
+export function crossedTree({ lone = false } = {}) {
+  const top = "\0s";
+  const windows = ["P", "W", "S", "O", "H", "G"];
+  const frames = [{ key: top, label: "session", level: "h2" }, ...windows.map((w) => ({ key: `${top}\0${w}`, label: w, level: "h3", parent: top }))];
+  const members = [
+    ["p0", 0, "P"],
+    ["w0", 0, "W"],
+    ["p1", 1, "P"],
+    ["s0", 0, "S"],
+    ["wPR", 1, "W"],
+    ["s1", 1, "S"],
+    ["o0", 0, "O"],
+    ["sPR", 2, "S"],
+    ["pPR", 2, "P"],
+    ["lane1", 2, "H"],
+    ["lane3", 2, "H"],
+    ["lane2", lone ? 0 : 1, "H"],
+    ["g0", 0, "G"],
+  ];
+  const links = [
+    ["wPR", "lane1"],
+    ["s1", "sPR"],
+    ["o0", "lane2"],
+    ["w0", "wPR"],
+    ["p1", "pPR"],
+    ["p1", "lane3"],
+    ["s0", "s1"],
+    ["p0", "p1"],
+  ]
+    .filter(([, after]) => !(lone && after === "lane2"))
+    .map(([before, after]) => ({ before, after, kind: "edge" }));
+  return {
+    tree: { nodes: members.map(([key]) => ({ key })), frames, parentOf: new Map(members.map(([key, , w]) => [key, `${top}\0${w}`])) },
+    links,
+    depth: new Map(members.map(([key, d]) => [key, d])),
+  };
+}
+
+// session の枠 1 つに window の区切りを 4 つ並べた図。区切りとノードと辺の並び、段は実データの写し。gh の a から
+// 隣の段の uc の u へ辺が出る。dagre の並べ替えは交差の数だけを見るので、交差の数が同じなら uc を gh から最も遠い
+// 端へ置き、a→u の線が間の 2 つの区切りの上を横切る。
+export function farTree() {
+  const top = "\0s";
+  const windows = ["gh", "uc", "dry", "har"];
+  const frames = [{ key: top, label: "session", level: "h2" }, ...windows.map((w) => ({ key: `${top}\0${w}`, label: w, level: "h3", parent: top }))];
+  const members = [
+    ["a", 0, "gh"],
+    ["u", 1, "uc"],
+    ["t5", 2, "dry"],
+    ["s2", 3, "dry"],
+    ["p688", 4, "dry"],
+    ["p54", 1, "gh"],
+    ["p55", 2, "uc"],
+    ["t6", 4, "har"],
+    ["t7", 2, "har"],
+    ["h", 0, "har"],
+  ];
+  const links = [
+    ["s2", "p688"],
+    ["s2", "t6"],
+    ["a", "p54"],
+    ["a", "u"],
+    ["a", "t6"],
+    ["u", "p55"],
+    ["u", "t5"],
+    ["u", "t7"],
+    ["t5", "s2"],
+    ["u", "s2"],
+  ].map(([before, after]) => ({ before, after, kind: "edge" }));
+  return {
+    tree: { nodes: members.map(([key]) => ({ key })), frames, parentOf: new Map(members.map(([key, , w]) => [key, `${top}\0${w}`])) },
+    links,
+    depth: new Map(members.map(([key, d]) => [key, d])),
+    frameOf: (key) => `${top}\0${members.find(([k]) => k === key)[2]}`,
+    windows: windows.map((w) => `${top}\0${w}`),
+  };
+}

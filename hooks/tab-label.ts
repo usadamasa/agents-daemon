@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import { runDaemon } from './daemon-bin'
+import { languageDirective } from './language'
 import { logEvent } from './log'
 import type { TabLabelResult } from '../types'
 
@@ -61,7 +62,7 @@ async function tick($: EngineInterface) {
     await update($, pending, () => 0)
     await update($, checked, () => true)
     const current = await tabLabel($, {})
-    const reply = await $.model.fork({ prompt: prompt(current.label) })
+    const reply = await $.model.fork({ prompt: prompt(current.label, await languageDirective($)) })
     if (!reply.isAnswered) {
       await logEvent($, 'mod.tab.failed', { reason: reply.reason })
       return
@@ -84,12 +85,14 @@ async function tabLabel($: EngineInterface, req: { label?: string }): Promise<Ta
   return JSON.parse(stdout) as TabLabelResult
 }
 
-function prompt(current: string): string {
+// prompt は名前の長さを表示幅で頼む (全角 15 字前後と同じ幅)。字数ではどの言語でも同じ長さに揃わない。
+function prompt(current: string, language: string): string {
   return [
-    `この端末のタブの今の名前は「${current}」です。`,
-    'この会話でこのセッションが今進めている作業をその名前が表しているなら、SAME とだけ答えてください。',
-    '表していなければ、今の作業を表す新しい名前を、日本語 1 行 (英単語と空白も数えて 15 字前後、句点なし。例: ログインのリダイレクト修正) で答えてください。',
-    '名前か SAME だけを返し、前置きや説明は付けないでください。考え込まず手早く答えてください。',
+    `The terminal tab for this session is currently named ${JSON.stringify(current)}.`,
+    'If that name describes the work this session is doing in this conversation, answer only SAME.',
+    'Otherwise answer a new name for that work: one line, about 30 columns wide (a full-width character counts as 2), with no trailing period.',
+    language,
+    'Return only the name or SAME, with no preamble or explanation. Answer quickly without deliberating.',
   ].join('\n')
 }
 

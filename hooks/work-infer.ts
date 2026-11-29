@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import { runDaemon } from './daemon-bin'
+import { languageDirective } from './language'
 import { logEvent } from './log'
 import type { Work } from '../types'
 
@@ -27,10 +28,15 @@ const POLL_MS = 20_000
 // TITLE_LIMIT は推定の題の長さ (文字)。超えたら切る。
 const TITLE_LIMIT = 80
 
-const PROMPT = [
-  'この会話でこのセッションが進めている作業を、依存図に出す題として日本語 1 行 (40 字以内、句点なし) で答えてください。',
-  '題だけを返し、前置きや説明や引用符は付けないでください。考え込まず手早く答えてください。',
-].join('\n')
+// prompt は題の長さを表示幅で頼む (全角 40 字以内と同じ幅)。字数ではどの言語でも同じ長さに揃わない。
+function prompt(language: string): string {
+  return [
+    'Give a title for the work this session is doing in this conversation, to show in a dependency graph:',
+    'one line, at most 80 columns wide (a full-width character counts as 2), with no trailing period.',
+    language,
+    'Return only the title, with no preamble, explanation or quotes. Answer quickly without deliberating.',
+  ].join('\n')
+}
 
 // due は main のターンが終わってから timer がまだ見ていない印。attempts はこのセッションで推定を起こした回数。
 // atom は読み書きする module ごとに書く (state の scan が import を辿らない)。
@@ -65,7 +71,7 @@ async function tick($: EngineInterface) {
     const rec = JSON.parse(got.stdout) as Work
     if (rec.inferred !== undefined || rec.turns < INFER_AFTER) return
     await update($, attempts, n => n + 1)
-    const reply = await $.model.fork({ prompt: PROMPT })
+    const reply = await $.model.fork({ prompt: prompt(await languageDirective($)) })
     if (!reply.isAnswered) {
       await logEvent($, 'mod.work.infer.failed', { reason: reply.reason, turns: rec.turns })
       return

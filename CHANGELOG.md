@@ -1,5 +1,16 @@
 # Changelog
 
+## [2026.1129.0](https://github.com/usadamasa/agents-daemon/compare/2026.1128.6...2026.1129.0) - 2026-11-29
+
+### Features
+- 依存図の配置を指標と人の目隠しの判定で評価する by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/771
+- 依存図で、どの辺ともつながらない区切りを右端へ寄せる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/775
+- 依存図で、辺のある箱に挟まれた辺の無い箱を区切りの下の段へ沈める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/776
+- 配置の評価で、つながらない箱の挟まれを同じ段の最も近いもので数える by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/777
+### Documentation
+- verifying-agent-tasks-gui の cleanshot-capture を plugin の名前で指す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/768
+- PR の作り方の写しを AGENTS.md と peer-sessions から消す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/770
+
 ## [2026.1128.6](https://github.com/usadamasa/agents-daemon/compare/2026.1128.5...2026.1128.6) - 2026-11-28
 
 ### Features

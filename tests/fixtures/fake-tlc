@@ -1,0 +1,49 @@
+#!/bin/bash
+# テスト用の tlc の代役。`tlc -metadir <dir> -config <dir>/<cfg> <dir>/<module>.tla` だけを模す。
+#
+# - 起動した順に <cfg> を $TEST_TMPDIR/tlc.started へ、受け取った JAVA_TOOL_OPTIONS を $TEST_TMPDIR/tlc.env/<cfg> へ記録する
+# - $TEST_TMPDIR/tlc.wait/<cfg> があれば、その中身の cfg が起動するまで終わらない (最大 10 秒、過ぎたら exit 99)
+# - $TEST_TMPDIR/tlc.kill/<cfg> があれば、呼び手の process を SIGKILL で落とす
+# - $TEST_TMPDIR/tlc.rc/<cfg> の値で終わる
+set -euo pipefail
+
+cfg=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-config" ]; then
+    cfg=$(basename "$2")
+    shift
+  fi
+  shift
+done
+if [ -z "$cfg" ]; then
+  printf 'fake-tlc: -config not given\n' >&2
+  exit 2
+fi
+
+mkdir -p "$TEST_TMPDIR/tlc.env" "$TEST_TMPDIR/tlc.seen"
+printf '%s\n' "${JAVA_TOOL_OPTIONS-unset}" >"$TEST_TMPDIR/tlc.env/$cfg"
+printf '%s\n' "$cfg" >>"$TEST_TMPDIR/tlc.started"
+: >"$TEST_TMPDIR/tlc.seen/$cfg"
+
+if [ -e "$TEST_TMPDIR/tlc.wait/$cfg" ]; then
+  other=$(<"$TEST_TMPDIR/tlc.wait/$cfg")
+  met=0
+  for ((i = 0; i < 200; i++)); do
+    if [ -e "$TEST_TMPDIR/tlc.seen/$other" ]; then
+      met=1
+      break
+    fi
+    sleep 0.05
+  done
+  if [ "$met" = 0 ]; then
+    printf 'fake-tlc: %s did not start while %s was running\n' "$other" "$cfg" >&2
+    exit 99
+  fi
+fi
+
+if [ -e "$TEST_TMPDIR/tlc.kill/$cfg" ]; then
+  kill -9 "$PPID"
+fi
+
+printf '5 states generated, 3 distinct states found, 0 states left on queue.\n'
+exit "$(<"$TEST_TMPDIR/tlc.rc/$cfg")"

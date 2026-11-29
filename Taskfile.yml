@@ -95,6 +95,11 @@ tasks:
     cmds:
       - scripts/model-check.sh
 
+  shellcheck:
+    desc: hook、script、bats の helper と代役の sh を shellcheck にかける
+    cmds:
+      - shellcheck hooks/*.sh hooks/lib/*.sh scripts/*.sh tests/lib/*.bash tests/fixtures/* .envrc
+
   typecheck:
     desc: mod (hooks/ と types/) を ci/mod-types/ に写した型で tsc にかける。手元と worktree と CI で同じ型を使う
     cmds:

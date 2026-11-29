@@ -79,7 +79,7 @@ block の居る session のタブに起こす。新しい依頼を渡すとき�
 既定 (タブ) のまま進める。渡す先の cwd が自分と違うリポジトリでも、`repo` は session と別に指定できるので、
 別リポジトリだから新しい session にする理由にはならない。
 
-迷ったら `new_session` を書かない。
+`new_session` を書くのは、上の表で `new_session: true` の行に当たるときだけ。
 
 ### 依存の辺を書く
 
@@ -97,11 +97,13 @@ after に置くのは、peer の成果が無いと始められない自分の作
 「報告を受け取る」だけのタスクは辺の after にせず、報告が来たら成果を使う作業のタスクへ辺を向ける。
 
 peer の成果が PR になったら、報告を受けて PR 番号が分かった時点で、`sid:<peer> → task` の辺を `edge rm` し、
-before を `pr:<owner>/<repo>#<番号>` にした辺に書き直す。peer から PR への辺は daemon が導くので、手で書くものは無い。
+before を `pr:<owner>/<repo>#<番号>` へ替えた辺として書き直す。
+peer から PR への辺は daemon が導くので、手で書くものは無い。
 マージせずに閉じた PR の辺は残るので、代わりの PR へ付け替えるか `edge rm` する。
 
-辺の JSON の形、参照の書式、note の書き方、`rm` / `list`、daemon が辺を導く・消す規則は、`agents-daemon:agents-daemon` skill の
-[operations.md](../agents-daemon/references/operations.md)「セッションをまたぐ辺を書く」にある。
+辺の書き方は `agents-daemon:agents-daemon` skill の [operations.md](../agents-daemon/references/operations.md)
+「セッションをまたぐ辺を書く」にある。
+JSON の形、参照の書式、note の書き方、`rm` / `list`、daemon が辺を導く・消す規則をそこで扱う。
 
 辺を書かずに送ると、`SendMessage` の結果に辺が無いことと書き方が添えられる (同じ宛先へは 1 度だけ)。
 依存があれば上の形で書き、返事や報告のように依存の無い送信なら書かずに進める。
@@ -109,15 +111,15 @@ before を `pr:<owner>/<repo>#<番号>` にした辺に書き直す。peer か�
 ### やらないこと
 
 - 貼り付け用のプロンプト文をユーザーへ出して終わる
-- `AskUserQuestion` で「新しいセッションを立てますか」と聞く。依頼は既に出ている
+- 新しいセッションを立てるかを `AskUserQuestion` で聞く。依頼は既に出ている
 - 引き継ぎ書をファイルに書いて、それを読むようユーザーへ頼む
 - subagent (Agent tool) に peer の起動や可視確認を任せる。subagent は `ListAgents` を持たない
 
 ### peer は素のセッションとして立てる
 
 `--agent` 等で agent を指定して起動しない。agent の frontmatter が `tools:` を絞っていると、
-その制限がセッション全体 (subagent を含む) にかかり、`SendMessage` ごと消える
-(`No such tool available: SendMessage`)。inbound と outbound は別々に決まるため、
+その制限はセッション全体 (subagent を含む) にかかる。`SendMessage` もその制限で消え、
+`No such tool available: SendMessage` になる。inbound と outbound は別々に決まるため、
 `<teammate-message>` は届くのに返す手段が無い片道のセッションができあがる。
 
 作業の性格に合わせて器を絞りたくなっても、絞るのは依頼文であって起動時の agent ではない。
@@ -148,7 +150,7 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 `--model` はそのプロセスの argv で、settings の `model` と `env.ANTHROPIC_MODEL` の両方に勝つ。
 他のセッションには影響しない。逆にモデルを変えるために settings を書き換える経路は取らない。
 設定は全セッションで共有され、次に起動するセッションを巻き込む。起動済みの peer の中で `/model` を
-打つのも同じ経路で、ユーザーの settings の `model` を書き換える (`claude-opus-5-5[1m]` が `opus` になり
+入力するのも同じ経路で、ユーザーの settings の `model` を書き換える (`claude-opus-5-5[1m]` が `opus` になり
 1M context が外れる)。モデルを替えたいなら peer を立て直す。
 
 ## 宛先の指定
@@ -178,7 +180,7 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 だけ届いて本文が来ない」ように見える。数分かかる作業なら、着手前にも一度 `SendMessage` で
 受領を返す (中身の無い返事を送らない規範との関係は「中身の無い返事を送らない」)。
 
-本文は相手に literal に読まれる。`@path` を書いてもファイルは添付されず、`/compact` のような
+相手は本文を literal に読む。`@path` を書いてもファイルは添付されず、`/compact` のような
 コマンドも実行されない。渡したいものは本文に書くか、パスを書いて相手に開かせる。
 相手の画面には最初の行だけがプレビューされるので、1 行目を用件が分かる文にする。
 
@@ -187,8 +189,8 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 完了は、依頼文で求めた `SendMessage` の報告で受ける。報告を求めた送信には `notify_when_idle` を付けない。
 付けると、子が報告したターンの終わりに idle 通知も届き、既出の報告を読むためだけに親のターンが 1 つ増える。
 
-`notify_when_idle: true` を付けるのは、報告を求めない相手、または報告を返せない相手の終了を知りたいときに限る。
-付けると、相手が次に idle になった (または終了した) ときに 1 回だけ通知が届く (v2.1.236 以降、両側に要る)。
+`notify_when_idle: true` を付けるのは、報告を求めない相手か、報告を返せない相手の終了を知りたいときに限る。
+付けると、相手の次の idle (または終了) の時点で通知が 1 回だけ届く。送る側と受ける側の両方で v2.1.236 以降が要る。
 本文を省けば購読だけになり、相手のターンは消費しない。
 
 - main の会話からだけ使える。subagent からは使えない
@@ -213,7 +215,7 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 報告を既に受けて処理したなら、この通知は新しい情報を持たない。
 既出の報告を指す 1 行だけ書いてターンを閉じる (例: `#312 の idle 通知、既出`)。説明や要約の繰り返しは書かない。
 
-動くのは、次のように報告に無い情報があるときだけ。
+通知が報告に無い情報を持つときだけ動く。当たる場面は次のとおり。
 
 - 報告が来ないまま idle になった
 - 通知の抜粋が、受けた報告に無い質問や中断を示している
@@ -231,7 +233,7 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 ### 既に idle の相手を再購読しない
 
 相手が既に idle だと分かっているときは、本文なしの `notify_when_idle: true` を送らない。購読は相手が
-「次に」idle になったときに 1 回通知するもので、既に idle なら直前の idle 通知が呼び戻されるだけになる。
+「次に」idle へ移った時点で 1 回通知するもので、既に idle なら直前の idle 通知が呼び戻されるだけで終わる。
 続きが要るなら、依頼の本文を付けて送る (本文付きの送信が相手を起こし、その後の idle を購読する)。
 
 ## 引き継ぎ内容の渡し方

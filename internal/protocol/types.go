@@ -295,7 +295,7 @@ type ParkAdded struct {
 	Item    ParkingItem `json:"item"`
 }
 
-// Edge はセッションをまたぐ辺の記録 1 つ。derived は daemon が PR の head branch とセッションの branch の一致から導いた sid → pr の辺。
+// Edge はセッションをまたぐ辺の記録 1 つ。derived は daemon が PR からそれを出したセッションへ導いた pr → sid の辺で、PR が済んでも掃除しない。
 type Edge struct {
 	ID        string       `json:"id"`
 	Before    EdgeEndpoint `json:"before"`

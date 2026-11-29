@@ -114,7 +114,7 @@ func TestWorkSessionsIssuers_worktreeが消えても本来のrepoの鍵で導く
 	if err != nil || !ok {
 		t.Fatalf("Anchor() = %v, %v", ok, err)
 	}
-	if e.Before.Repo != wantRepo {
-		t.Errorf("before の repo = %q, want %q", e.Before.Repo, wantRepo)
+	if e.After.Ref != "sid:A" || e.After.Repo != wantRepo {
+		t.Errorf("セッションの端点 (after) = %+v, want repo %q", e.After, wantRepo)
 	}
 }

@@ -175,9 +175,16 @@ run models/noterepo NoteRepo NoteRepoPreferBefore.cfg violated
 run models/noterepo NoteRepo NoteRepoFallbackBefore.cfg violated
 # 参照の repo を daemon が引いた状態から取ると、状態を引けない PR の番号を書いた note がリンクにならない (RefNoteResolves の反例)。
 run models/noterepo NoteRepo NoteRepoViaState.cfg violated
-# PR の head branch で動くセッションから PR への辺を、daemon が掃除の前に導く形 (#487)。自分の PR を待つ形では導かない。
+# PR から、その head branch で動くセッションへの辺を、daemon が掃除の前に導き、マージ後も残す形 (#487)。
+# セッションが PR の before にある形 (輪になる) では導かない。
 # A の branch は 1 分使い回し、写しが済んだ状態の PR を照合するときだけ引き直す (#577)。
 run models/prlink PRLink PRLink.cfg holds
+# 掃除が導いた辺も消すと、マージで PR がセッションから外れる (PRKept の反例)。
+run models/prlink PRLink PRLinkSweepDerived.cfg violated
+# 掃除が tick の始めに読んだ辺で消すと、同じ tick で導いた印を付け直した人の辺を消す (PRKept の反例)。
+run models/prlink PRLink PRLinkSweepSnapshot.cfg violated
+# 取りやめの PR から導くと、掃除が消した辺を次の tick で導き直す (NoDroppedDerived の反例)。
+run models/prlink PRLink PRLinkDeriveDropped.cfg violated
 # branch を tick ごとに引く形 (使い回しの無い基準)。
 run models/prlink PRLink PRLinkEveryTick.cfg holds
 # 使い回しの期限の間は branch を引き直さないと、切り替えた直後に初めて引いた済んだ PR が辺ごと消える (PRKept の反例、#577 の修正前)。
@@ -188,9 +195,9 @@ run models/prlink PRLink PRLinkRefetchFirst.cfg violated
 run models/prlink PRLink PRLinkHoldSweep.cfg violated
 # 掃除の後に導くと、初めて引いた時点でマージ済みの PR が辺ごと消え、導く元が無くなる (PRKept の反例)。
 run models/prlink PRLink PRLinkSweepFirst.cfg violated
-# 自分の PR を待つ辺を見ずに導くと、セッションのタスクと PR の間に待ちの輪を作る (NoDaemonLoop の反例)。
+# セッションが PR の before にある辺を見ずに導くと、セッションのタスクと PR の間に待ちの輪を作る (NoDaemonLoop の反例)。
 run models/prlink PRLink PRLinkNoSelfWait.cfg violated
-# 人が消した sid → pr を記録しないと、次の tick で導き直す (NoRederive の反例、#576 の修正前)。
+# 人が消した pr → sid を記録しないと、次の tick で導き直す (NoRederive の反例、#576 の修正前)。
 run models/prlink PRLink PRLinkRederive.cfg violated
 # アプリの Unlink だけ記録すると、CLI の edge rm で消した組を導き直す (NoRederive の反例、#576 の候補 2)。
 run models/prlink PRLink PRLinkDeclineApp.cfg violated
@@ -200,7 +207,7 @@ run models/prlink PRLink PRLinkHideDerived.cfg violated
 run models/prlink PRLink PRLinkSplitDecline.cfg violated
 # 記録で導きを飛ばす間も保持期間を数え直さないと、記録が期限切れになって導き直す (NoRederive の反例)。
 run models/prlink PRLink PRLinkNoTouchDecline.cfg violated
-# PR を出した記録で、終了したセッションへも導く形 (#575)。掃除の順序、自分の PR を待つ形、人が外した組の性質と両立する。
+# PR を出した記録で、終了したセッションへも導く形 (#575)。掃除の順序、輪になる形、人が外した組の性質と両立する。
 run models/prlink PRLink PRLinkRecord.cfg holds
 # PR を出した記録を優先し、記録の無い PR だけ生きているセッションの branch で照合する形 (#575)。liveness も見る。
 run models/prlink PRAuthor PRAuthor.cfg holds

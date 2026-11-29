@@ -2,6 +2,7 @@ package deps
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -397,9 +398,49 @@ func TestGraph_exitedPlaceholderFolded(t *testing.T) {
 	}
 }
 
-// 待つ辺が無く、出したセッションから導いた辺 (sid → pr) だけで載る PR は、セッションと同じ寿命で図に出る (#610)。
-// 生きているセッションの PR はマージしても完了を隠した図に残り、open の PR は段を出す。終了したセッションのノードは
-// 作業の記録が消えるまで残り、その間は open の PR も残る。マージした PR は終了とともに隠れる。
+// daemon が導いた PR からセッションへの辺 (pr → sid) は、PR が済まないとセッションの作業を終えられないことを表すので、
+// after 側の sid: をセッションの末端のタスクにつなぐ (複数なら sid: のノードに集める)。人が書いた pr → sid は
+// 根のタスクにつなぐ。
+func TestGraph_導いた辺はセッションの末端につなぐ(t *testing.T) {
+	const cwd = "/w/a"
+	e := func(before, after string, derived bool) edge.Edge {
+		return edge.Edge{ID: before + after, Before: edge.Endpoint{Ref: before, CWD: cwd}, After: edge.Endpoint{Ref: after, CWD: cwd}, Derived: derived}
+	}
+	b := build(input{
+		PID: 42,
+		Snapshot: snapshot(
+			daemonstate.PaneStatus{PaneID: "p1", SessionID: "A", CWD: cwd, AgentStatus: "working"},
+			daemonstate.PaneStatus{PaneID: "p2", SessionID: "B", CWD: cwd, AgentStatus: "working"},
+		),
+		Tasks: []record.Task{
+			task("A", "1", "根", "pending", cwd),
+			task("A", "2", "末端 1", "pending", cwd, "1"),
+			task("A", "3", "末端 2", "pending", cwd, "1"),
+			task("B", "1", "根", "pending", cwd),
+			task("B", "2", "末端", "pending", cwd, "1"),
+		},
+		Edges: []edge.Edge{
+			e("pr:o/r#1", "sid:A", true),
+			e("pr:o/r#2", "sid:B", true),
+			e("pr:o/r#3", "sid:B", false),
+		},
+	})
+	got := links(b.Graph)
+	for _, want := range []string{"pr:o/r#1>sid:A", "task:A/2>sid:A", "task:A/3>sid:A", "pr:o/r#2>task:B/2", "pr:o/r#3>task:B/1"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("線 %s が無い: %v", want, got)
+		}
+	}
+	for _, unwanted := range []string{"pr:o/r#1>task:A/1", "pr:o/r#2>task:B/1"} {
+		if slices.Contains(got, unwanted) {
+			t.Errorf("導いた辺を根につないだ %s: %v", unwanted, got)
+		}
+	}
+}
+
+// 待つ辺が無く、出したセッションへ導いた辺 (pr → sid) だけで載る PR は、セッションと同じ寿命で図に出る (#610)。
+// マージした PR は全部の図に完了で残り、完了を隠した図では隠れる。open の PR は段を出す。終了したセッションの
+// ノードは作業の記録が消えるまで残り、その間は open の PR も残る。
 func TestGraph_導いた辺だけのPR(t *testing.T) {
 	const cwd = "/w/a"
 	e := func(before, after string) edge.Edge {
@@ -410,8 +451,8 @@ func TestGraph_導いた辺だけのPR(t *testing.T) {
 		Snapshot: snapshot(daemonstate.PaneStatus{PaneID: "p1", SessionID: "A", CWD: cwd, AgentStatus: "working"}),
 		Works:    []worklog.Record{{SessionID: "A", CWD: cwd, Subject: "生きている"}, {SessionID: "X", CWD: cwd, Subject: "終わった"}},
 		Edges: []edge.Edge{
-			e("sid:A", "pr:o/r#1"), e("sid:A", "pr:o/r#2"),
-			e("sid:X", "pr:o/r#3"), e("sid:X", "pr:o/r#4"),
+			e("pr:o/r#1", "sid:A"), e("pr:o/r#2", "sid:A"),
+			e("pr:o/r#3", "sid:X"), e("pr:o/r#4", "sid:X"),
 		},
 		RefStates: map[string]string{"pr:o/r#1": "merged", "pr:o/r#2": "open", "pr:o/r#3": "open", "pr:o/r#4": "merged"},
 		RefPRs:    map[string]refstate.PR{"pr:o/r#2": {CI: refstate.CIRunning}},
@@ -431,7 +472,7 @@ func TestGraph_導いた辺だけのPR(t *testing.T) {
 	for _, n := range b.Graph.Folded.Nodes {
 		folded[n.Key] = true
 	}
-	for key, want := range map[string]bool{"sid:A": true, "pr:o/r#1": true, "pr:o/r#2": true, "sid:X": true, "pr:o/r#3": true, "pr:o/r#4": false} {
+	for key, want := range map[string]bool{"sid:A": true, "pr:o/r#1": false, "pr:o/r#2": true, "sid:X": true, "pr:o/r#3": true, "pr:o/r#4": false} {
 		if folded[key] != want {
 			t.Errorf("完了を隠した図の %s = %v, want %v", key, folded[key], want)
 		}

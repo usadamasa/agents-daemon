@@ -189,7 +189,8 @@ agents-daemon edge list --cwd <dir> [--here | --repo <main worktree>] [--ref <�
 - 結びついた後も、書いたときの参照の組 (`session:<名前>`) と結びついた後の参照の組 (`sid:<session_id>`) のどちらで
   `edge add` / `edge rm` しても同じ辺に当たる。`edge add` は結びついた端点を名前に戻さない
 - `issue:` / `pr:` の端点は daemon が gh で状態を引き (open は 5 分ごと)、マージした PR と completed で閉じた issue は
-  依存図で完了にする。その参照を before に持つ辺は daemon が消し、daemon.log に 1 行書く。after にあるだけの辺は残る
+  依存図で完了にする。その参照を before に持つ辺は daemon が消し (下の導いた辺は除く)、daemon.log に 1 行書く。
+  after にあるだけの辺は残る
 - open と引けた参照は「open (待ち)」になり、待っている下流の `blocked_by` に載る。まだ引けていない参照は「外部 (未取得)」で、
   済んだか分からないので `blocked_by` に載らない
 - open の PR の箱は「open (待ち)」の代わりに、次に手を動かす段 (CI 失敗、衝突、Draft、変更要求、approve 待ち、CI 実行中、
@@ -198,17 +199,21 @@ agents-daemon edge list --cwd <dir> [--here | --repo <main worktree>] [--ref <�
   止めている手当ての要るノードとして出し、辺も残す。代わりの PR へ付け替える (`edge rm` してから `edge add`) か、
   待ちが要らなければ `edge rm` する
 - gh が無い・未認証・失敗した間は前に引けた状態 (無ければ外部) のまま残り、辺も消えない
-- `pr:` を after に持つ辺が無ければ、daemon がその PR を出したセッションから PR への辺
-  (`sid:<session_id>` → `pr:`、`derived` が true) を導く。出したセッションは、`gh pr create` か `gh stack submit` / `gh stack link` が作った PR の URL を
-  Bash の PostToolUse hook が残した作業の記録 (`prs`) の持ち主。PR が既に辺の before にあれば、そのセッションが
+- daemon は PR から、その PR を出したセッションへの辺 (`pr:` → `sid:<session_id>`、`derived` が true) を導く。
+  PR が済まないとセッションの作業を終えられない向きで、依存図ではセッションの末端のタスク (複数ならセッションの
+  ノード) につなぐ。出したセッションは、`gh pr create` か `gh stack submit` / `gh stack link` が作った PR の URL を
+  Bash の PostToolUse hook が残した作業の記録 (`prs`) の持ち主。PR が既に辺の端点にあれば、そのセッションが
   終了していても別の branch へ移っていても導く。PR がどの辺にも無ければ、セッションが生きている間だけ導き、
   PR を待つ辺が無くても PR のノードが依存図に出る。
-  記録が無い PR (web や GitHub の MCP で作った PR) は、辺の before にあり、PR の repo (origin) と head branch で
-  動いている生きているセッションが 1 つだけのときに書く。そのセッションが同じ PR を待つ辺 (`pr:` → 自分のタスクか `sid:`) があれば
-  書かない。後から待つ辺が書かれたら導いた辺を消し、その待つ辺がマージで消えたら生きている間は記録から導き直す。`sid:` → `pr:` の辺を `edge rm` (アプリの Unlink も) で消すと、
-  その組は導き直さない (記録 `edges/<id>.declined` は導く条件が途切れて 7 日で消える)。同じ参照の組で `edge add`
-  すると人の辺になり、記録も消える。PR がマージされても導いた辺 (`pr:` は after) は残り、出したセッションが
-  終われば依存図から畳まれ、保持期間 (7 日) で消える
+  記録が無い PR (web や GitHub の MCP で作った PR) は、辺の端点にあり、PR の repo (origin) と head branch で
+  動いている生きているセッションが 1 つだけのときに書く。その PR から導いた辺が既にあれば、ほかのセッションへは導かない。
+  そのセッション (`sid:` か自分のタスク) を before、PR を after に持つ辺があれば輪になるので書かず、後から書かれたら
+  導いた辺を消す。人が同じ組 (`pr:` → `sid:`) を書いていれば、導いた印を付け直す。`pr:` → `sid:` の辺を
+  `edge rm` (アプリの Unlink も) で消すと、その組は導き直さない (記録 `edges/<id>.declined` は導く条件が途切れて
+  7 日で消える)。同じ参照の組で `edge add` すると記録が消え、導いた辺を書き直しても印は残る。PR がマージされても
+  導いた辺は掃除で消えず、完了の PR のノードがセッションの上流に残る。出したセッションが終われば依存図から畳まれ、
+  保持期間 (7 日) で消える。マージせずに閉じた PR (取りやめ) から導いた辺は daemon が消し、導き直さない
+  (人の辺は残る)
 - `list` はすべての辺を出す。`--ref` は今の参照 (結びついた後なら `sid:`) で絞る。`--cwd` は `--here` の基準で、`--repo` / `--here` / `--ref` はどちらかの端点で絞る
 
 ### パーキングのメモを一覧する・書き換える
@@ -239,8 +244,8 @@ printf '%s' '{"ref":"pr:<owner>/<repo>#<n>"}' | agents-daemon task dismiss      
 - アプリの `Remove` と `Dismiss ended (n)` (1 つずつ呼ぶ) が使う。終了したセッションの
   タスクの記録 (完了しているかを問わない) か作業の記録 (`sid:`、#368) を消す
 - `issue:` / `pr:` は写しが merged / closed のものだけ受け、その参照を端点に持つ辺を消す。daemon の掃除が消すのは
-  済んだ参照を before に持つ辺だけで、PR を出したセッションから PR への辺のように after に残る辺はこれで外す。
-  外した PR へは、外した辺の `sid:` からも PR を出したセッションからも導き直さない
+  済んだ参照を before に持つ辺のうち導いたもの以外で、PR からそれを出したセッションへ導いた辺と、済んだ参照が
+  after に残る辺はこれで外す。外した PR からは、外した辺の `sid:` へも PR を出したセッションへも導き直さない
 - セッションの終了は動いている daemon の status.json で確かめ、確かめられなければ消さずに exit 1 で理由を出す
 - 確かめた後に記録が書き換わっていれば (resume したセッションの書き込み)、記録も辺も消さずに成功で返り、理由は
   `*.dismiss.failed` としてログにだけ残る。`park adopt` も同じで、メモを置かずに記録を残す

@@ -1,10 +1,10 @@
 // Package edge はセッションをまたぐ作業の依存 (DAG の辺、#134) を XDG state 配下に置く。辺の正は作業を渡す側
-// (workspace) が `agents-daemon edge add` で書いたものと、daemon が PR を出したセッションから PR へ導いたもの
+// (workspace) が `agents-daemon edge add` で書いたものと、daemon が PR からそれを出したセッションへ導いたもの
 // (Anchor、印 derived、#487)。読むのは `edge list` と、依存図の DAG を組む deps パッケージ。
 //
 //	edges/<id>.json       1 本 1 ファイル
-//	edges/<id>.declined   人が消した sid → pr の組。Anchor が導き直さない (#576)
-//	edges/.lock           Add、Remove、Bind、Anchor、Unanchor、Prune を直列にするロック
+//	edges/<id>.declined   人が消した pr → sid の組。Anchor が導き直さない (#576)
+//	edges/.lock           Add、Remove、Sweep、Withdraw、Bind、Anchor、Unanchor、Prune を直列にするロック
 //
 // 辺は「before が済まないと after を始められない」を表す。端点は参照 (ref の Ref のうち todo: 以外) と、
 // その作業の cwd から求めた repo (依存図の repo と同じ鍵) を持つ。
@@ -50,7 +50,7 @@ import (
 // 渡す側が登録し直すと数え直す。
 const Retention = 7 * 24 * time.Hour
 
-// lockFile は edges/ で Add、Remove、Bind、Anchor、Unanchor、Prune を直列にするロック。
+// lockFile は edges/ で Add、Remove、Sweep、Withdraw、Bind、Anchor、Unanchor、Prune を直列にするロック。
 const lockFile = ".lock"
 
 // sessionPrefix は結びつける前のセッションの参照の種類。
@@ -88,7 +88,8 @@ func New(stateDir string) Store {
 	return Store{Dir: filepath.Join(stateDir, "edges")}
 }
 
-// Add は辺を書く。同じ辺があれば created_at と結びついた端点を残して書き直す (note と cwd、repo は後から書いた側)。
+// Add は辺を書く。同じ辺があれば created_at と結びついた端点と導いた印を残して書き直す (note と cwd、repo は後から
+// 書いた側)。印を残すのは、書き直しで掃除の消す辺に変えないため (models/prlink の PRKept)。
 // 同じ辺は、書いたときの参照の組が同じ辺か、今の参照の組が同じ辺。書いた組の「導かない」の記録は消す。
 func (s Store) Add(before, after Endpoint, note string, now time.Time) (Added, error) {
 	if err := s.normalize(&before, &after); err != nil {
@@ -107,6 +108,7 @@ func (s Store) Add(before, after Endpoint, note string, now time.Time) (Added, e
 			e.ID, e.CreatedAt = existing.ID, existing.CreatedAt
 			e.Before.Ref, e.Before.BoundFrom = existing.Before.Ref, existing.Before.BoundFrom
 			e.After.Ref, e.After.BoundFrom = existing.After.Ref, existing.After.BoundFrom
+			e.Derived = existing.Derived
 		}
 		added = Added{Created: !found, Edge: e}
 		if err := write(dir, e); err != nil {
@@ -119,9 +121,8 @@ func (s Store) Add(before, after Endpoint, note string, now time.Time) (Added, e
 }
 
 // Remove は before と after の辺を消す。書いたときの参照の組でも、結びついた後の参照の組でも当たる。
-// 無い辺は消さずに Removed を false で返す。消した辺が sid:S → pr:P なら、導いた辺でも人の辺でも、その組を
-// Anchor が導かないよう記録する (#576)。daemon の sweep も Remove を呼ぶが、消すのは済んだ参照を before に持つ辺だけで、
-// この形には当たらない。
+// 無い辺は消さずに Removed を false で返す。消した辺が pr:P → sid:S なら、導いた辺でも人の辺でも、その組を
+// Anchor が導かないよう記録する (#576)。daemon の掃除は記録しない Sweep を使う。
 func (s Store) Remove(before, after Endpoint) (Removed, error) {
 	if err := s.normalize(&before, &after); err != nil {
 		return Removed{}, err
@@ -149,6 +150,43 @@ func (s Store) Remove(before, after Endpoint) (Removed, error) {
 	return removed, err
 }
 
+// Sweep は済んだ参照を before に持つ辺を消す daemon の掃除。edges/.lock の中で辺を読み直し、導いた辺は消さない
+// (呼び手が読んだ後に Anchor が印を付け直した辺も残す)。「導かない」は記録しない。手順の性質は models/prlink の
+// KeepDerived と SweepLocked が持つ。
+func (s Store) Sweep(before, after Endpoint) (Removed, error) {
+	return s.removeIf(before, after, false)
+}
+
+// Withdraw は取りやめた PR から導いた辺を消す daemon の掃除。edges/.lock の中で辺を読み直し、導いた辺だけを消す
+// (人の辺は付け替えるか外すまで残す)。「導かない」は記録しない。手順の性質は models/prlink の NoDroppedDerived が持つ。
+func (s Store) Withdraw(before, after Endpoint) (Removed, error) {
+	return s.removeIf(before, after, true)
+}
+
+// removeIf は辺を、導いた印が derived と同じときだけ消す。「導かない」は記録しない。
+func (s Store) removeIf(before, after Endpoint, derived bool) (Removed, error) {
+	removed := Removed{ID: edgeID(before.Ref, after.Ref)}
+	if s.Dir == "" {
+		return removed, nil
+	}
+	err := s.locked(func(dir string) error {
+		existing, found := s.match(dir, before.Ref, after.Ref)
+		if !found || existing.Derived != derived {
+			return nil
+		}
+		removed.ID = existing.ID
+		if err := os.Remove(filepath.Join(dir, existing.ID+".json")); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		removed.Removed = true
+		return nil
+	})
+	return removed, err
+}
+
 // RemoveByEndpoint は今の参照がどちらかの端点に一致する辺を消し、消した辺を返す。「導かない」は記録しない
 // (PR を外すときは DismissPR を呼ぶ)。
 func (s Store) RemoveByEndpoint(r string) ([]Edge, error) {
@@ -161,7 +199,7 @@ func (s Store) RemoveByEndpoint(r string) ([]Edge, error) {
 	return removed, err
 }
 
-// DismissPR は pr を端点に持つ辺を消し、消した辺の sid: と sessions (PR を出した記録のあるセッション) から pr への
+// DismissPR は pr を端点に持つ辺を消し、pr から、消した辺の sid: と sessions (PR を出した記録のあるセッション) への
 // 組を「導かない」と記録して、消した辺を返す。消すのと記録を同じロックの中で行い、間に tick の Anchor が導き直す
 // 窓を作らない (models/prlink の PRDismiss)。
 func (s Store) DismissPR(pr string, sessions []string) ([]Edge, error) {
@@ -174,18 +212,18 @@ func (s Store) DismissPR(pr string, sessions []string) ([]Edge, error) {
 			ids[id] = true
 		}
 		for _, e := range removed {
-			if id, ok := ref.ParseSessionID(e.Before.Ref); ok {
+			if id, ok := ref.ParseSessionID(e.After.Ref); ok {
 				ids[id] = true
 			}
 		}
 		errs := []error{err}
 		for id := range ids {
-			before := ref.SessionID(id)
-			if !declinable(before, pr) {
-				errs = append(errs, fmt.Errorf("組 %s → %s は sid: → pr: でない", before, pr))
+			after := ref.SessionID(id)
+			if !declinable(pr, after) {
+				errs = append(errs, fmt.Errorf("組 %s → %s は pr: → sid: でない", pr, after))
 				continue
 			}
-			errs = append(errs, decline(dir, before, pr))
+			errs = append(errs, decline(dir, pr, after))
 		}
 		return errors.Join(errs...)
 	})

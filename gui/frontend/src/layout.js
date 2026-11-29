@@ -126,22 +126,22 @@ function isolateToEnd(g, layers, linked) {
 // 区間を入れ替えれば枠の中身が左右の境界の間に続いて並ぶ前提を崩さない。
 function swapBlocks(g, layers) {
   const parents = [undefined, ...g.nodes().filter((v) => (g.children(v) ?? []).length > 0)];
-  let score = scoreOrder(g, layers);
+  let score = scoreOrder(g, layers, parents);
   for (let changed = true; changed; ) {
     changed = false;
     for (const p of parents) {
       const owner = ownerMap(g, layers, p);
-      const seq = siblingOrder(layers, owner);
-      for (let i = 0; seq && i + 1 < seq.length; i++) {
-        const undo = swapPair(g, layers, owner, seq[i], seq[i + 1]);
-        const next = scoreOrder(g, layers);
+      if (!siblingOrder(layers, owner)) continue;
+      for (const [x, y] of adjacentPairs(layers, owner)) {
+        const undo = swapPair(g, layers, owner, x, y);
+        const next = scoreOrder(g, layers, parents);
         if (next.crossings < score.crossings || (next.crossings === score.crossings && next.length < score.length)) {
           score = next;
-          [seq[i], seq[i + 1]] = [seq[i + 1], seq[i]];
           changed = true;
-        } else {
-          undo();
+          // 入れ替えで隣り合う組が変わるので、組を取り直す。
+          break;
         }
+        undo();
       }
     }
   }
@@ -158,6 +158,26 @@ function ownerMap(g, layers, p) {
     }
   }
   return owner;
+}
+
+// adjacentPairs は、どこかの段で x のすぐ右に y が続く子の組 [x, y] を返す。両方が載る段のどれかで間に別の子を挟む
+// 組は除く。段を共有しない子 (段の間だけを通る辺の dummy) を挟んで 1 本の順に並べると、段で隣り合う組が順の上で
+// 離れて入れ替えの候補から漏れるので、段から直に拾う。
+function adjacentPairs(layers, owner) {
+  const next = new Map();
+  const apart = new Set();
+  for (const row of layers) {
+    const runs = [];
+    for (const v of row ?? []) {
+      const c = owner.get(v);
+      if (c !== undefined && runs.at(-1) !== c) runs.push(c);
+    }
+    for (let i = 0; i < runs.length; i++) {
+      if (i + 1 < runs.length) next.set(`${runs[i]}\0${runs[i + 1]}`, [runs[i], runs[i + 1]]);
+      for (let j = i + 2; j < runs.length; j++) apart.add(`${runs[i]}\0${runs[j]}`);
+    }
+  }
+  return [...next].filter(([key]) => !apart.has(key)).map(([, pair]) => pair);
 }
 
 // siblingOrder は子の左右の順を返す。段によって順が食い違うなら null。
@@ -208,15 +228,29 @@ function swapPair(g, layers, owner, x, y) {
   };
 }
 
-// scoreOrder は隣の段どうしの辺の交差の数 (辺の weight の積) と、辺の両端の order の差の和を数える。
-function scoreOrder(g, layers) {
+// scoreOrder は隣の段どうしの辺の交差の数 (辺の weight の積) と、辺の横の長さを数える。
+// 横の長さは、辺の両端を含む兄弟 (同じ親の子) が左右の順でいくつ離れているかの和。段の中の order の差では測らない。
+// 段ごとに載るノードの数が違うので、order の差は枠の並びを映さず、辺でつながる枠を離す入れ替えを短くなったと数える。
+// 枠の境界どうしを縦に結ぶ辺は図の辺ではないので入れない。
+function scoreOrder(g, layers, parents) {
   let crossings = 0;
   let length = 0;
+  const border = (v) => g.node(v).dummy === "border";
+  const links = layers.flatMap((row) => (row ?? []).flatMap((v) => g.outEdges(v) ?? [])).filter((e) => !border(e.v) && !border(e.w));
+  for (const p of parents) {
+    const owner = ownerMap(g, layers, p);
+    const seq = siblingOrder(layers, owner);
+    if (!seq) continue;
+    const at = new Map(seq.map((c, i) => [c, i]));
+    for (const e of links) {
+      const [x, y] = [owner.get(e.v), owner.get(e.w)];
+      if (x !== undefined && y !== undefined && x !== y) length += Math.abs(at.get(x) - at.get(y));
+    }
+  }
   for (const row of layers) {
     const edges = (row ?? []).flatMap((v) => g.outEdges(v) ?? []);
     for (let i = 0; i < edges.length; i++) {
       const a = edges[i];
-      length += Math.abs(g.node(a.v).order - g.node(a.w).order);
       for (let j = i + 1; j < edges.length; j++) {
         const b = edges[j];
         const dv = g.node(a.v).order - g.node(b.v).order;

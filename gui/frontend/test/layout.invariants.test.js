@@ -74,9 +74,7 @@ function oneLinkFigure(r) {
 
 // 区切りをまたぐ辺が 1 本だけの図では、辺でつながる 2 つの区切りの間に、ほかの区切りを挟まない。挟むと線が間の区切りの
 // 上を長く横切る (#766)。
-// 今のコードは seed=1 で落ちるので skip にしている (300 の seed のうち 32 件)。区切り W4 の a (段 0) から W1 の u (段 1)
-// への辺の間に、辺の無い段 0 だけの区切り W3 と W0 が並んだまま残る。
-test("layout: 区切りをまたぐ辺が 1 本の図で、辺でつながる区切りの間にほかの区切りを挟まない (#766)", { skip: "seed=1 で W4 と W1 の間に W3 と W0 が並ぶ (反例)" }, () => {
+test("layout: 区切りをまたぐ辺が 1 本の図で、辺でつながる区切りの間にほかの区切りを挟まない (#766)", () => {
   forSeeds(SEEDS, (r) => {
     const fig = oneLinkFigure(r);
     const { boxes } = layout(fig.tree, fig.links, fig.depth);

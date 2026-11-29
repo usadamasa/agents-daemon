@@ -94,26 +94,46 @@ function foldbackCount(pts) {
   return n;
 }
 
-// countIsolatedInside は、どの辺ともつながらない箱のうち、中心を通る水平線の上で左右の両方に、つながった箱か辺が
-// ある箱の数。つながりのある塊のあいだに挟まれた箱は、塊の一部に読まれる。
+// countIsolatedInside は、どの辺ともつながらないまとまりのうち、同じ段の左右の両方を、自分の区切りの外の辺のある箱か
+// 辺に挟まれたものの数。挟まれたまとまりは、その塊の一部に読まれる。自分の区切りの中の箱と辺は挟むものに数えない
+// (配置の評価で、人は自分の区切りの辺のある箱の隣に寄せた配置と、片側にしか他所の箱が無い配置を選んだ)。
+// まとまりは、自分の区切りに辺のある箱がいれば箱そのもの、区切りの中身が全部つながらなければその区切り (上へ、中身が
+// 全部つながらない限り広げる) で、中の箱のどれかが挟まれていれば 1 と数える。区切りの入れ子は形状から決める。
 function countIsolatedInside(scene) {
   const linked = new Set(scene.edges.flatMap((e) => [e.before, e.after]));
-  const others = [...scene.pos].filter(([k]) => linked.has(k)).map(([, c]) => nodeRect(c));
-  let n = 0;
+  const frames = [...scene.boxes.values()].map(boxRect).sort((p, q) => (p.right - p.left) * (p.bottom - p.top) - (q.right - q.left) * (q.bottom - q.top));
+  const holds = (f, p) => p.x > f.left && p.x < f.right && p.y > f.top && p.y < f.bottom;
+  const hasLinked = (f) => [...scene.pos].some(([k, c]) => linked.has(k) && holds(f, c));
+  // parent は f を囲む最も小さい区切り。frames は面積の小さい順。
+  const parent = (f) => frames.find((g) => g !== f && contains(g, f)) ?? null;
+  // flanked は、c の段で左右それぞれ最も近い辺のある箱か辺が、どちらも自分の区切り own の外にあるか。
+  const flanked = (c, own) => {
+    const r = nodeRect(c);
+    const outside = (p) => own === null || !holds(own, p);
+    const items = [
+      ...[...scene.pos]
+        .filter(([k, o]) => linked.has(k) && o.y - NODE_H / 2 <= c.y && c.y <= o.y + NODE_H / 2)
+        .map(([, o]) => ({ x: o.x, out: outside(o) })),
+      ...scene.edges.flatMap((e) => {
+        const out = outside(scene.pos.get(e.before) ?? e.points[0]) || outside(scene.pos.get(e.after) ?? e.points.at(-1));
+        return segments(e.points)
+          .filter(([a, b]) => Math.min(a.y, b.y) <= c.y && c.y <= Math.max(a.y, b.y) && a.y !== b.y)
+          .map(([a, b]) => ({ x: a.x + ((b.x - a.x) * (c.y - a.y)) / (b.y - a.y), out }));
+      }),
+    ];
+    const left = items.filter((i) => i.x <= r.left).sort((p, q) => q.x - p.x)[0];
+    const right = items.filter((i) => i.x >= r.right).sort((p, q) => p.x - q.x)[0];
+    return left?.out === true && right?.out === true;
+  };
+  const units = new Map();
   for (const [k, c] of scene.pos) {
     if (linked.has(k)) continue;
-    const r = nodeRect(c);
-    const xsAtY = [
-      ...others.filter((o) => o.top <= c.y && c.y <= o.bottom).flatMap((o) => [o.left, o.right]),
-      ...scene.edges.flatMap((e) =>
-        segments(e.points)
-          .filter(([a, b]) => Math.min(a.y, b.y) <= c.y && c.y <= Math.max(a.y, b.y) && a.y !== b.y)
-          .map(([a, b]) => a.x + ((b.x - a.x) * (c.y - a.y)) / (b.y - a.y)),
-      ),
-    ];
-    if (xsAtY.some((x) => x <= r.left) && xsAtY.some((x) => x >= r.right)) n++;
+    const own = frames.find((f) => holds(f, c)) ?? null;
+    let unit = own === null || hasLinked(own) ? k : own;
+    if (unit !== k) for (let up = parent(unit); up !== null && !hasLinked(up); up = parent(unit)) unit = up;
+    units.set(unit, (units.get(unit) ?? false) || flanked(c, own));
   }
-  return n;
+  return [...units.values()].filter(Boolean).length;
 }
 
 // measure は scene ({ pos: key → ノードの中心, boxes: 枠の key → { x, y, width, height }, edges: [{ before, after, points }] })

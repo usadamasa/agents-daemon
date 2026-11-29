@@ -659,5 +659,75 @@
       "comments": [],
       "seed": 623481463
     }
+  ],
+  "lane2-crossed-lone-frame-end": [
+    {
+      "human": "a",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 14676,
+      "felt": 7,
+      "choiceMs": 33867,
+      "at": "2026-11-29T04:50:50.102Z",
+      "comments": [
+        {
+          "side": "a",
+          "x": 2171,
+          "y": 102,
+          "text": "CとAは上下に配置されて欲しい｡"
+        }
+      ],
+      "seed": 631458124
+    }
+  ],
+  "lane2-crossed-lone-sink": [
+    {
+      "human": "b",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5681,
+      "felt": 7,
+      "choiceMs": 22880,
+      "at": "2026-11-29T04:51:20.882Z",
+      "comments": [],
+      "seed": 631458124
+    }
+  ],
+  "lane2-far-sink": [
+    {
+      "human": "a",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 7284,
+      "felt": 6,
+      "choiceMs": 26686,
+      "at": "2026-11-29T04:52:04.833Z",
+      "comments": [],
+      "seed": 631458124
+    }
+  ],
+  "lane2-crossed-lone-sink-vs-frame-end": [
+    {
+      "human": "a",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 5724,
+      "felt": 2,
+      "choiceMs": 39450,
+      "at": "2026-11-29T04:54:12.949Z",
+      "comments": [
+        {
+          "side": "b",
+          "x": 1200,
+          "y": 381,
+          "text": "B,GがそれぞれJ,Mのどっちに繋がってるのか判別できない｡"
+        }
+      ],
+      "seed": 631458124
+    }
   ]
 }

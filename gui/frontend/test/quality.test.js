@@ -119,12 +119,12 @@ test("measure は、行き先の箱の上の縁の両端から幅の 20% 以内�
   assert.equal(measure(shape({ pos, edges: [edge("a", "b", [-110, 36], [0, 264])] })).cornerEntries, 0);
 });
 
-test("measure は、どの辺ともつながらない箱の真横の左右両方に、つながった箱か辺がある数を数える", () => {
+test("measure は、つながらない箱の同じ段の左右の両方に、辺のある箱か辺がある数を数える (区切りの無い図)", () => {
   const chain = (x) => ({ [`c${x}a`]: node(x, 0), [`c${x}b`]: node(x, 160) });
   const links = (x) => edge(`c${x}a`, `c${x}b`, [x, 36], [x, 124]);
   const between = shape({ pos: { ...chain(0), ...chain(600), f: node(300, 160) }, edges: [links(0), links(600)] });
   const end = shape({ pos: { ...chain(0), ...chain(300), f: node(600, 160) }, edges: [links(0), links(300)] });
-  // 扇: s から左下と右下へ出る辺のあいだに f がある。真横に箱は無いが辺がある。
+  // 扇: s から左下と右下へ出る辺のあいだに f がある。f の段に箱は無いが、左右に辺がある。
   const fan = shape({
     pos: { s: node(600, 0), l: node(0, 400), r: node(1200, 400), f: node(600, 200) },
     edges: [edge("s", "l", [560, 36], [0, 364]), edge("s", "r", [640, 36], [1200, 364])],
@@ -132,6 +132,33 @@ test("measure は、どの辺ともつながらない箱の真横の左右両方
   assert.equal(measure(between).isolatedInside, 1);
   assert.equal(measure(end).isolatedInside, 0);
   assert.equal(measure(fan).isolatedInside, 1);
+});
+
+test("measure は、つながらない箱と同じ区切りの箱と辺を、挟むものに数えない", () => {
+  // 区切り P に p、区切り H に辺のある a、b とつながらない f、区切り Q に q がある。
+  const pos = { p: node(-600, 0), p2: node(-600, 300), a: node(0, 300), b: node(400, 300), f: node(200, 0), q: node(1200, 0), q2: node(1200, 300) };
+  const edges = [edge("p", "p2", [-600, 36], [-600, 264]), edge("a", "b", [0, 336], [400, 264]), edge("q", "q2", [1200, 36], [1200, 264])];
+  const boxes = [rect(-750, -60, -450, 360), rect(-150, -60, 700, 360), rect(1050, -60, 1350, 360), rect(-800, -100, 1400, 400)];
+  // f の段の左右に、ほかの区切りの p と q がある。
+  assert.equal(measure(shape({ pos, edges, boxes })).isolatedInside, 1);
+  // f を a、b の段の右端へ動かすと、左は自分の区切りの a、b だけになり、右に別の区切りの q2 があっても数えない。
+  assert.equal(measure(shape({ pos: { ...pos, f: node(600, 300) }, edges, boxes })).isolatedInside, 0);
+  // Q が無ければ、f が自分の区切りの a と b の横の広がりの内側にあっても、f の段の右には何も無いので数えない
+  // (farTree の h の形。人は h を動かさない配置を選んだ)。
+  const { q, q2, ...noQ } = pos;
+  assert.equal(measure(shape({ pos: noQ, edges: edges.slice(0, 2), boxes: [boxes[0], boxes[1], boxes[3]] })).isolatedInside, 0);
+});
+
+test("measure は、中身が全部つながらない区切りの箱を、ほかの区切りの箱に左右を挟まれたときに数える", () => {
+  // 親の区切りの中に、辺のある区切り A、B と、つながらない箱 g1、g2 だけの区切り G がある。
+  const at = (gx) =>
+    shape({
+      pos: { a: node(0, 0), a2: node(0, 200), b: node(800, 0), b2: node(800, 200), g1: node(gx, 0), g2: node(gx, 200) },
+      edges: [edge("a", "a2", [0, 36], [0, 164]), edge("b", "b2", [800, 36], [800, 164])],
+      boxes: [rect(-150, -60, 150, 260), rect(650, -60, 950, 260), rect(gx - 150, -60, gx + 150, 260), rect(-200, -100, 1600, 300)],
+    });
+  assert.equal(measure(at(400)).isolatedInside, 1);
+  assert.equal(measure(at(1300)).isolatedInside, 0);
 });
 
 test("compare は角に着く辺とつながらない箱の挟まれを、寝て入る辺の次、横の移動量の前に比べる", () => {

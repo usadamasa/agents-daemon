@@ -4,9 +4,13 @@ import (
 	"errors"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/apppath"
 )
 
 const lockSeeds = 50
@@ -57,5 +61,37 @@ func TestAcquireLock_並行の取得で持ち主は高々1つで離せば取り�
 				t.Fatalf("seed %d round %d: %d 個の並行の取得のうち %d 個が lock を取った (want 1)", seed, round, n, len(winners))
 			}
 		}
+	}
+}
+
+// Stop が SIGTERM を送るのは daemon (lock を持つ process) だけ。PID ファイルに残った pid が daemon でない別の process に
+// 使い回されていても、その process を止めない。
+func TestStop_daemonでないprocessへsignalを送らない(t *testing.T) {
+	t.Skip("runtime-38: daemon が PID ファイルを残して死に、その pid が別の process (ここでは sleep) に使い回されると、" +
+		"PIDAlive は signal 0 だけで生きていると読み、Stop がその process へ SIGTERM を送って止める。")
+	root := t.TempDir()
+	p := apppath.New(root, filepath.Join(root, "state"), "")
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("子 process の起動に失敗: %v", err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	})
+	// lock は誰も持っていない (daemon は居ない)。PID ファイルだけが別の process の pid を指す。
+	if err := WritePIDFile(p.PIDFile(), cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Stop(p, 2*time.Second)
+
+	select {
+	case werr := <-exited:
+		exited <- werr
+		t.Fatalf("Stop が daemon でない process (pid %d) を止めた: result=%+v err=%v wait=%v", cmd.Process.Pid, res, err, werr)
+	case <-time.After(300 * time.Millisecond):
 	}
 }

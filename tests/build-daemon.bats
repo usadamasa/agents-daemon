@@ -155,6 +155,75 @@ teardown() {
   [[ "$(sed -n 1p "$BUILD_FAILED")" == *"go: released" ]]
 }
 
+# cache の stamp の version は下がらない。新しい plugin が建てた cache へ、古い version の checkout から build を打っても、
+# バイナリと stamp を古いものへ戻さない。
+@test "古い version のソースから建てても cache の stamp の version を下げない" {
+  skip "misc-49: build-daemon.sh は cache の stamp と比べずに建てるので、stamp が 9999.1231.9 の cache で plugin.json の version から建てると、バイナリと stamp がともにその古い version に下がる。"
+  make_fake_daemon "$TEST_TMPDIR/newer-daemon.calls" "$BIN"
+  printf '%s\n' "9999.1231.9" >"$STAMP"
+
+  PATH="$FIXTURE_PATH" run_hook "$BUILD"
+  [ "$(<"$STAMP")" = "9999.1231.9" ]
+}
+
+# wait_file PATH: PATH が現れるまで最大 10 秒待つ。
+wait_file() {
+  local i
+  for ((i = 0; i < 200; i++)); do
+    [ -e "$1" ] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
+# claimer ROLE OTHER SYNC DEAD HOOKS LOCK: build-lock.sh の claim_lock を別プロセスで走らせ、取れたら SYNC/ROLE.won を置く。
+# lock_is_stale だけを差し替え、相手と揃って残骸 (持ち主 DEAD が死んだ lock) を見た後で、B は A が取り直すまで待つ。
+claimer() {
+  local role="$1" other="$2" sync="$3" dead="$4" hooks="$5"
+  # shellcheck disable=SC2034 # hook-logger.sh と build-lock.sh が読む
+  HOOK_NAME="claimer-$role"
+  # shellcheck disable=SC1091 # Dynamically resolved path
+  source "$hooks/lib/hook-logger.sh"
+  # shellcheck disable=SC2034 # build-lock.sh が読む
+  BUILD_LOCK="$6"
+  # shellcheck disable=SC1091 # Dynamically resolved path
+  source "$hooks/lib/build-lock.sh"
+  # shellcheck disable=SC2329 # build-lock.sh の claim_lock が呼ぶ
+  lock_is_stale() {
+    touch "$sync/$role.saw"
+    wait_file "$sync/$other.saw" || return 1
+    if [ "$role" = B ]; then
+      local i
+      for ((i = 0; i < 200; i++)); do
+        [ -f "$BUILD_LOCK/pid" ] && [ "$(<"$BUILD_LOCK/pid")" != "$dead" ] && break
+        sleep 0.05
+      done
+    fi
+    return 0
+  }
+  if claim_lock; then
+    touch "$sync/$role.won"
+  fi
+}
+
+# 同時の build のうち lock を取れるのは 1 つだけ。2 つの build が同じ残骸の lock を見ても、両方は取れない。
+@test "残骸の lock を 2 つの build が同時に見ても、lock を取れるのは 1 つだけ" {
+  skip "misc-50: A と B が同じ残骸を見て、A が release_lock と take_lock で取り直した後に B の release_lock が A の lock を消し、B も take_lock で取る。"
+  local dead_pid sync="$TEST_TMPDIR/sync" won
+  dead_pid=$(bash -c 'printf "%s" "$$"')
+  mkdir -p "$LOCK" "$sync"
+  printf '%s\n' "$dead_pid" >"$LOCK/pid"
+
+  local script
+  script="$(declare -f wait_file claimer); claimer \"\$@\""
+  bash -c "$script" claimer A B "$sync" "$dead_pid" "$REPO_ROOT/hooks" "$LOCK" &
+  bash -c "$script" claimer B A "$sync" "$dead_pid" "$REPO_ROOT/hooks" "$LOCK" &
+  wait
+
+  won=$(find "$sync" -name '*.won' | wc -l)
+  [ "$won" -le 1 ]
+}
+
 @test "建てられたら前の失敗印を消す" {
   mkdir -p "$(dirname "$BUILD_FAILED")"
   printf 'go build failed: old\n! /x/hooks/build-daemon.sh\n' >"$BUILD_FAILED"

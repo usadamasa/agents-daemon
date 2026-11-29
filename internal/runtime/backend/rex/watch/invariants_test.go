@@ -332,6 +332,66 @@ func TestWatcher_Fillの後に見える状態はFillが読んだ状態より古�
 	}
 }
 
+// Fill の後の同期で、server が Sync の seq までの event を届けなくても、利用者の pane の読み取り (Panes) は待たされ続けない。
+func TestWatcher_Syncのseqまでのeventが届かなくてもPanesを止めない(t *testing.T) {
+	t.Skip("runtime-82: block_created の Fill の後の Sync の応答の seq に、まだ届かない event (届くのが 1 時間後) が含まれると、" +
+		"drain が w.mu を持ったまま期限無しに待ち、Panes (daemon の tick の PaneList) が止まる。")
+	srv := controltest.New(t)
+	srv.Reply("server.version", map[string]any{})
+	subbed := make(chan struct{}, 1)
+	filling := make(chan struct{}, 1)
+	reads := Reads{
+		Snapshot: func(context.Context) (*blockstate.Cache, error) {
+			subbed <- struct{}{}
+			return blockstate.NewCache(map[string]*blockstate.State{}), nil
+		},
+		Fill: func(_ context.Context, ref blockstate.Ref) (map[string]*blockstate.State, error) {
+			// Fill が読んだ後に server が seq を振ったが、まだ届けない event。
+			srv.EmitDelayed(json.RawMessage(`{"type":"session_event","payload":{"session_id":"`+ref.Session+
+				`","event":{"type":"session_view_changed","payload":{"revision":1}}}}`), time.Hour)
+			filling <- struct{}{}
+			return map[string]*blockstate.State{ref.Block: blockState(ref.Session, 1)}, nil
+		},
+		View: func(_ context.Context, session string) (wire.SessionView, bool, error) {
+			return wire.SessionView{SessionID: session}, true, nil
+		},
+	}
+	subscribeClient := api.New(func() (string, error) { return srv.Path, nil }, 5*time.Second)
+	w := New(func(ctx context.Context) (*api.Subscription, error) { return subscribeClient.Subscribe(ctx, 4096) }, reads, time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := w.Run(ctx, func(string, ...any) {})
+	defer func() {
+		cancel()
+		<-done
+	}()
+	<-subbed
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, synced := w.Panes(nil); synced {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("全列挙の後に同期しない (入力の生成を見直す)")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	srv.Emit(json.RawMessage(`{"type":"session_event","payload":{"session_id":"session:0","event":{"type":"block_created","payload":{"block_id":"block:1"}}}}`))
+	<-filling
+	// Fill の後の Sync の応答が届き、drain に入るまでの間を置く。
+	time.Sleep(300 * time.Millisecond)
+
+	got := make(chan bool, 1)
+	go func() {
+		_, synced := w.Panes(nil)
+		got <- synced
+	}()
+	select {
+	case <-got:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Sync の seq までの event が届かない間、Panes が 3 秒より長く待たされた")
+	}
+}
+
 // addSessionQuiet は購読を張る前からある session を置く (event は送らない)。
 func (f *fakeRex) addSessionQuiet(session string, blocks int) {
 	f.mu.Lock()

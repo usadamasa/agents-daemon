@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
 
 // Add は端点ごとに git を起こす (gitrepo.RepoKey) ので、回数は monitor や parking より少なめにする。
@@ -212,6 +215,109 @@ func checkFind(s Store, e Edge) string {
 		}
 	}
 	return ""
+}
+
+// nameRefs は辺のファイル名の検査で端点に使う参照。PR は Anchor が導く形にも使う。
+var nameRefs = []string{"session:a", "session:b", "issue:usadamasa/agents-daemon#1", "pr:usadamasa/agents-daemon#5", "pr:Usadamasa/agents-daemon#5", "task:s1/2", "sid:s2"}
+
+// Add、Remove、Bind、Anchor、Unanchor をどの順に重ねても、辺のファイルの名前は中身の id で、id は書いたときの参照の組から
+// 決まる。残った辺は書いたときの参照の組の Remove で消える。
+func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) {
+	sessions := map[string]string{"a": "s3", "b": "s4"}
+	bound := 0
+	defer func() {
+		if bound == 0 {
+			t.Errorf("Bind が一度も端点を結びつけなかった (入力の生成を見直す)")
+		}
+	}()
+	for seed := range 40 {
+		r := rand.New(rand.NewPCG(uint64(seed), 21)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		var ops []string
+		for step := range 4 + r.IntN(8) {
+			ref := func() Endpoint {
+				x := nameRefs[r.IntN(len(nameRefs))]
+				return Endpoint{Ref: x, CWD: "/w"}
+			}
+			now := testNow.Add(time.Duration(step) * time.Minute)
+			switch r.IntN(5) {
+			case 0, 1:
+				before, after := ref(), ref()
+				ops = append(ops, "add "+before.Ref+" "+after.Ref)
+				_, _ = s.Add(before, after, "n", now)
+			case 2:
+				before, after := ref(), ref()
+				ops = append(ops, "rm "+before.Ref+" "+after.Ref)
+				_, _ = s.Remove(before, after)
+			case 3:
+				ops = append(ops, "bind")
+				got, err := s.Bind(func(name string, _ time.Time) (string, bool) { id, ok := sessions[name]; return id, ok })
+				if err != nil {
+					t.Fatalf("seed %d (%v): Bind() error = %v", seed, ops, err)
+				}
+				bound += len(got)
+			default:
+				pr := nameRefs[3+r.IntN(2)]
+				ops = append(ops, "anchor "+pr)
+				if _, _, err := s.AnchorAlone([]string{"s2", "s3"}[r.IntN(2)], "/w", "/w", pr, now); err != nil {
+					t.Fatalf("seed %d (%v): AnchorAlone() error = %v", seed, ops, err)
+				}
+				if _, err := s.Unanchor(); err != nil {
+					t.Fatalf("seed %d (%v): Unanchor() error = %v", seed, ops, err)
+				}
+			}
+		}
+		entries, err := os.ReadDir(s.Dir)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".") {
+				continue
+			}
+			e, ok := readEdge(filepath.Join(s.Dir, name))
+			if !ok {
+				t.Fatalf("seed %d (%v): 辺のファイル %s を読めない", seed, ops, name)
+			}
+			if name != e.ID+".json" {
+				t.Fatalf("seed %d (%v): ファイル %s の中身の id は %s", seed, ops, name, e.ID)
+			}
+			if want := edgeID(writtenRef(e.Before), writtenRef(e.After)); e.ID != want {
+				t.Fatalf("seed %d (%v): 辺 %s の id が書いたときの参照の組から決まる値 %s でない", seed, ops, e.ID, want)
+			}
+		}
+		found, err := s.Find("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range found {
+			removed, err := s.Remove(Endpoint{Ref: writtenRef(e.Before), CWD: "/w"}, Endpoint{Ref: writtenRef(e.After), CWD: "/w"})
+			if err != nil || !removed.Removed {
+				t.Fatalf("seed %d (%v): 書いたときの参照の組で辺 %s を消せない: %+v, %v", seed, ops, e.ID, removed, err)
+			}
+		}
+		if left, _ := s.Find("", ""); len(left) != 0 {
+			t.Fatalf("seed %d (%v): 全部の辺を消した後に %d 本残った", seed, ops, len(left))
+		}
+	}
+}
+
+// Remove がエラー無しで返った参照の組の辺は、ファイル名と中身の id が食い違っていても、その後の Find に出ない。
+func TestRemove_成功で返った組の辺はFindに残らない(t *testing.T) {
+	t.Skip("handoff-04: 名前 x.json で中身の id が edgeID(組) の辺のファイルがあると、Remove は id から引いたパスを消そうとして ErrNotExist になり、辺を残したまま removed=false の成功で返る")
+	before, after := "issue:usadamasa/agents-daemon#1", "sid:s2"
+	s := New(t.TempDir())
+	e := Edge{ID: edgeID(before, after), Before: Endpoint{Ref: before, CWD: "/w", Repo: "/w"}, After: Endpoint{Ref: after, CWD: "/w", Repo: "/w"}, CreatedAt: testNow}
+	if err := statefile.WriteJSONAtomic(filepath.Join(s.Dir, "x.json"), ".edge.*", e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Remove(Endpoint{Ref: before, CWD: "/w"}, Endpoint{Ref: after, CWD: "/w"}); err != nil {
+		t.Fatalf("Remove() error = %v", err)
+	}
+	if left, _ := s.Find("", ""); len(left) != 0 {
+		t.Fatalf("Remove が成功で返った組 %s → %s の辺が残った: %+v", before, after, left)
+	}
 }
 
 func containsID(edges []Edge, id string) bool {

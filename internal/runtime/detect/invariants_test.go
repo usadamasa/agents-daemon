@@ -196,3 +196,31 @@ func TestClassifyTurn_上限の判定はtranscriptの末尾の会話のentryだ�
 		}
 	}
 }
+
+// 画面の通知欄の判定は、通知欄より上の行に閉じていないエスケープの開始があっても変わらない
+// (エスケープの除去が行をまたいで通知欄の行を消さない)。
+func TestClassifyScreen_閉じていないエスケープが下の行の判定を変えない(t *testing.T) {
+	t.Skip("runtime-50: 通知欄より上の行に ESC `]` があり、下の行に BEL があると、OSC の除去が改行をまたいで間の通知欄を消し、" +
+		"`Usage limit has reset · press enter to continue` の画面が none になる。")
+	openers := []string{"\x1b]", "\x1bP", "\x1b_", "\x1bX", "\x1b^"}
+	terminators := []string{"\x07", "\x1b\\"}
+	footers := fuzzScreens[1:6]
+	for seed := range 500 {
+		r := rand.New(rand.NewPCG(uint64(seed), 7)) // #nosec G115 -- seed は非負
+		opener, term := openers[r.IntN(len(openers))], terminators[r.IntN(len(terminators))]
+		footer := footers[r.IntN(len(footers))]
+		if seed == 0 {
+			opener, term, footer = "\x1b]", "\x07", "Usage limit has reset · press enter to continue"
+		}
+		below := "$ printf 'done" + term + "'"
+		plain := "tool output line\n" + footer + "\n" + below
+		stray := "tool output " + opener + "line\n" + footer + "\n" + below
+		want, got := ClassifyScreen(plain, 0), ClassifyScreen(stray, 0)
+		if want == HintNone {
+			t.Fatalf("seed %d: 通知欄 %q を読めない (入力の生成を見直す)", seed, footer)
+		}
+		if got != want {
+			t.Fatalf("seed %d: 上の行のエスケープの開始 %q で判定が %v から %v へ変わった\n  screen=%q", seed, opener, want, got, stray)
+		}
+	}
+}

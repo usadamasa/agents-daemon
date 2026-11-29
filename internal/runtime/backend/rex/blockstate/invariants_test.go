@@ -5,6 +5,7 @@ package blockstate
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -155,5 +156,100 @@ func TestCache_child_exitedが最後なら前景は空になる(t *testing.T) {
 	// 終わった process が書いた root の record が残ったまま child_exited した場合を踏んでいること。
 	if exitedWithRecord == 0 {
 		t.Fatal("終わった process の root の record が残る child_exited を 1 度も踏んでいない")
+	}
+}
+
+// pane が Claude Code の record から状態 (AgentStatus) を取るのは、root の record の owner の pid が前景の process の pid と
+// 等しく、どちらも 0 でないときだけ。pid の欄が欠けた record と process の組 (0 と 0) では record を使わない。
+func TestToPane_recordを使うのはownerと前景のpidが0でなく一致するときだけ(t *testing.T) {
+	t.Skip("runtime-87: record に owner.pid が無く (0)、process の応答の foreground にも pid が無い (0) と、" +
+		"0 == 0 で前景の record と読み、SIGKILL 後の素の shell に残った done の record から Claude の pane と判定する。")
+	pids := []int{0, pidOwn, pidOwnShell}
+	argv0s := []string{"zsh", "claude"}
+	for seed := range uint64(invariantSeeds) {
+		r := rand.New(rand.NewPCG(seed, 9))
+		owner := pids[r.IntN(len(pids))]
+		var proc wire.Process
+		fgPID := -1
+		if r.IntN(4) != 0 {
+			fgPID = pids[r.IntN(len(pids))]
+			proc.Foreground = &wire.Foreground{PID: fgPID, Argv0: argv0s[r.IntN(len(argv0s))], CWD: cwdOwn}
+		}
+		root := randomRecord(r, "", owner)
+		if seed == 0 {
+			owner, fgPID = 0, 0
+			root = wire.Record{State: "done", App: claudeApp}
+			proc.Foreground = &wire.Foreground{PID: 0, Argv0: "zsh", CWD: cwdOwn}
+		}
+		pane := ToPane(blockOwn, wire.ProgramStatus{Records: []wire.Record{root}}, proc, sidOwn)
+		if pane.AgentStatus != multiplexer.AgentStatusUnknown && (owner == 0 || owner != fgPID) {
+			t.Fatalf("seed %d: owner pid %d、前景 %+v の record %+v から状態 %v を取った", seed, owner, proc.Foreground, root, pane.AgentStatus)
+		}
+	}
+}
+
+// Apply が error を返した行は、cache の pane を変えない。読まない type の行と、cache に無い block の event は
+// error にせず、pane を変えない。
+func TestCache_Applyが退けた行と読み捨てる行はpaneを変えない(t *testing.T) {
+	t.Skip("runtime-85: process_changed の payload の型が一部だけ崩れる (`{\"foreground\":{\"pid\":\"x\",\"argv0\":\"claude\"}}`) と、" +
+		"json.Unmarshal が argv0 だけを前景へ書いてから error を返し、pane が変わる。")
+	broken := []string{
+		`{`,
+		`not json`,
+		blockEventLine(sessionOwn, blockOwn, "process_changed", `{"foreground":{"pid":"x","argv0":"claude"}}`),
+		blockEventLine(sessionOwn, blockOwn, "program_status_changed", `{"id":"","record":{"state":1,"owner":{"pid":1}}}`),
+		blockEventLine(sessionOwn, blockOwn, "program_status_removed", `{"ids":"x"}`),
+		blockEventLine(sessionOwn, blockOwn, "process_changed", `[]`),
+	}
+	ignored := []string{
+		`{"type":"unknown_type","payload":{}}`,
+		`{"type":"session_event","payload":{"session_id":"` + sessionOwn + `"}}`,
+		blockEventLine(sessionOwn, "block:other", "process_changed", `{"foreground":{"pid":1,"argv0":"claude"}}`),
+		blockEventLine(sessionOwn, blockOwn, "unknown_name", `{}`),
+		psChangedLine(sessionOwn, "block:other", "", "working", "m", pidOwn),
+	}
+	valid := func(r *rand.Rand) string {
+		switch r.IntN(3) {
+		case 0:
+			return procChangedLine(sessionOwn, blockOwn, 1, invariantPIDs[r.IntN(len(invariantPIDs))], invariantArgv0[r.IntN(len(invariantArgv0))], cwdOwn)
+		case 1:
+			return psChangedLine(sessionOwn, blockOwn, "", invariantStates[r.IntN(4)], "m", invariantPIDs[r.IntN(len(invariantPIDs))])
+		default:
+			return blockEventLine(sessionOwn, blockOwn, "child_exited", `{"exit_code":0}`)
+		}
+	}
+	for seed := range uint64(invariantSeeds) {
+		r := rand.New(rand.NewPCG(seed, 11))
+		c := NewCache(map[string]*State{
+			blockOwn: state(t, sessionOwn, psEmpty, processJSON(pidOwnShell, "zsh", cwdOwn)),
+		})
+		var lines []string
+		for step := range 1 + r.IntN(10) {
+			var line string
+			kind := r.IntN(3)
+			switch kind {
+			case 0:
+				line = valid(r)
+			case 1:
+				line = broken[r.IntN(len(broken))]
+			default:
+				line = ignored[r.IntN(len(ignored))]
+			}
+			if seed == 0 && step == 0 {
+				kind, line = 1, broken[2]
+			}
+			lines = append(lines, line)
+			before := c.Panes(nil)
+			_, err := c.Apply([]byte(line))
+			after := c.Panes(nil)
+			switch {
+			case kind == 1 && err == nil:
+				t.Fatalf("seed %d: 壊れた行 %s を error にしない (行の列 %v)", seed, line, lines)
+			case kind == 2 && err != nil:
+				t.Fatalf("seed %d: 読み捨てる行 %s を error にした: %v", seed, line, err)
+			case kind != 0 && !reflect.DeepEqual(before, after):
+				t.Fatalf("seed %d: 退けたか読み捨てた行 %s で pane が %+v から %+v に変わった (行の列 %v)", seed, line, before, after, lines)
+			}
+		}
 	}
 }

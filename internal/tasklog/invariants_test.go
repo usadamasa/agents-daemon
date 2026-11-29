@@ -7,10 +7,17 @@ package tasklog
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 )
@@ -86,6 +93,262 @@ func TestIngest_TaskCreateの記録は乱択の交錯で失われない(t *testi
 		}
 		if len(got) != len(created) {
 			t.Fatalf("seed %d (%v): 作っていないタスクの記録がある: %v", seed, calls, keys(got))
+		}
+	}
+}
+
+// quietStore は git を起こさずに鍵を返す Store。
+func quietStore(dir string) Store {
+	return Store{Dir: filepath.Join(dir, "tasks"), repoKey: func(string) string { return "/r" }}
+}
+
+// createHook と updateHook と listHook は Task 系の hook の入力。cwd は fixture のまま。
+func createHook(t *testing.T, base []byte, id string) []byte {
+	t.Helper()
+	return withTool(t, base, "TaskCreate", map[string]any{"subject": "task " + id}, map[string]any{"task": map[string]any{"id": id, "subject": "task " + id}})
+}
+
+func updateHook(t *testing.T, base []byte, input map[string]any) []byte {
+	t.Helper()
+	return withTool(t, base, "TaskUpdate", input, map[string]any{"success": true})
+}
+
+func listHook(t *testing.T, base []byte, statuses map[string]string) []byte {
+	t.Helper()
+	ids := make([]int, 0, len(statuses))
+	for id := range statuses {
+		n, _ := strconv.Atoi(id)
+		ids = append(ids, n)
+	}
+	sort.Ints(ids)
+	listed := make([]map[string]any, 0, len(ids))
+	for _, n := range ids {
+		id := strconv.Itoa(n)
+		listed = append(listed, map[string]any{"id": id, "subject": "task " + id, "status": statuses[id], "blockedBy": []string{}})
+	}
+	return withTool(t, base, "TaskList", map[string]any{}, map[string]any{"tasks": listed})
+}
+
+// TaskList の tool が一覧を取った後に TaskUpdate が status を変えると、2 つの hook がどちらの順で届いても、記録の status は
+// TaskUpdate の後の値になる (古い一覧が status を巻き戻さない)。
+func TestIngest_古いTaskListの一覧が後のTaskUpdateのstatusを巻き戻さない(t *testing.T) {
+	t.Skip("handoff-27: 一覧を取った後の TaskUpdate (status=completed) の hook が先に書き、古い一覧 (pending) の TaskList の hook が後から書くと、sync が一覧の status で上書きして completed を pending に巻き戻す")
+	checkStaleList(t, []string{"in_progress", "completed"})
+}
+
+// TaskList の tool が一覧を取った後に TaskUpdate がタスクを消すと、2 つの hook がどちらの順で届いても、消したタスクの記録は
+// 残らない (古い一覧が作り直さない)。
+func TestIngest_古いTaskListの一覧が消したタスクを作り直さない(t *testing.T) {
+	t.Skip("handoff-27: 一覧を取った後の TaskUpdate (status=deleted) の hook が先に記録を消し、古い一覧の TaskList の hook が後から書くと、一覧に載ったそのタスクを sync が base から作り直す")
+	checkStaleList(t, []string{"deleted"})
+}
+
+// checkStaleList は、タスクを作って一覧を取り、その後に TaskUpdate で statuses のどれかにした列を、hook の両方の順で
+// 書いて、記録が Claude Code の持つタスクと一致するかを見る。seed 0 は statuses の末尾の値を、更新を先に書く順で通す。
+func checkStaleList(t *testing.T, statuses []string) {
+	t.Helper()
+	base := fixture(t, "task-create-alpha")
+	for seed := range 200 {
+		r := rand.New(rand.NewPCG(uint64(seed), 27)) // #nosec G115 -- seed は非負
+		s := quietStore(t.TempDir())
+		cc := map[string]string{} // Claude Code が持つタスクの status
+		for i := range 1 + r.IntN(4) {
+			id := strconv.Itoa(i + 1)
+			mustIngestAt(t, s, createHook(t, base, id), t0)
+			cc[id] = "pending"
+		}
+		listed := maps.Clone(cc) // TaskList の tool が取った一覧
+		id := strconv.Itoa(1 + r.IntN(len(cc)))
+		status := statuses[r.IntN(len(statuses))]
+		if seed == 0 {
+			status = statuses[len(statuses)-1]
+		}
+		if status == "deleted" {
+			delete(cc, id)
+		} else {
+			cc[id] = status
+		}
+		hooks := [][]byte{updateHook(t, base, map[string]any{"taskId": id, "status": status}), listHook(t, base, listed)}
+		order := "update, list"
+		if seed%2 == 1 {
+			hooks[0], hooks[1] = hooks[1], hooks[0]
+			order = "list, update"
+		}
+		for i, h := range hooks {
+			mustIngestAt(t, s, h, t0.Add(time.Duration(i+1)*time.Second))
+		}
+		got := byID(t, s)
+		for id, want := range cc {
+			if got[id].Status != want {
+				t.Fatalf("seed %d (TaskUpdate %s=%s、hook の順 %s): タスク %s の status = %q, want %q", seed, id, status, order, id, got[id].Status, want)
+			}
+		}
+		if len(got) != len(cc) {
+			t.Fatalf("seed %d (TaskUpdate %s=%s、hook の順 %s): 消したタスクの記録がある: %v", seed, id, status, order, keys(got))
+		}
+	}
+}
+
+// 同じタスクへの 2 つの TaskUpdate の addBlockedBy は、片方が読んでから書くまでの間にもう片方が書いても、両方とも
+// 記録に残る。
+func TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る(t *testing.T) {
+	t.Skip("handoff-28: 同じタスクへ addBlockedBy=[a] の hook が記録を読んだ後、書く前に addBlockedBy=[b] の hook が書くと、[a] の hook が読んだ空の blocked_by に a を足して上書きし、b が記録から消える")
+	base := fixture(t, "task-create-alpha")
+	dir := t.TempDir()
+	other := t.TempDir() // cwd を移した先 (鍵を求め直す)
+	plain := quietStore(dir)
+	mustIngestAt(t, plain, createHook(t, base, "1"), t0)
+	second := updateHook(t, withCWD(t, base, other), map[string]any{"taskId": "1", "addBlockedBy": []string{"b"}})
+	interleaved := false
+	racing := Store{Dir: plain.Dir, repoKey: func(string) string {
+		// 1 つ目の hook が記録を読んだ後、書く前に 2 つ目の hook が走りきる。
+		if !interleaved {
+			interleaved = true
+			mustIngestAt(t, plain, second, t0.Add(2*time.Second))
+		}
+		return "/r"
+	}}
+	mustIngestAt(t, racing, updateHook(t, withCWD(t, base, other), map[string]any{"taskId": "1", "addBlockedBy": []string{"a"}}), t0.Add(time.Second))
+	if !interleaved {
+		t.Fatal("1 つ目の hook が読んでから書くまでの間に 2 つ目の hook を走らせられなかった (継ぎ目を見直す)")
+	}
+	got := byID(t, plain)["1"]
+	if !slices.Contains(got.BlockedBy, "a") || !slices.Contains(got.BlockedBy, "b") {
+		t.Fatalf("blocked_by = %v, want a と b の両方", got.BlockedBy)
+	}
+}
+
+// TaskList の一覧を取った時点で記録にあり、一覧に無いタスクは、sync の後に残らない。
+func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消える(t *testing.T) {
+	t.Skip("handoff-29: 一覧が空 (または一覧の最大の id より大きい id の記録がある) と、sync は一覧の最大の id より大きい記録を一覧の後に作られたものとみなして残す。空の一覧では newest=0 になり、どの記録も消えない")
+	base := fixture(t, "task-create-alpha")
+	emptyListed := false
+	defer func() {
+		if !emptyListed {
+			t.Errorf("空の一覧を一度も引かなかった (入力の生成を見直す)")
+		}
+	}()
+	for seed := range 200 {
+		r := rand.New(rand.NewPCG(uint64(seed), 29)) // #nosec G115 -- seed は非負
+		s := quietStore(t.TempDir())
+		listed := map[string]string{}
+		for i := range 1 + r.IntN(5) {
+			id := strconv.Itoa(i + 1)
+			mustIngestAt(t, s, createHook(t, base, id), t0)
+			if r.IntN(2) == 0 {
+				listed[id] = "pending"
+			}
+		}
+		emptyListed = emptyListed || len(listed) == 0
+		mustIngestAt(t, s, listHook(t, base, listed), t0.Add(time.Second))
+		got := byID(t, s)
+		for id := range got {
+			if _, ok := listed[id]; !ok {
+				t.Fatalf("seed %d: 一覧 %v に無いタスク %s の記録が残った (記録 %v)", seed, listed, id, keys(got))
+			}
+		}
+	}
+}
+
+// 空になったセッションのディレクトリを Prune が消すのと、そのセッションの最初の TaskCreate の hook が交錯しても、
+// hook はエラーにならず記録が残る。
+func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *testing.T) {
+	t.Skip("handoff-32: 最初の TaskCreate の hook が MkdirAll でセッションのディレクトリを作った後、CreateTemp の前に Prune が空のディレクトリを消すと、CreateTemp が失敗して hook がエラーで返り、記録を落とす (数千回の交錯で数百回目に起きる)")
+	base := fixture(t, "task-create-alpha")
+	const rounds = 3000
+	for round := range rounds {
+		s := quietStore(t.TempDir())
+		sessionID := "s" + strconv.Itoa(round)
+		input := withSession(t, base, sessionID)
+		if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		stop, finished := make(chan struct{}), make(chan struct{})
+		var pruneErr error
+		go func() {
+			defer close(finished)
+			// 中身の無いセッションのディレクトリを消す回を、Ingest が返るまで回し続ける。
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if _, err := s.Prune(t0, nil, nil); err != nil {
+					pruneErr = err
+				}
+			}
+		}()
+		_, err := s.Ingest(input, t0)
+		close(stop)
+		<-finished
+		if pruneErr != nil {
+			t.Fatalf("round %d: Prune() error = %v", round, pruneErr)
+		}
+		if err != nil {
+			t.Fatalf("round %d: Prune と交錯した TaskCreate の hook がエラーになった (記録を落とす): %v", round, err)
+		}
+		if _, ok := s.Get(sessionID, "1"); !ok {
+			t.Fatalf("round %d: TaskCreate の記録が残らなかった", round)
+		}
+	}
+}
+
+// 終了の確認を通った後に、同じ session ID のセッション (resume) がタスクの記録を書いたら、Dismiss はその記録を消さない。
+func TestDismiss_終了の確認の後に書かれた記録を消さない(t *testing.T) {
+	t.Skip("handoff-22: 終了の確認が通った直後に同じ session_id の resume が TaskUpdate を書くと、確認と削除が別々なので、Dismiss がその書き込みごとタスクの記録を消す")
+	base := fixture(t, "task-create-alpha")
+	s := quietStore(t.TempDir())
+	mustIngestAt(t, s, createHook(t, base, "1"), t0)
+	exited := func(string, time.Time) error {
+		_, err := s.Ingest(updateHook(t, base, map[string]any{"taskId": "1", "status": "in_progress"}), t0.Add(time.Minute))
+		return err
+	}
+	if err := s.Dismiss(fixtureSession, "1", exited); err != nil {
+		t.Fatalf("Dismiss() error = %v", err)
+	}
+	if got, ok := s.Get(fixtureSession, "1"); !ok || got.Status != "in_progress" {
+		t.Fatalf("終了の確認の後に resume が書いたタスクの記録が消えた (%+v, %v)", got, ok)
+	}
+}
+
+// ファイル名に使えると判定した session ID の hook の記録は、tasks/ の下のそのセッションのディレクトリにだけ書かれる。
+func TestIngest_session_IDの記録はtasksの下のセッションのディレクトリに収まる(t *testing.T) {
+	t.Skip("handoff-98: session_id が .. だと pattern ^[A-Za-z0-9._-]+$ を通り、Join(tasks, ..) が state ディレクトリそのものになって、Ingest が <state>/<task_id>.json を書く (. なら tasks/ の直下に書く)")
+	base := fixture(t, "task-create-alpha")
+	const letters = "abcXYZ019._-"
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), 98)) // #nosec G115 -- seed は非負
+		var sessionID string
+		switch seed {
+		case 0:
+			sessionID = ".."
+		case 1:
+			sessionID = "."
+		default:
+			b := make([]byte, 1+r.IntN(4))
+			for i := range b {
+				b[i] = letters[r.IntN(len(letters))]
+			}
+			sessionID = string(b)
+		}
+		state := filepath.Join(t.TempDir(), "state")
+		s := quietStore(state)
+		if _, err := s.Ingest(withSession(t, base, sessionID), t0); err != nil {
+			continue
+		}
+		err := filepath.WalkDir(state, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(s.Dir, path)
+			if parts := strings.Split(rel, string(filepath.Separator)); len(parts) != 2 || parts[0] == ".." || parts[0] == "." {
+				return fmt.Errorf("session ID %q の記録 %s が tasks/<session>/ の下に無い", sessionID, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("seed %d: %v", seed, err)
 		}
 	}
 }

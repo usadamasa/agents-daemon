@@ -63,3 +63,78 @@ setup() {
   run -0 version_older 2026.1231.9 2027.0101.0
   run -1 version_older 2027.0101.0 2026.1231.9
 }
+
+# ref_field_cmp A B: 10 進の数の文字列 A と B を、先頭の 0 を落としてから桁数と辞書順で比べる (桁があふれない)。
+# A < B なら -1、等しければ 0、A > B なら 1 を出す。
+ref_field_cmp() {
+  local a="$1" b="$2"
+  while [[ "$a" == 0?* ]]; do a=${a#0}; done
+  while [[ "$b" == 0?* ]]; do b=${b#0}; done
+  if [ "${#a}" -ne "${#b}" ]; then
+    [ "${#a}" -lt "${#b}" ] && echo -1 || echo 1
+  elif [[ "$a" < "$b" ]]; then
+    echo -1
+  elif [[ "$a" > "$b" ]]; then
+    echo 1
+  else
+    echo 0
+  fi
+}
+
+# ref_version_older A B: version_older の仕様 (`.` 区切りの数の列の全順序、足りない欄は 0、数でなければ 2) を、
+# 欄を任意の桁の数として比べて終了コードで返す。
+ref_version_older() {
+  local -a a b
+  local i n x y c
+  [ -n "$1" ] && [ -n "$2" ] || return 2
+  IFS=. read -ra a <<<"$1"
+  IFS=. read -ra b <<<"$2"
+  n=${#a[@]}
+  [ "${#b[@]}" -gt "$n" ] && n=${#b[@]}
+  for ((i = 0; i < n; i++)); do
+    x=${a[i]-0}
+    y=${b[i]-0}
+    [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]] || return 2
+  done
+  for ((i = 0; i < n; i++)); do
+    c=$(ref_field_cmp "${a[i]-0}" "${b[i]-0}")
+    [ "$c" = -1 ] && return 0
+    [ "$c" = 1 ] && return 1
+  done
+  return 1
+}
+
+# random_version は RANDOM から version を引いて RV に置く (コマンド置換の subshell は RANDOM の種を引き継がないので使わない)。
+random_version() {
+  local -a pieces=(0 00 1 9 10 0926 2026 9223372036854775807 9223372036854775808 18446744073709551616 99999999999999999999)
+  local n=$((1 + RANDOM % 3)) i
+  RV=""
+  for ((i = 0; i < n; i++)); do
+    RV+="${RV:+.}${pieces[RANDOM % ${#pieces[@]}]}"
+  done
+}
+
+# version_older は、欄を任意の桁の 10 進の数として比べる全順序と同じ答えを返す (int64 を超える欄でも)。
+@test "version_older は欄を任意の桁の数として比べた順序と一致する" {
+  skip "misc-46: 欄が 2^63 以上の 1.9223372036854775808 を、10# の算術が負の数へあふれさせて 1.1 より古いと判定する。"
+  local seed a b want got
+  for ((seed = 0; seed < 300; seed++)); do
+    RANDOM=$seed
+    random_version
+    a=$RV
+    random_version
+    b=$RV
+    if [ "$seed" -eq 0 ]; then
+      a=1.9223372036854775808
+      b=1.1
+    fi
+    want=0
+    ref_version_older "$a" "$b" || want=$?
+    got=0
+    version_older "$a" "$b" || got=$?
+    if [ "$got" -ne "$want" ]; then
+      printf 'seed %s: version_older %s %s = %s, want %s\n' "$seed" "$a" "$b" "$got" "$want" >&2
+      return 1
+    fi
+  done
+}

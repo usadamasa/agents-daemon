@@ -365,3 +365,28 @@ func TestBuild_完了を隠した図は残ったノードの間の到達関係�
 		t.Error("完了を隠した図で一度もノードが隠れなかった (入力の生成を見直す)")
 	}
 }
+
+// KeyLess は、端点に書ける key のどの 3 つ組でも厳密弱順序 (非反射、推移、比べられないことの推移) になり、
+// ノードと辺の並びが入力の順に依らない。
+func TestKeyLess_端点のkeyの上で厳密弱順序になる(t *testing.T) {
+	t.Skip("handoff-80: session:team/9 < session:team/10 (数で比べる)、session:team/10 < session:team/1x、session:team/1x < session:team/9 (文字列で比べる) と巡り、sort.Slice に渡る並びが map の走査の順で変わる")
+	dirs := []string{"task:S/", "todo:S/", "session:team/", "issue:o/"}
+	suffixes := []string{"9", "10", "1x", "1", "01", "2", "r#9", "a"}
+	key := func(r *rand.Rand) string { return dirs[r.IntN(len(dirs))] + suffixes[r.IntN(len(suffixes))] }
+	for seed := range 20000 {
+		r := rand.New(rand.NewPCG(uint64(seed), 80)) // #nosec G115 -- seed は非負
+		a, b, c := key(r), key(r), key(r)
+		if seed == 0 {
+			a, b, c = "session:team/9", "session:team/10", "session:team/1x"
+		}
+		incomparable := func(x, y string) bool { return !KeyLess(x, y) && !KeyLess(y, x) }
+		switch {
+		case KeyLess(a, a):
+			t.Fatalf("seed %d: KeyLess(%q, %q) が true", seed, a, a)
+		case KeyLess(a, b) && KeyLess(b, c) && !KeyLess(a, c):
+			t.Fatalf("seed %d: %q < %q < %q だが %q < %q でない", seed, a, b, c, a, c)
+		case incomparable(a, b) && incomparable(b, c) && !incomparable(a, c):
+			t.Fatalf("seed %d: %q ~ %q ~ %q だが %q と %q は比べられる", seed, a, b, c, a, c)
+		}
+	}
+}

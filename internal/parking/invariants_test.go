@@ -17,6 +17,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/tasklog"
+	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
+	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
 
 const (
@@ -216,6 +222,87 @@ func TestAdd_置き直した組はどれもsourcesに残る(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Set の呼び方 (from を付けるか、どの status から) がどう並んでも、handed へ書き換わるのは open のメモだけで、
+// 渡した後のメモの宛先が別の宛先に書き換わらない。
+func TestSet_handedへ移るのはopenのメモだけ(t *testing.T) {
+	t.Skip("handoff-14: handed のメモへ from を付けずに Set(status=handed, to=別の宛先) を打つと、status を確かめずに宛先を書き換え、同じメモが 2 つ目の宛先へ渡る")
+	statuses := []string{StatusOpen, StatusHanded, StatusDiscarded}
+	for seed := range 300 {
+		r := rand.New(rand.NewPCG(uint64(seed), 14)) // #nosec G115 -- seed は非負
+		s := New(t.TempDir())
+		id := mustAdd(t, s, testRepo, aside("メモ"), source("s1", "")).ID
+		var calls []string
+		// 渡した後のメモへ from を付けずに別の宛先で打つ形を、乱択の列とは別に必ず通す。
+		fixed := [][3]string{{StatusHanded, StatusOpen, ToSession("a")}, {StatusHanded, "", ToSession("b")}}
+		for i := range 2 + r.IntN(6) {
+			var status, from, to string
+			if seed == 0 && i < len(fixed) {
+				status, from, to = fixed[i][0], fixed[i][1], fixed[i][2]
+			} else {
+				status = statuses[r.IntN(len(statuses))]
+				from = []string{"", StatusOpen, StatusHanded}[r.IntN(3)]
+				if status == StatusHanded {
+					to = ToSession([]string{"a", "b", "c"}[r.IntN(3)])
+				}
+			}
+			calls = append(calls, fmt.Sprintf("set %s from=%q to=%q", status, from, to))
+			item, before, err := s.Set(id, status, from, to)
+			if err != nil {
+				continue
+			}
+			if item.Status == StatusHanded && before != StatusOpen {
+				t.Fatalf("seed %d: %s のメモが handed (宛先 %s) に書き換わった\n  列: %v", seed, before, item.HandedTo, calls)
+			}
+		}
+	}
+}
+
+// 終了の確認を通った後に、同じ session ID のセッション (resume) が記録を書いたら、Adopt と AdoptWork はその記録を
+// 消さない。確かめた終了より後の書き込みは、生きているセッションのもの。
+func TestAdopt_終了の確認の後に書かれた記録を消さない(t *testing.T) {
+	t.Skip("handoff-22: 終了の確認が通った直後に同じ session_id の resume が TaskUpdate や UserPromptSubmit を書くと、確認と削除が別のロック取得なので、Adopt と AdoptWork がその書き込みごと記録を消す")
+	const sessionID = "S"
+	at := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
+	t.Run("Adopt", func(t *testing.T) {
+		state := t.TempDir()
+		tasks := tasklog.New(state)
+		task := record.Task{ID: "1", SessionID: sessionID, Subject: "残ったタスク", Status: "pending", CWD: "/w", Repo: "/w", UpdatedAt: at}
+		if err := statefile.WriteJSONAtomic(filepath.Join(tasks.Dir, sessionID, "1.json"), ".task.*", task); err != nil {
+			t.Fatal(err)
+		}
+		resumed := `{"session_id":"S","cwd":"/w","hook_event_name":"PostToolUse","tool_name":"TaskUpdate","tool_input":{"taskId":"1","status":"in_progress"},"tool_response":{"success":true}}`
+		exited := func(string, time.Time) error {
+			_, err := tasks.Ingest([]byte(resumed), at.Add(time.Minute))
+			return err
+		}
+		if _, err := New(state).Adopt(sessionID, "1", tasks, exited, at.Add(time.Minute)); err != nil {
+			t.Fatalf("Adopt() error = %v", err)
+		}
+		if got, ok := tasks.Get(sessionID, "1"); !ok || got.Status != "in_progress" {
+			t.Fatalf("終了の確認の後に resume が書いたタスクの記録が消えた (%+v, %v)", got, ok)
+		}
+	})
+	t.Run("AdoptWork", func(t *testing.T) {
+		state := t.TempDir()
+		works := worklog.New(state)
+		rec := worklog.Record{SessionID: sessionID, CWD: "/w", Repo: "/w", Subject: "作業", Origin: worklog.OriginPrompt, Turns: 1, StartedAt: at, UpdatedAt: at}
+		if err := statefile.WriteJSONAtomic(filepath.Join(works.Dir, sessionID+".json"), ".work.*", rec); err != nil {
+			t.Fatal(err)
+		}
+		resumed := `{"session_id":"S","cwd":"/w","hook_event_name":"UserPromptSubmit","prompt":"続き"}`
+		exited := func(string, time.Time) error {
+			_, err := works.Ingest([]byte(resumed), at.Add(time.Minute))
+			return err
+		}
+		if _, err := New(state).AdoptWork(sessionID, works, exited, at.Add(time.Minute)); err != nil {
+			t.Fatalf("AdoptWork() error = %v", err)
+		}
+		if got, ok := works.Get(sessionID); !ok || got.Turns != 2 {
+			t.Fatalf("終了の確認の後に resume が書いた作業の記録が消えた (%+v, %v)", got, ok)
+		}
+	})
 }
 
 // checkHandoff は 1 つのメモについて、全 mod が止まった後の不変条件を見て、破れていればその説明を返す。

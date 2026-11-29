@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { layout } from "../src/layout.js";
+import { NODE_H, layout, scene } from "../src/layout.js";
 
 // session の枠 1 つに window の区切りを 6 つ並べた図。区切りとノードと辺の並び、段は、2 本の辺が左右から同じ区切りへ
 // 入って交差した実データの形を写した (dagre の並びは入力の順で変わるので、順も写す)。区切り H の中で、右の区切り W
@@ -122,6 +122,29 @@ test("layout は区切りを寄せても、兄弟の区切りの矩形を重ね�
     for (const q of rects.slice(i + 1)) {
       const overlap = p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
       assert.ok(!overlap, `${JSON.stringify(p)} ${JSON.stringify(q)}`);
+    }
+  }
+});
+
+// scene は描く形状そのもの。待ちの輪の辺も含め、どの辺も端をノードの下辺・上辺に置き、枠の上下の線に中の点を残さない
+// (spreadPorts に枠と pad を渡した結果)。
+test("scene は待ちの輪の辺も含めて全部の辺を返し、端をノードの下辺と上辺に置き、中の点を枠の線から離す", () => {
+  const { tree, links, depth } = farTree();
+  const cyclic = [...links, { before: "p55", after: "u", kind: "edge" }];
+  const { pos, boxes, edges } = scene(tree, cyclic, depth);
+  assert.deepEqual(
+    edges.map((e) => `${e.before}>${e.after}:${e.kind}`).sort(),
+    cyclic.map((l) => `${l.before}>${l.after}:${l.kind}`).sort(),
+  );
+  for (const e of edges) {
+    const [first, last] = [e.points[0], e.points.at(-1)];
+    assert.equal(first.y, pos.get(e.before).y + NODE_H / 2, `${e.before}>${e.after} start`);
+    assert.equal(last.y, pos.get(e.after).y - NODE_H / 2, `${e.before}>${e.after} end`);
+    for (const p of e.points.slice(1, -1)) {
+      for (const b of boxes.values()) {
+        const onLine = Math.abs(p.x - b.x) <= b.width / 2 && [b.y - b.height / 2, b.y + b.height / 2].some((y) => Math.abs(p.y - y) < 0.5);
+        assert.ok(!onLine, `${e.before}>${e.after} ${JSON.stringify(p)} on ${JSON.stringify(b)}`);
+      }
     }
   }
 });

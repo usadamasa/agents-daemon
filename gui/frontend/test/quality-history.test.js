@@ -37,13 +37,19 @@ for (const [id, metric, drops] of predictions) {
   });
 }
 
-// #767 は枠の線のそばの折れだけを直した。layout から描いた図では、直した後が負けないことだけを予測する。
-for (const id of ["767-far", "767-crossed"]) {
-  test(`評価器は #${id} の直した後を悪いと判定しない`, () => {
-    const { before, after } = pair(id);
-    assert.notEqual(compare(after, before).better, "b", JSON.stringify({ before, after }));
-  });
-}
+// #767 は枠の線のそばの折れだけを直した。layout から描いた図では、直した後が負けないと予測した。
+test("評価器は #767-crossed の直した後を悪いと判定しない", () => {
+  const { before, after } = pair("767-crossed");
+  assert.notEqual(compare(after, before).better, "b", JSON.stringify({ before, after }));
+});
+
+// 予測が外れた所見: farTree では、#767 が u→t5 の折れ点を枠の上辺から 13px 持ち上げ、その先の斜線が u→t7 の斜線と
+// 1px ほどの間隔で並んで 2 か所で交わる。直す前は交わらない。評価器はこの悪化を交差で拾い、直した後を悪いと判定する。
+test("評価器は #767-far の直した後を、枠の線のそばの折れは減るが交差が増えるので悪いと判定する", () => {
+  const { before, after } = pair("767-far");
+  assert.deepEqual(compare(after, before), { better: "b", metric: "crossings" }, JSON.stringify({ before, after }));
+  assert.ok(after.borderBends < before.borderBends, `borderBends: ${before.borderBends} -> ${after.borderBends}`);
+});
 
 // 対照: 同じ形状どうしは引き分け、左右を反転した形状は全指標が同じ値になる。何でも後を良いと言う評価器を落とす。
 const mirror = (s) => {

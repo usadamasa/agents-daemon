@@ -36,10 +36,18 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 | `models/handoff/`、`models/work/` | メモの受け渡しとセッションの作業の記録の TLA+ のモデル (`task model-check`) |
 | `models/refstate/` | 外部の参照 (issue / PR) の状態を引いて依存図へ写し、済んだ参照の辺を消す TLA+ のモデル |
 | `models/rexlist/` | rex の全列挙と、その途中の session の close の交錯の TLA+ のモデル |
+| `models/rexwatch/` | rex の購読で保つ block の cache が、全列挙・Fill・event の交錯の後に rex へ追いつく TLA+ のモデル |
+| `models/daemonlife/` | daemon の起動・入れ替わり・`stop`・`--ensure` と lock・PID ファイルの交錯の TLA+ のモデル |
+| `models/resumesend/` | 上限で止まった pane への再開の送信の回数と、pane の一覧からの欠落の TLA+ のモデル |
+| `models/harvest/` | 並行の dream harvest が同じ日付の記録のファイルを書き直す交錯の TLA+ のモデル |
+| `models/logrotate/` | 並行の書き手がログを日付の境目で退避する交錯の TLA+ のモデル |
+| `models/worktreeprune/` | worktree の回収と、同じ名前の worktree に入る新しいセッションの交錯の TLA+ のモデル |
+| `models/buildlock/` | daemon の build の mkdir の lock と stamp の置き換えの交錯の TLA+ のモデル |
 | `models/noterepo/` | 依存図の辺の note の `#N` を補う repo を、端点の参照の番号で決める TLA+ のモデル |
 | `models/prlink/` | PR を出したセッションから PR への辺を daemon が導く TLA+ のモデル |
 | `models/spawnedclose/` | 起こした rex session を close で畳む手順と、包み・reaper・利用者が同じ session を閉じる交錯の TLA+ のモデル |
 | `models/card/` | 記録の更新と保持期間の掃除から依存図のカードの状態を導く TLA+ のモデル |
+| `models/reapcount/` | 起こした rex session の block を数えてから閉じる手順と、その間に足されるタブの交錯の TLA+ のモデル |
 | `flake.nix` | 開発ツールの devShell |
 | `.claude/skills/` | この repo の保守用 skill。plugin には同梱しない |
 

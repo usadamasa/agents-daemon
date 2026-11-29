@@ -7,6 +7,7 @@ SessionEnd)、companion (mod の推定の題)、人 (`work set`)、daemon (prune
 | モジュール | 写しているもの |
 | ---- | ---- |
 | `Work.tla` | 記録を hook が作り・更新し、companion が推定の題を足し、人が subject を直し、prune が消す。`Locked` で書き込みが lock の中の読んで書くの 1 ステップか、読んだ写しを別のステップで書くかを切り替える |
+| `Dismiss.tla` | 終了を確かめてから記録を消す手順 (`worklog` の `Dismiss`、`parking` の `AdoptWork`) と、resume の後の hook の書き込み、daemon の tick の交錯。`parking` の `Adopt` と `tasklog` の `Dismiss` はタスク 1 つのファイルで同じ形だが、`tasklog` の書き込みはロックを取らないので、`cas` の案にはそのロックも要る |
 
 | cfg | 不変条件 / 性質 | 成り立つ理由 |
 | ---- | ---- | ---- |
@@ -19,6 +20,9 @@ SessionEnd)、companion (mod の推定の題)、人 (`work set`)、daemon (prune
 | `WorkRace.cfg` | `HumanSubjectKept` が破れる (`violated` を期待) | lock 無しで読んだ写しを書くと、間に人が直した subject を prompt の hook が戻す |
 | `WorkRaceEnded.cfg` | `EndedStays` が破れる (`violated` を期待) | 同じく、SessionEnd の前に読んだ Stop の写しが ended を消す |
 | `WorkRaceTurns.cfg` | `NoLostUpdate` が破れる (`violated` を期待) | 同じく、ターンの途中に入った delivery の UserPromptSubmit と Stop が同じ写しを書く |
+| `WorkDismiss.cfg` | `WrittenKept`: 生きているセッションの hook が書いた記録は、そのセッションが終了するまで消えない | 直し方の案。消すときに lock の中で記録を読み直し、updated_at が確認のときと同じときだけ消す |
+| `WorkDismissSplit.cfg` | `WrittenKept` が破れる (`violated` を期待) | 今の実装。終了の確認を lock の外で済ませてから別のステップで消すので、間の resume の書き込みごと消す。`WorkDismiss.cfg` と `Mode` だけが違う |
+| `WorkDismissStale.cfg` | `LiveNotRemoved`: 生きているセッションの記録を消さない。破れる (`violated` を期待) | 直し方の案でも残る限界。resume の後、daemon の次の tick (既定 5 秒) と最初の hook の書き込みの前は、status.json が終了を示したままなので、生き返ったセッションの記録を消しうる。次の UserPromptSubmit が記録を作り直す |
 
 同じ不変条件を、実物の Store へ hook の入力と `work set` を goroutine で交錯させる乱択テストが実装に対して持つ
 (`task test` で回る)。
@@ -53,5 +57,10 @@ SessionEnd)、companion (mod の推定の題)、人 (`work set`)、daemon (prune
 - companion の推定 (`$.model.fork`) は時間がかかり、その間にほかの hook と人の編集が入る。失敗 (API error、nothing-to-fork) は
   何も書かず、回数だけ数える。
 - prune は終了したセッションの記録だけを消し、hook が残っている間は消さない (1 時間ごとの掃除に hook が跨ることは無い)。
-  生きているセッションの記録が 7 日の無更新で消える場合は置いていない (Stop ごとに触るので起きない)。
+  生きているセッションの記録が 7 日の無更新で消える場合は置いていない (Stop ごとに触るので起きない)。daemon を 7 日以上
+  止めた後の起動で、生きているセッションの記録を掃除が消す順は `models/card` の `CardRestart.tla` が持つ。
 - Stop の summary と cwd は性質に絡まないので写していない。
+- `Dismiss.tla` は記録の中身を updated_at だけに縮め、hook の書き込み (`Write`) は記録が無ければ作る形にする (SessionStart は
+  作らないが、性質は書き込みの有無だけを見る)。時刻は整数の clock で、hook の書き込みと tick ごとに進む。終了の確認
+  (`DCheck`) は `daemonstate.SessionExited` (status.json が記録より後に書かれ、そこに pane が無い)。探索の大きさは
+  `MaxWrites = 2`、`MaxTicks = 3`、`MaxResumes = 2` で、消す手順は 1 回。TLC の結果はこの定数での有界の検査で、証明ではない。

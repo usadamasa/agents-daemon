@@ -49,6 +49,6 @@ daemon の reaper、利用者の交錯を TLA+ に写したもの (#596)。
   ので、ほかの pane が残る間は reaper が閉じないことはこのモデルでは検査できず、reaper の `TestReap` が持つ。
 - rex の server は落ちたら戻らない。落ちた後の問い合わせはどれも接続の失敗。
 - 閉じた session は戻らない。rex は同じ session ID を作り直さない。
-- reaper の数えると閉じるは 1 ステップにまとめる。reaper 自身の競合はこのモデルの対象外。
+- reaper の数えると閉じるは 1 ステップにまとめる。数えた後、閉じる前に足されたタブを巻き込む交錯は `models/reapcount` が持つ。
 - 印の読み書き (`spawnedsession` のファイル) は 1 ステップで、書きかけは見えない (`statefile.WriteJSONAtomic`)。
 - close の段にだけ弱い公平性を置く。包み、reaper、利用者、server の停止は止まってもよい。

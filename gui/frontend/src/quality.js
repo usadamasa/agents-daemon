@@ -9,8 +9,22 @@ import { FRAME_PAD, NODE_H, NODE_W } from "./layout.js";
 // 辺が無関係な箱の上を通る形 (nodeHits) は箱どうしの重なりと同じく読み手が箱の中身を読めなくなるので、交差より上に置く。
 // 寝て入る辺の数 (slantEntries) は横の移動量より上に置く。人の目隠しの判定 (fixtures/quality/judgments.json) で、
 // 横が長くなり折れが増えても縦で入る配置が選ばれた。面積 (area) は measure が返すが比べない。図の形だけを変えた組で、
-// 人は読みやすさに差を見なかった。
-export const METRICS = ["overlap", "nodeHits", "crossings", "unrelatedFrames", "slantEntries", "travel", "foldbacks", "borderBends", "flats", "bends"];
+// 人は読みやすさに差を見なかった。箱の角に着く辺 (cornerEntries) と、つながらない箱が挟まれる数 (isolatedInside) も
+// 横の移動量より上に置く。人は横が長くなっても、縁の中央寄りに着く配置と、つながらない箱を端や外に置く配置を選んだ。
+export const METRICS = [
+  "overlap",
+  "nodeHits",
+  "crossings",
+  "unrelatedFrames",
+  "slantEntries",
+  "cornerEntries",
+  "isolatedInside",
+  "travel",
+  "foldbacks",
+  "borderBends",
+  "flats",
+  "bends",
+];
 
 // CONTINUOUS は差が RELATIVE 以内なら同じとみなす連続値の指標。px の差で決着させると、下の指標が効かなくなる。
 // 5% は仮の値で、人の評価の「同じ」の判定から決め直す。
@@ -24,6 +38,8 @@ const TOL = 0.5;
 // FLAT は水平に近いとみなす区間の傾き (15 度)。SLANT は縦から寝ているとみなす最後の区間の傾き (30 度)。
 const FLAT = Math.tan((15 * Math.PI) / 180);
 const SLANT = Math.tan((30 * Math.PI) / 180);
+// CORNER は角に着くとみなす、上の縁の両端からの距離 (箱の幅に対する割合)。
+const CORNER = 0.2;
 
 const nodeRect = (p) => ({ left: p.x - NODE_W / 2, right: p.x + NODE_W / 2, top: p.y - NODE_H / 2, bottom: p.y + NODE_H / 2 });
 const boxRect = (b) => ({ left: b.x - b.width / 2, right: b.x + b.width / 2, top: b.y - b.height / 2, bottom: b.y + b.height / 2 });
@@ -78,6 +94,28 @@ function foldbackCount(pts) {
   return n;
 }
 
+// countIsolatedInside は、どの辺ともつながらない箱のうち、中心を通る水平線の上で左右の両方に、つながった箱か辺が
+// ある箱の数。つながりのある塊のあいだに挟まれた箱は、塊の一部に読まれる。
+function countIsolatedInside(scene) {
+  const linked = new Set(scene.edges.flatMap((e) => [e.before, e.after]));
+  const others = [...scene.pos].filter(([k]) => linked.has(k)).map(([, c]) => nodeRect(c));
+  let n = 0;
+  for (const [k, c] of scene.pos) {
+    if (linked.has(k)) continue;
+    const r = nodeRect(c);
+    const xsAtY = [
+      ...others.filter((o) => o.top <= c.y && c.y <= o.bottom).flatMap((o) => [o.left, o.right]),
+      ...scene.edges.flatMap((e) =>
+        segments(e.points)
+          .filter(([a, b]) => Math.min(a.y, b.y) <= c.y && c.y <= Math.max(a.y, b.y) && a.y !== b.y)
+          .map(([a, b]) => a.x + ((b.x - a.x) * (c.y - a.y)) / (b.y - a.y)),
+      ),
+    ];
+    if (xsAtY.some((x) => x <= r.left) && xsAtY.some((x) => x >= r.right)) n++;
+  }
+  return n;
+}
+
 // measure は scene ({ pos: key → ノードの中心, boxes: 枠の key → { x, y, width, height }, edges: [{ before, after, points }] })
 // の指標を返す。どの値も小さいほど良い。
 export function measure(scene) {
@@ -94,6 +132,7 @@ export function measure(scene) {
 
   let nodeHits = 0;
   let slantEntries = 0;
+  let cornerEntries = 0;
   let unrelatedFrames = 0;
   let travel = 0;
   let foldbacks = 0;
@@ -108,6 +147,8 @@ export function measure(scene) {
     }
     const [p, q] = e.points.slice(-2);
     if (Math.abs(q.x - p.x) > SLANT * Math.abs(q.y - p.y)) slantEntries++;
+    const target = scene.pos.get(e.after);
+    if (target && NODE_W / 2 - Math.abs(q.x - target.x) < CORNER * NODE_W) cornerEntries++;
     for (const f of frames) {
       if (ends.some((c) => inside(f, c))) continue;
       if (segments(e.points).some(([a, b]) => clipLength(a, b, f) > TOL)) unrelatedFrames++;
@@ -126,6 +167,8 @@ export function measure(scene) {
 
   const xs = [...nodes.flatMap((r) => [r.left, r.right]), ...frames.flatMap((r) => [r.left, r.right]), ...edges.flatMap((e) => e.points.map((p) => p.x))];
   const ys = [...nodes.flatMap((r) => [r.top, r.bottom]), ...frames.flatMap((r) => [r.top, r.bottom]), ...edges.flatMap((e) => e.points.map((p) => p.y))];
+  const isolatedInside = countIsolatedInside(scene);
+
   const w = xs.length === 0 ? 0 : Math.max(...xs) - Math.min(...xs);
   const h = ys.length === 0 ? 0 : Math.max(...ys) - Math.min(...ys);
   const area = Math.round(w * h);
@@ -134,7 +177,22 @@ export function measure(scene) {
   // 図が画面の形に対して横長なことが気になると答えられたので、別に測って別に聞く。
   const aspect = w > 0 && h > 0 ? Math.round(Math.abs(Math.log(w / h / SCREEN)) * 100) : 0;
 
-  return { overlap, nodeHits, crossings, unrelatedFrames, travel: Math.round(travel), foldbacks, borderBends, flats, bends, area, slantEntries, aspect };
+  return {
+    overlap,
+    nodeHits,
+    crossings,
+    unrelatedFrames,
+    slantEntries,
+    cornerEntries,
+    isolatedInside,
+    travel: Math.round(travel),
+    foldbacks,
+    borderBends,
+    flats,
+    bends,
+    area,
+    aspect,
+  };
 }
 
 // compare は measure の値 a と b を METRICS の順に比べ、最初に差の出た指標で良いほう ("a" か "b") を返す。

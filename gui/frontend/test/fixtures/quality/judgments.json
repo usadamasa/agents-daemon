@@ -456,5 +456,96 @@
       "comments": [],
       "seed": 622484848
     }
+  ],
+  "synthetic-aspect-4-chains": [
+    {
+      "human": "same",
+      "shape": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 9466,
+      "felt": 7,
+      "choiceMs": 15114,
+      "at": "2026-11-29T02:30:07.721Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-6-chains": [
+    {
+      "human": "same",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 8531,
+      "felt": 7,
+      "choiceMs": 22471,
+      "at": "2026-11-29T02:30:41.591Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-8-chains": [
+    {
+      "human": "same",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 8081,
+      "felt": 7,
+      "choiceMs": 8084,
+      "at": "2026-11-29T02:31:00.557Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-tall": [
+    {
+      "human": "same",
+      "shape": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 10097,
+      "felt": 7,
+      "choiceMs": 11116,
+      "at": "2026-11-29T02:31:29.805Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "synthetic-aspect-12-chains-extreme": [
+    {
+      "human": "same",
+      "shape": "same",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 13551,
+      "felt": 7,
+      "choiceMs": 15014,
+      "at": "2026-11-29T02:32:00.271Z",
+      "comments": [],
+      "seed": 623047276
+    }
+  ],
+  "conflict-aspect-real": [
+    {
+      "human": "same",
+      "shape": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5300,
+      "felt": 7,
+      "choiceMs": 82133,
+      "at": "2026-11-29T02:33:29.923Z",
+      "comments": [
+        {
+          "side": "b",
+          "x": 1791,
+          "y": 92,
+          "text": "左だとFはどことも依存がない割にど真ん中にあるのが気に入らない｡ 孤立してるなら孤立してる風に見えて欲しい｡そういう意味で右の方が好ましい｡"
+        }
+      ],
+      "seed": 623047276
+    }
   ]
 }

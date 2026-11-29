@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { METRICS, compare, measure } from "../src/quality.js";
+import { METRICS, compare, compareShape, measure } from "../src/quality.js";
 
 // 指標ごとに、その指標だけが動く小さな形状を手で組む。ノードは 240x72 (NODE_W、NODE_H)。
 const node = (x, y) => ({ x, y });
@@ -100,6 +100,14 @@ test("compare は横の移動量と面積の差が 5% 以内なら同じとみ�
   assert.deepEqual(compare({ ...base, travel: 1100 }, { ...base, travel: 1000 }), { better: "b", metric: "travel" });
   assert.deepEqual(compare({ ...base, area: 1000 }, { ...base, area: 1049 }), { better: null, metric: null });
   assert.deepEqual(compare({ ...base, travel: 0 }, { ...base, travel: 3 }), { better: "a", metric: "travel" });
+});
+
+test("compare は面積を比べず、compareShape は 16:10 からのずれが 5 以上違えば小さいほうを良いとする", () => {
+  const base = Object.fromEntries(METRICS.map((k) => [k, 0]));
+  assert.ok(!METRICS.includes("area"));
+  assert.deepEqual(compare({ ...base, area: 1000 }, { ...base, area: 2000 }), { better: null, metric: null });
+  assert.deepEqual(compareShape({ aspect: 21 }, { aspect: 128 }), { better: "a" });
+  assert.deepEqual(compareShape({ aspect: 98 }, { aspect: 94 }), { better: null });
 });
 
 test("compare は寝て入る辺の数を、横の移動量より先に比べる", () => {

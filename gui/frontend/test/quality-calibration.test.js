@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { compare, measure } from "../src/quality.js";
+import { compare, compareShape, measure } from "../src/quality.js";
 import { thaw } from "./quality-cases.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -47,6 +47,26 @@ test("評価器は較正の組で、KNOWN の組を除いて人の判定と一�
     if (human !== machine) disagree.push(p.id);
   }
   assert.deepEqual(disagree.sort(), [...KNOWN].sort());
+});
+
+// 図の形の問い (ノート PC の画面に出したとき形が気にならないのはどちらか) と compareShape が食い違う組。
+const KNOWN_SHAPE = [
+  // 16:10 から 169 と 64 ずれた組。人は差を見なかった。両方とも大きくずれている。
+  "synthetic-aspect-12-chains-extreme",
+  // 人は形でなく、どの辺ともつながらない箱が図の中央に置かれていることを理由に、ずれの大きいほうを選んだ。
+  "conflict-aspect-real",
+];
+
+test("図の形の判定は、KNOWN_SHAPE の組を除いて人の判定と一致する", () => {
+  const disagree = [];
+  for (const p of pairs) {
+    const shape = judgments[p.id]?.at(-1).shape;
+    if (!shape) continue;
+    const v = compareShape(measure(thaw(p.b)), measure(thaw(p.a)));
+    const machine = v.better === null ? "same" : v.better === "a" ? "b" : "a";
+    if (shape !== machine) disagree.push(p.id);
+  }
+  assert.deepEqual(disagree.sort(), [...KNOWN_SHAPE].sort());
 });
 
 test("較正の記録はどの組にも答えがある", () => {

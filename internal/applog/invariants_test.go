@@ -15,9 +15,13 @@ const rotateRounds = 300
 
 // 日付の境目で、前日の現行ログがあるところへ複数の Logger (短命の CLI に当たる) が同時に 1 行ずつ書いても、前日の行と
 // 書いたすべての行がディレクトリのどれかのファイルに残る。
+//
+// Logger の時計はシステム時刻の今にする。Logger は既存のファイルの最終書き込み日を mtime から取り、書き込みが付ける mtime は
+// システム時刻なので、時計を別の日にすると、書いたばかりのファイルが今日でも前日でもない日の分として退避される。
+// 本番の Logger は time.Now で動き、この食い違いは起きない。
 func TestLogger_日付の境目で並行に書いても行を失わない(t *testing.T) {
-	yesterday := time.Date(2026, 3, 1, 23, 59, 0, 0, time.UTC)
-	today := yesterday.Add(2 * time.Minute)
+	today := time.Now()
+	yesterday := today.AddDate(0, 0, -1)
 	for round := range rotateRounds {
 		r := rand.New(rand.NewPCG(uint64(round), uint64(round))) // #nosec G115 -- round は非負
 		writers := 2 + r.IntN(4)
@@ -46,6 +50,7 @@ func TestLogger_日付の境目で並行に書いても行を失わない(t *tes
 			t.Fatal(err)
 		}
 		for _, e := range entries {
+			fmt.Fprintf(&all, "== %s\n", e.Name())
 			all.WriteString(readLog(t, filepath.Join(dir, e.Name())))
 		}
 		want := []string{"old-line"}

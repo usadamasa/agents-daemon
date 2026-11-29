@@ -6,14 +6,14 @@
     "unrelatedFrames": 0,
     "slantEntries": 0,
     "cornerEntries": 0,
-    "isolatedInside": 1,
-    "travel": 686,
+    "isolatedInside": 0,
+    "travel": 646,
     "foldbacks": 0,
     "borderBends": 0,
     "flats": 2,
     "bends": 6,
-    "area": 764860,
-    "aspect": 82
+    "area": 896764,
+    "aspect": 98
   },
   "crossed-lone": {
     "overlap": 0,

@@ -1,0 +1,194 @@
+{
+  "history-767-two": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 16170,
+      "felt": 7,
+      "choiceMs": 5416,
+      "at": "2026-11-29T01:43:32.805Z",
+      "seed": 620237365
+    }
+  ],
+  "synthetic-far-bend-off-line": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 11363,
+      "felt": 1,
+      "choiceMs": 69219,
+      "at": "2026-11-29T01:45:02.302Z",
+      "seed": 620237365
+    }
+  ],
+  "synthetic-far-vertical-entry": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 6450,
+      "felt": 3,
+      "choiceMs": 15698,
+      "at": "2026-11-29T01:45:38.851Z",
+      "seed": 620237365
+    }
+  ],
+  "history-760-crossed": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 7529,
+      "felt": 7,
+      "choiceMs": 7933,
+      "at": "2026-11-29T01:46:10.231Z",
+      "seed": 620237365
+    }
+  ],
+  "history-767-frames": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5066,
+      "felt": 7,
+      "choiceMs": 7535,
+      "at": "2026-11-29T01:46:25.564Z",
+      "seed": 620237365
+    }
+  ],
+  "repeat-history-766-far": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 7898,
+      "felt": 5,
+      "choiceMs": 19480,
+      "at": "2026-11-29T01:47:08.362Z",
+      "seed": 620237365
+    }
+  ],
+  "history-760-crossed-lone": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 6616,
+      "felt": 6,
+      "choiceMs": 7102,
+      "at": "2026-11-29T01:47:27.750Z",
+      "seed": 620237365
+    }
+  ],
+  "history-766-far": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 18564,
+      "felt": 5,
+      "choiceMs": 10268,
+      "at": "2026-11-29T01:48:06.795Z",
+      "seed": 620237365
+    }
+  ],
+  "history-755-out": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5599,
+      "felt": 5,
+      "choiceMs": 1946,
+      "at": "2026-11-29T01:48:22.364Z",
+      "seed": 620237365
+    }
+  ],
+  "history-767-far": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 8481,
+      "felt": 6,
+      "choiceMs": 24799,
+      "at": "2026-11-29T01:49:00.263Z",
+      "seed": 620237365
+    }
+  ],
+  "history-758-s1": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 4899,
+      "felt": 7,
+      "choiceMs": 3433,
+      "at": "2026-11-29T01:49:12.646Z",
+      "seed": 620237365
+    }
+  ],
+  "repeat-history-760-crossed": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 6916,
+      "felt": 7,
+      "choiceMs": 241664,
+      "at": "2026-11-29T01:53:29.795Z",
+      "seed": 620237365
+    }
+  ],
+  "conflict-travel-bends": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 10397,
+      "felt": 7,
+      "choiceMs": 35165,
+      "at": "2026-11-29T01:54:17.875Z",
+      "seed": 620237365
+    }
+  ],
+  "history-767-crossed": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 6418,
+      "felt": 7,
+      "choiceMs": 11534,
+      "at": "2026-11-29T01:54:39.777Z",
+      "seed": 620237365
+    }
+  ],
+  "history-755-in": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 7785,
+      "felt": 5,
+      "choiceMs": 6546,
+      "at": "2026-11-29T01:55:00.261Z",
+      "seed": 620237365
+    }
+  ],
+  "conflict-crossings-travel": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 14317,
+      "felt": 5,
+      "choiceMs": 11650,
+      "at": "2026-11-29T01:55:29.910Z",
+      "seed": 620237365
+    }
+  ]
+}

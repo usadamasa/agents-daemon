@@ -67,7 +67,7 @@ function rankBorders(g, real) {
 // 続いて並ぶ前提を崩さないため。交差が厳密に減るときだけ入れ替えるので、交差の無い図は動かない。
 // dagre の customOrder の引数、order 後の node の rank / order / dummy、辺が隣の段どうしだけを結ぶことは
 // @dagrejs/dagre 3.1.3 の内部の前提。
-function transposeOrder(g, order) {
+function transposeOrder(g, order, linked) {
   order(g);
   const layers = [];
   for (const v of g.nodes()) {
@@ -91,6 +91,32 @@ function transposeOrder(g, order) {
     }
   }
   swapBlocks(g, layers);
+  isolateToEnd(g, layers, linked);
+}
+
+// isolateToEnd は同じ親の子のうち、中身がどの辺ともつながらないもの (枠ならその中身ごと) を、全部の段で兄弟の右端へ
+// 送る。辺のある子のあいだに挟まれた、つながらない箱は、その塊の一部に読まれる (配置の評価の較正で、人はつながらない
+// 箱を端や外に置く配置を選んだ)。辺を持たない子を動かすので、辺の交差は変わらない。つながらない子どうし、辺のある
+// 子どうしの順は変えない。linked は描く辺 (dagre に渡さない待ちの輪の辺を含む) の端の key。
+function isolateToEnd(g, layers, linked) {
+  const parents = [undefined, ...g.nodes().filter((v) => (g.children(v) ?? []).length > 0)];
+  for (const p of parents) {
+    const owner = ownerMap(g, layers, p);
+    const seq = siblingOrder(layers, owner);
+    if (!seq) continue;
+    const members = new Map();
+    for (const [v, c] of owner) members.set(c, [...(members.get(c) ?? []), v]);
+    const lone = (c) => members.get(c).every((v) => g.node(v).dummy === "border" || (!g.node(v).dummy && !linked.has(v)));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (let i = 0; i + 1 < seq.length; i++) {
+        if (!lone(seq[i]) || lone(seq[i + 1])) continue;
+        swapPair(g, layers, owner, seq[i], seq[i + 1]);
+        [seq[i], seq[i + 1]] = [seq[i + 1], seq[i]];
+        changed = true;
+      }
+    }
+  }
 }
 
 // swapBlocks は同じ親の隣り合う 2 つの子 (枠ならその中身と境界ごと) を全部の段で入れ替え、辺の交差の数を増やさずに
@@ -237,7 +263,8 @@ export function layout(tree, links, depth) {
     if ((depth.get(l.after) ?? 0) > (depth.get(l.before) ?? 0)) g.setEdge(l.before, l.after);
     else rest.push(l);
   }
-  dagre.layout(g, { customOrder: transposeOrder });
+  const linked = new Set(links.filter((l) => g.hasNode(l.before) && g.hasNode(l.after)).flatMap((l) => [l.before, l.after]));
+  dagre.layout(g, { customOrder: (lg, order) => transposeOrder(lg, order, linked) });
   // renderGraph は connected が空なら layout を呼ばないので、ここでは空を見ない。
   fitEdges(g, MARGIN_X, MARGIN_Y);
   const pos = new Map(connected.map((n) => [n.key, g.node(n.key)]));

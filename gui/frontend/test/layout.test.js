@@ -45,6 +45,47 @@ test("layout は区切りを寄せても、兄弟の区切りの矩形を重ね�
   }
 });
 
+const spanOf = (boxes, key) => {
+  const b = boxes.get(key);
+  return { left: b.x - b.width / 2, right: b.x + b.width / 2 };
+};
+
+// 中身がどの辺ともつながらない区切りは、辺のある区切りのあいだに挟まれると、その塊の一部に読まれる (配置の評価の
+// 較正で、人はつながらない箱を端に置く配置を選んだ)。
+test("layout は中身がどの辺ともつながらない区切りを、兄弟の区切りの右端に置く", () => {
+  const { tree, links, depth } = crossedTree();
+  const { boxes } = layout(tree, links, depth);
+  const windows = tree.frames.filter((f) => f.parent).map((f) => f.key);
+  const g = spanOf(boxes, "\0s\0G");
+  for (const w of windows.filter((k) => k !== "\0s\0G")) assert.ok(spanOf(boxes, w).right <= g.left, `${JSON.stringify(w)} ${JSON.stringify(spanOf(boxes, w))} G ${JSON.stringify(g)}`);
+});
+
+// 待ちの輪の辺 (段が下へ進まない辺) は dagre に渡さないので、dagre の graph の上ではその端のノードに辺が無い。
+// それでも描く辺はあるので、つながらない区切りとして端へ寄せない。段を共有しない区切りは上下に積まれるので、
+// どの区切りも段 1 に箱を持たせる。
+test("layout は待ちの輪の辺だけを持つ区切りを、つながらない区切りとして扱わない", () => {
+  const top = "\0s";
+  const windows = ["A", "B", "C", "D"];
+  const frames = [{ key: top, label: "session", level: "h2" }, ...windows.map((w) => ({ key: `${top}\0${w}`, label: w, level: "h3", parent: top }))];
+  const members = [
+    ["c0", 1, "C"],
+    ["b0", 1, "B"],
+    ["a0", 0, "A"],
+    ["a1", 1, "A"],
+    ["d0", 0, "D"],
+    ["d1", 1, "D"],
+  ];
+  const links = [
+    ["a0", "a1"],
+    ["b0", "a0"],
+    ["d0", "d1"],
+  ].map(([before, after]) => ({ before, after, kind: "edge" }));
+  const tree = { nodes: members.map(([key]) => ({ key })), frames, parentOf: new Map(members.map(([key, , w]) => [key, `${top}\0${w}`])) };
+  const { boxes } = layout(tree, links, new Map(members.map(([key, d]) => [key, d])));
+  const c = spanOf(boxes, `${top}\0C`);
+  for (const w of ["A", "B", "D"]) assert.ok(spanOf(boxes, `${top}\0${w}`).right <= c.left, `${w} ${JSON.stringify(spanOf(boxes, `${top}\0${w}`))} C ${JSON.stringify(c)}`);
+});
+
 // scene は描く形状そのもの。待ちの輪の辺も含め、どの辺も端をノードの下辺・上辺に置き、端の隣の点を枠の上下の線に
 // 残さない (spreadPorts に枠と pad を渡した結果)。
 test("scene は待ちの輪の辺も含めて全部の辺を返し、端をノードの下辺と上辺に置き、端の隣の点を枠の線から離す", () => {

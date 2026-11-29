@@ -86,6 +86,21 @@ test("layout は待ちの輪の辺だけを持つ区切りを、つながらな�
   for (const w of ["A", "B", "D"]) assert.ok(spanOf(boxes, `${top}\0${w}`).right <= c.left, `${w} ${JSON.stringify(spanOf(boxes, `${top}\0${w}`))} C ${JSON.stringify(c)}`);
 });
 
+// 辺のある箱と同じ区切りにいる辺の無い箱は、区切りの外へ出せない。左右を辺のある箱に挟まれたときだけ、区切りの
+// いちばん下の段へ沈める。挟まれていない箱まで沈めると、区切りが横に広がって図全体の並びが組み替わる
+// (配置の評価で、人は crossedTree の lone で沈めた配置を、farTree で沈めない配置を選んだ)。
+test("layout は辺のある箱に左右を挟まれた辺の無い箱を、同じ区切りのいちばん下の段へ沈める", () => {
+  const { tree, links, depth } = crossedTree({ lone: true });
+  const { pos } = layout(tree, links, depth);
+  assert.equal(pos.get("lane2").y, pos.get("lane1").y);
+});
+
+test("layout は挟まれていない辺の無い箱を沈めない", () => {
+  const { tree, links, depth } = farTree();
+  const { pos } = layout(tree, links, depth);
+  assert.equal(pos.get("h").y, pos.get("a").y);
+});
+
 // scene は描く形状そのもの。待ちの輪の辺も含め、どの辺も端をノードの下辺・上辺に置き、端の隣の点を枠の上下の線に
 // 残さない (spreadPorts に枠と pad を渡した結果)。
 test("scene は待ちの輪の辺も含めて全部の辺を返し、端をノードの下辺と上辺に置き、端の隣の点を枠の線から離す", () => {

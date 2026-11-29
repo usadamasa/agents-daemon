@@ -23,13 +23,13 @@
     "slantEntries": 0,
     "cornerEntries": 0,
     "isolatedInside": 1,
-    "travel": 646,
+    "travel": 348,
     "foldbacks": 0,
     "borderBends": 0,
     "flats": 2,
-    "bends": 6,
-    "area": 996696,
-    "aspect": 119
+    "bends": 4,
+    "area": 1028668,
+    "aspect": 112
   },
   "far": {
     "overlap": 0,

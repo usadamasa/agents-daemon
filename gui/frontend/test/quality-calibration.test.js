@@ -27,6 +27,13 @@ const KNOWN = [
   "synthetic-travel-bends-1.5x",
   // 人は横が 18% 長くても、箱の角でなく上の縁の中央へ入る後者を選んだ。角に着くことを数える指標が無い。
   "synthetic-fig4-corner-only",
+  // 3 回目 (1.6〜2.4 倍と、1.5 倍・2.5 倍の再出題)。判定者は途中で基準を変えたと述べている。前半の 4 組は図全体の
+  // 横幅で選び (1.8 倍の組に「線のジグザグより図全体が横長なのが気になる」とコメント)、後半の 3 組は読みやすさで
+  // 「差は無い」とした。1.6 倍は横に長いほうを選んだ。
+  "synthetic-travel-bends-1.6x",
+  "synthetic-travel-bends-2.4x",
+  "repeat-synthetic-travel-bends-1.5x",
+  "repeat-synthetic-travel-bends-2.5x",
 ];
 
 test("評価器は較正の組で、KNOWN の組を除いて人の判定と一致する", () => {

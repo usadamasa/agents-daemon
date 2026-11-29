@@ -358,5 +358,103 @@
       "at": "2026-11-29T02:15:15.541Z",
       "seed": 621721901
     }
+  ],
+  "synthetic-travel-bends-1.6x": [
+    {
+      "human": "b",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3597,
+      "felt": 7,
+      "choiceMs": 16050,
+      "at": "2026-11-29T02:20:45.344Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-1.8x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 4169,
+      "felt": 7,
+      "choiceMs": 41774,
+      "at": "2026-11-29T02:21:33.632Z",
+      "comments": [
+        {
+          "side": "a",
+          "x": 170,
+          "y": 351,
+          "text": "右の線がジグザグしてることよりも､左の図全体が横長なのが気になる｡"
+        }
+      ],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-2.0x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 3124,
+      "felt": 7,
+      "choiceMs": 3846,
+      "at": "2026-11-29T02:21:43.456Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-2.2x": [
+    {
+      "human": "a",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 2837,
+      "felt": 7,
+      "choiceMs": 3067,
+      "at": "2026-11-29T02:21:51.359Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "synthetic-travel-bends-2.4x": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3433,
+      "felt": 7,
+      "choiceMs": 9149,
+      "at": "2026-11-29T02:22:06.093Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "repeat-synthetic-travel-bends-1.5x": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "a",
+      "traceMs": 5432,
+      "felt": 7,
+      "choiceMs": 3933,
+      "at": "2026-11-29T02:22:17.193Z",
+      "comments": [],
+      "seed": 622484848
+    }
+  ],
+  "repeat-synthetic-travel-bends-2.5x": [
+    {
+      "human": "same",
+      "traceCorrect": true,
+      "tracedSide": "b",
+      "traceMs": 3952,
+      "felt": 7,
+      "choiceMs": 1980,
+      "at": "2026-11-29T02:22:25.789Z",
+      "comments": [],
+      "seed": 622484848
+    }
   ]
 }

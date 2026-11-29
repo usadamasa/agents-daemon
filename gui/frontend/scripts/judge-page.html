@@ -35,6 +35,14 @@ svg .node { fill: var(--panel); stroke: var(--edge); stroke-width: 1.5; }
 svg .label { fill: var(--fg); font: 600 26px var(--mono); }
 svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 svg .head { fill: var(--edge); }
+svg.pinnable { cursor: crosshair; }
+svg .pin circle { fill: var(--accent); }
+svg .pin text { fill: var(--accent-fg); font-family: var(--mono); font-weight: 600; }
+.notes { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.notes:empty { display: none; }
+.notes li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.notes label { font-family: var(--mono); color: var(--accent); min-width: 6em; }
+.notes input { flex: 1 1 18em; min-width: 0; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 button { font: inherit; padding: 8px 18px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
 button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
@@ -111,20 +119,64 @@ textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.
     return Math.min(1, avail / Math.max(p.left.box[2], p.right.box[2]));
   }
 
-  function panel(title, v, scale, id) {
+  // panel は 1 つの配置を見出し付きで描く。図をクリックすると、その場所にコメントの印を置く (side は left / right)。
+  function panel(title, v, scale, id, side, list) {
     var s = el("section", { class: "view" });
     s.append(el("h2", {}, title));
     var wrap = el("div", { class: "scroll" });
-    wrap.append(draw(v, scale, id));
+    var svg = draw(v, scale, id);
+    svg.classList.add("pinnable");
+    svg.addEventListener("click", function (ev) {
+      var pt = svg.createSVGPoint();
+      pt.x = ev.clientX;
+      pt.y = ev.clientY;
+      var q = pt.matrixTransform(svg.getScreenCTM().inverse());
+      var note = { side: side, x: Math.round(q.x), y: Math.round(q.y), text: "" };
+      current.comments.push(note);
+      pin(svg, note, current.comments.length, scale);
+      noteRow(list, note, current.comments.length).querySelector("input").focus();
+    });
+    current.comments.forEach(function (note, i) { if (note.side === side) pin(svg, note, i + 1, scale); });
+    wrap.append(svg);
     s.append(wrap);
     return s;
+  }
+
+  // pin は図の上にコメントの番号の印を描く。印の大きさは縮尺によらず画面で同じにする。
+  function pin(svg, note, n, scale) {
+    var r = 13 / scale;
+    var g = svgEl("g", { class: "pin" });
+    g.append(svgEl("circle", { cx: note.x, cy: note.y, r: r }));
+    var t = svgEl("text", { x: note.x, y: note.y + r * 0.38, "text-anchor": "middle", "font-size": r * 1.1 });
+    t.textContent = String(n);
+    g.append(t);
+    svg.append(g);
+  }
+
+  // noteRow はコメントの番号ごとの入力欄を足す。
+  function noteRow(list, note, n) {
+    var li = el("li", {});
+    var id = "note-" + current.pair.token + "-" + n;
+    var label = el("label", { for: id }, "印 " + n + (note.side === "left" ? " (左)" : note.side === "right" ? " (右)" : ""));
+    var input = el("input", { id: id, type: "text", placeholder: "この場所について気づいたこと" });
+    input.value = note.text;
+    input.addEventListener("input", function () { note.text = input.value; });
+    li.append(label, input);
+    list.append(li);
+    return li;
+  }
+
+  function notesList() {
+    var list = el("ol", { class: "notes" });
+    current.comments.forEach(function (note, i) { noteRow(list, note, i + 1); });
+    return list;
   }
 
   function next() {
     var i = pairs.findIndex(function (p) { return !answers[p.token]; });
     document.getElementById("progress").textContent = Object.keys(answers).length + " / " + pairs.length;
     if (i < 0) return done();
-    current = { pair: pairs[i], shownAt: performance.now() };
+    current = { pair: pairs[i], shownAt: performance.now(), comments: [] };
     showTrace();
   }
 
@@ -133,8 +185,9 @@ textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.
     var p = current.pair;
     var v = p[p.traced];
     stage.replaceChildren();
+    var list = notesList();
     var box = el("div", { class: "views single" });
-    box.append(panel("図", v, scaleFor(p), "m-" + p.token + "-t"));
+    box.append(panel("図", v, scaleFor(p), "m-" + p.token + "-t", p.traced, list));
     var q = el("p", { class: "prompt" });
     q.append("「", el("b", {}, p.from), "」から矢印の向きに線をたどって、「", el("b", {}, p.to), "」に着きますか?");
     var yesno = el("div", { class: "controls" });
@@ -169,7 +222,7 @@ textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.
     function ready() { if (current.trace && current.felt) go.removeAttribute("disabled"); }
     go.addEventListener("click", showPair);
     stage.append(el("div", { style: "display:flex;flex-direction:column;gap:16px" }));
-    stage.firstChild.append(q, yesno, box, felt, go);
+    stage.firstChild.append(q, yesno, box, el("p", { class: "note" }, "図をクリックすると、その場所にコメントを置けます (任意)。"), list, felt, go);
   }
 
   // showPair は 2 つを並べ、読みやすいほうを聞く。
@@ -179,21 +232,23 @@ textarea { width: 100%; min-height: 8em; font-family: var(--mono); font-size: 0.
     var sc = scaleFor(p);
     stage.replaceChildren();
     var wrap = el("div", { style: "display:flex;flex-direction:column;gap:16px" });
+    var list = notesList();
     var views = el("div", { class: "views" });
-    views.append(panel("左", p.left, sc, "m-" + p.token + "-l"), panel("右", p.right, sc, "m-" + p.token + "-r"));
+    views.append(panel("左", p.left, sc, "m-" + p.token + "-l", "left", list), panel("右", p.right, sc, "m-" + p.token + "-r", "right", list));
     var controls = el("div", { class: "controls" });
     [["left", "左が読みやすい"], ["same", "差は無い"], ["right", "右が読みやすい"]].forEach(function (c) {
       var b = el("button", { type: "button" }, c[1]);
       b.addEventListener("click", function () { save(c[0]); });
       controls.append(b);
     });
-    wrap.append(el("p", { class: "prompt" }, "依存の流れを読み取りやすいのはどちらですか?"), views, controls);
+    wrap.append(el("p", { class: "prompt" }, "依存の流れを読み取りやすいのはどちらですか?"), views, el("p", { class: "note" }, "図をクリックすると、その場所にコメントを置けます (任意)。"), list, controls);
     stage.append(wrap);
   }
 
   function save(choice) {
     var p = current.pair;
-    var a = { choice: choice, felt: current.felt, trace: current.trace, traceMs: current.traceMs, choiceMs: Math.round(performance.now() - current.pairShownAt), at: new Date().toISOString() };
+    var comments = current.comments.filter(function (c) { return c.text.trim() !== ""; }).map(function (c) { return { side: c.side, x: c.x, y: c.y, text: c.text.trim() }; });
+    var a = { choice: choice, felt: current.felt, trace: current.trace, traceMs: current.traceMs, choiceMs: Math.round(performance.now() - current.pairShownAt), at: new Date().toISOString(), comments: comments };
     answers[p.token] = a;
     if (db) {
       db.collection("judgments").doc(p.token).set(a).catch(function () {

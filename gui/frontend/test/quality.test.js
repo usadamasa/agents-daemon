@@ -67,9 +67,11 @@ test("measure は水平に近い区間と折れ点を数える", () => {
   assert.equal(m.bends, 2);
 });
 
-test("measure は面積を、ノードと枠と辺を囲む矩形で出す", () => {
+test("measure は面積と横幅を、ノードと枠と辺を囲む矩形で出し、横幅は比べる順に入れない", () => {
   const s = shape({ pos: { a: node(120, 36) }, boxes: [rect(0, 0, 300, 100)], edges: [edge("a", "a", [120, 72], [400, 200])] });
   assert.equal(measure(s).area, 400 * 200);
+  assert.equal(measure(s).width, 400);
+  assert.ok(!METRICS.includes("width"));
 });
 
 test("measure は辺が両端でない箱の上を通る数を数え、端の箱は数えない", () => {

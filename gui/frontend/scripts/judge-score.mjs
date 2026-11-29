@@ -52,12 +52,14 @@ for (const [token, k] of Object.entries(key.pairs)) {
     felt: ans.felt,
     choiceMs: ans.choiceMs,
     at: ans.at,
+    comments: (ans.comments ?? []).map((c) => ({ side: c.side === "left" ? k.left : right, x: c.x, y: c.y, text: c.text })),
   });
 }
 
 for (const r of rows) {
   if (r.missing) console.log(`${r.id}: 答えなし`);
   else console.log(`${r.id}: 人=${r.human} 評価器=${r.machine}${r.metric ? ` (${r.metric})` : ""} ${r.agree ? "一致" : "食い違い"} | たどる問い ${r.traceCorrect ? "正解" : "不正解"} (${r.tracedSide} 側、${r.traceMs}ms) 気分 ${r.felt}`);
+  for (const c of r.comments ?? []) console.log(`  コメント ${c.side} (${c.x}, ${c.y}): ${c.text}`);
 }
 const answered = rows.filter((r) => !r.missing);
 console.log(`一致 ${answered.filter((r) => r.agree).length} / ${answered.length}、答えなし ${rows.length - answered.length}`);

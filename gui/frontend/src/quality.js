@@ -8,13 +8,16 @@ import { FRAME_PAD, NODE_H, NODE_W } from "./layout.js";
 // 意味を持つ枠を通る辺が「枠の境界を越える流れ」に読まれるため (Fuhrmann 2012 の順とは逆。人の評価で決め直す)。
 // 辺が無関係な箱の上を通る形 (nodeHits) は箱どうしの重なりと同じく読み手が箱の中身を読めなくなるので、交差より上に置く。
 // 寝て入る辺の数 (slantEntries) は横の移動量より上に置く。人の目隠しの判定 (fixtures/quality/judgments.json) で、
-// 横が長くなり折れが増えても縦で入る配置が選ばれた。
-export const METRICS = ["overlap", "nodeHits", "crossings", "unrelatedFrames", "slantEntries", "travel", "foldbacks", "borderBends", "flats", "bends", "area"];
+// 横が長くなり折れが増えても縦で入る配置が選ばれた。面積 (area) は measure が返すが比べない。図の形だけを変えた組で、
+// 人は読みやすさに差を見なかった。
+export const METRICS = ["overlap", "nodeHits", "crossings", "unrelatedFrames", "slantEntries", "travel", "foldbacks", "borderBends", "flats", "bends"];
 
 // CONTINUOUS は差が RELATIVE 以内なら同じとみなす連続値の指標。px の差で決着させると、下の指標が効かなくなる。
 // 5% は仮の値で、人の評価の「同じ」の判定から決め直す。
-const CONTINUOUS = new Set(["travel", "area"]);
+const CONTINUOUS = new Set(["travel"]);
 const RELATIVE = 0.05;
+// SHAPE_TOL は compareShape が同じとみなす aspect の差。
+const SHAPE_TOL = 5;
 
 const SCREEN = 16 / 10;
 const TOL = 0.5;
@@ -143,4 +146,11 @@ export function compare(a, b) {
     if (a[metric] > b[metric]) return { better: "b", metric };
   }
   return { better: null, metric: null };
+}
+
+// compareShape は図の形 (画面に出したときの収まり) を、読みやすさとは別に比べる。aspect の差が SHAPE_TOL 未満なら
+// better は null、そうでなければ aspect の小さいほう ("a" か "b")。
+export function compareShape(a, b) {
+  if (Math.abs(a.aspect - b.aspect) < SHAPE_TOL) return { better: null };
+  return { better: a.aspect < b.aspect ? "a" : "b" };
 }

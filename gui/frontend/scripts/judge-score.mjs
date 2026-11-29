@@ -6,7 +6,7 @@
 // --record は突き合わせた結果を較正の記録 (組の id ごとの答え) へ足す。終了コードは、食い違った組があれば 1。
 import fs from "node:fs";
 import path from "node:path";
-import { compare, measure } from "../src/quality.js";
+import { compare, compareShape, measure } from "../src/quality.js";
 import { thaw } from "../test/quality-cases.js";
 
 const arg = (name) => {
@@ -40,10 +40,11 @@ for (const [token, k] of Object.entries(key.pairs)) {
   const s = scenes.get(k.id);
   const v = compare(measure(thaw(s.b)), measure(thaw(s.a)));
   const machine = v.better === null ? null : v.better === "a" ? "b" : "a";
-  // 図の形 (縦横比) の問いは、aspect (16:10 からのずれ) の小さいほうと比べる。差が 5 未満なら同じとみなす。
+  // 図の形の問いは compareShape と比べる。
   const toSide = (c) => (c === undefined ? undefined : c === "same" ? "same" : c === "left" ? k.left : right);
-  const [aa, ab] = [measure(thaw(s.a)).aspect, measure(thaw(s.b)).aspect];
-  const shapeMachine = Math.abs(aa - ab) < 5 ? "same" : aa < ab ? "a" : "b";
+  const [ma, mb] = [measure(thaw(s.a)), measure(thaw(s.b))];
+  const [aa, ab] = [ma.aspect, mb.aspect];
+  const shapeMachine = compareShape(ma, mb).better ?? "same";
   rows.push({
     id: k.id,
     human: human ?? "same",

@@ -37,6 +37,7 @@ components:
       - "internal/turnfailure"
       - "internal/quotaresume"
       - "internal/transcript"
+      - "internal/claudesessions"
       - "internal/sessionstate"
       - "internal/tasklog"
       - "internal/tasklog/record"

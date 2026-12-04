@@ -4,9 +4,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/usadamasa/agents-daemon/internal/claudesessions"
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
-	"github.com/usadamasa/agents-daemon/internal/runtime/claudesessions"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/refpoll"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 )

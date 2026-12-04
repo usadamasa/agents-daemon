@@ -43,7 +43,9 @@ func newStatuslineCmd() *cobra.Command {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "statusline:", err)
 				return nil
 			}
-			out, err := statusline.Run(cmd.InOrStdin(), p, os.Getenv, time.Now())
+			// 設定ディレクトリが決まらなければ ListAgents の名前を出さないだけで、描画は続ける。
+			claudeDir, _ := apppath.ClaudeConfigDir()
+			out, err := statusline.Run(cmd.InOrStdin(), p, claudeDir, os.Getenv, time.Now())
 			if err != nil {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "statusline:", err)
 			}

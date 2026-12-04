@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026.1204.1](https://github.com/usadamasa/agents-daemon/compare/2026.1204.0...2026.1204.1) - 2026-12-04
+
+### Features
+- statusline の 1 行目の右端を ListAgents の名前にする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/815
+
 ## [2026.1204.0](https://github.com/usadamasa/agents-daemon/compare/2026.1129.3...2026.1204.0) - 2026-12-04
 
 ### Features

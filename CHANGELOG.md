@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026.1204.0](https://github.com/usadamasa/agents-daemon/compare/2026.1129.3...2026.1204.0) - 2026-12-04
+
+### Features
+- task model-check の cfg を並列に回す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/809
+- statusline の 1 行目の右端にセッション名と rex のタブ名を出す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/814
+### Documentation
+- peer-sessions skill の 120 桁を超える本文行を折り返す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/813
+
 ## [2026.1129.3](https://github.com/usadamasa/agents-daemon/compare/2026.1129.2...2026.1129.3) - 2026-11-29
 
 ### Features

@@ -29,7 +29,8 @@ type PaneStatus struct {
 	// doctor がそのまま出す。
 	DetectReason string    `json:"detect_reason,omitempty"`
 	LastTickAt   time.Time `json:"last_tick_at"`
-	// Rex は pane の居る rex の session と window。引けていなければ省く。依存図 (deps) がノードに写す。
+	// Rex は pane の居る rex の session と window。引けていなければ省く。依存図 (deps) がノードに写し、
+	// statusline が window の名前を出す。
 	Rex *protocol.RexPlacement `json:"rex,omitempty"`
 }
 

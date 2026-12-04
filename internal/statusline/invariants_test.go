@@ -111,6 +111,7 @@ var textFields = []struct {
 	{"output_style.name", func(f map[string]any, v string) { f["output_style"] = map[string]any{"name": v} }},
 	{"version", func(f map[string]any, v string) { f["version"] = v }},
 	{"effort.level", func(f map[string]any, v string) { f["effort"] = map[string]any{"level": v} }},
+	{"session_name", func(f map[string]any, v string) { f["session_name"] = v }},
 }
 
 func workspace(f map[string]any) map[string]any {
@@ -181,6 +182,40 @@ func TestRender_どの行もCOLUMNSの幅に収まる(t *testing.T) {
 			if width := utf8.RuneCountInString(ansiEscape.ReplaceAllString(line, "")); width > cols {
 				t.Fatalf("seed %d COLUMNS=%d dir=%d 文字 branch=%d 文字: %d 行目の幅 %d > %d\n%q", seed, cols, len(dir), len(branch), i+1, width, cols, line)
 			}
+		}
+	}
+}
+
+// 1 行目の右端の名前 (セッション名、タブ名) は左の項目を変えない。名前を足した 1 行目は、名前の無い 1 行目で始まり、
+// 名前を出したときは Claude Code が使える幅 (COLUMNS - claudeCodeMargin) に収まる。
+func TestRender_名前は1行目の左の項目を変えず使える幅に収まる(t *testing.T) {
+	names := []string{"", "x", "fix-login-redirect", strings.Repeat("n", 120), "日本語の題", "a\nb"}
+	for seed := range statuslineSeeds {
+		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
+		cols := 100 + r.IntN(101)
+		if r.IntN(5) == 0 {
+			cols = unknownColumns
+		}
+		v := view{
+			input: input{
+				Model: "Opus 4.7", CurrentDir: "/tmp", Effort: "xhigh", Version: "2.1.336",
+				OutputStyle: strings.Repeat("o", r.IntN(80)),
+			},
+			Mode:    ModeFull,
+			Columns: cols,
+		}
+		plain := lines(v.render(renderNow))[0]
+		v.SessionName = names[r.IntN(len(names))]
+		v.TabName = names[r.IntN(len(names))]
+		first := lines(v.render(renderNow))[0]
+		fail := func(msg string) {
+			t.Fatalf("seed %d COLUMNS=%d session=%q tab=%q: %s\nplain %q\nfirst %q", seed, cols, v.SessionName, v.TabName, msg, plain, first)
+		}
+		if !strings.HasPrefix(first, plain) {
+			fail("左の項目が変わった")
+		}
+		if first != plain && cols != unknownColumns && visibleWidth(first) > cols-claudeCodeMargin {
+			fail("名前を足した行が使える幅を超えた")
 		}
 	}
 }

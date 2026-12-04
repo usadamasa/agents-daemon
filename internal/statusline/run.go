@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/rexplace"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
 	"github.com/usadamasa/agents-daemon/internal/statusline/spend"
 )
@@ -55,6 +56,14 @@ func Run(stdin io.Reader, p apppath.Paths, getenv func(string) string, now time.
 	v.Columns = columns(getenv("COLUMNS"))
 	if v.Columns == 0 {
 		v.Columns = unknownColumns
+	}
+	// タブ名は full の 1 行目にだけ出すので、compact では status.json を読まない。
+	if layout == ModeFull {
+		if place, ok := rexplace.FromEnv(getenv); ok {
+			if v.TabName, err = tabName(p, place.Block); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	return v.render(now), errors.Join(errs...)
 }

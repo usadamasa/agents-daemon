@@ -45,10 +45,20 @@ type view struct {
 	// Columns は端末の桁数 (COLUMNS)。0 なら Mode の最も狭い幅に収める。unknownColumns なら COLUMNS が取れない
 	// 環境なので、幅に合わせて省かない。
 	Columns int
+	// TabName は block の居る rex のタブ (window) の名前 (tabName の値)。空なら項目を出さない。
+	TabName string
 }
 
 // unknownColumns は COLUMNS が取れない (古い版、他ハーネス) ことを表す Columns の値。
 const unknownColumns = -1
+
+// cc-premise: 2.1.336 statusline 行の左右に Claude Code が余白を足し、COLUMNS - 4 桁を超える行は … で切られる
+//
+// claudeCodeMargin は Claude Code が statusline の行の左右に足す余白の桁数。右端に寄せる項目はこの内側に置く。
+const claudeCodeMargin = 4
+
+// minNameRoom は右端の名前に割ける桁の下限。これより狭ければ、絵文字と … しか残らないので名前ごと落とす。
+const minNameRoom = 8
 
 // segment は statusline の 1 項目。色と、絵文字を含む本文。
 type segment struct {
@@ -71,7 +81,7 @@ type segmentFunc func(v view, now time.Time) (segment, bool)
 // fullLines は full (3 行) の並び。課金まわり (利用上限 / cost) と context を 1 行へ固めると、
 // 数字を横断で読むのに視線が飛ばず、どの行も折り返さない長さに収まる。
 //
-//	1 行目: 何で動いているか (model / effort / output style / version)
+//	1 行目: 何で動いているか (model / effort / output style / version)。右端にセッション名とタブ名 (nameSegments)
 //	2 行目: どれだけ使ったか (context / 利用上限 / cost)
 //	3 行目: どこに居るか (dir / branch / worktree / 起動元)
 var fullLines = [][]segmentFunc{
@@ -95,7 +105,8 @@ func (v view) render(now time.Time) string {
 		return renderLine(v, now, compactLine)
 	default:
 		lines := make([]string, 0, len(fullLines))
-		for _, segments := range fullLines {
+		lines = append(lines, renderFirstLine(v, now))
+		for _, segments := range fullLines[1:] {
 			lines = append(lines, renderLine(v, now, segments))
 		}
 		return strings.Join(lines, "\n")
@@ -105,6 +116,42 @@ func (v view) render(now time.Time) string {
 // renderLine は 1 行ぶんの項目を左から組み、区切りで繋ぐ。本文の制御文字 (stdin の欄の改行など) は落とし、
 // 行の数をモードだけで決める。行が幅に収まらなければ、パスを先頭から省き、それでも収まらなければ行の末尾を切る。
 func renderLine(v view, now time.Time, segments []segmentFunc) string {
+	return joinSegments(fitLine(lineSegments(v, now, segments), v.width()))
+}
+
+// renderFirstLine は full の 1 行目。左の項目は renderLine と同じに組み、右端に名前を寄せる。名前は左の項目より
+// 先に譲る: 左の残りの幅に収まらなければ名前を … で切り、minNameRoom より狭ければ名前ごと落とす。COLUMNS が
+// 分からなければ寄せる先が無いので、区切りで末尾に繋ぐ。
+func renderFirstLine(v view, now time.Time) string {
+	left := fitLine(lineSegments(v, now, fullLines[0]), v.width())
+	line := joinSegments(left)
+	names := nameSegments(v)
+	if len(names) == 0 {
+		return line
+	}
+	limit := v.width()
+	if limit == 0 {
+		return joinSegments(append(left, names...))
+	}
+	// 左と名前のあいだに少なくとも 1 桁の空白を置く。
+	room := limit - claudeCodeMargin - lineWidth(left) - 1
+	if room < minNameRoom {
+		return line
+	}
+	names = fitLine(names, room)
+	// fitLine が末尾の項目を切って細く残したら (絵文字と … だけなど)、その項目ごと落とす。
+	if last := len(names) - 1; strings.HasSuffix(names[last].text, ellipsis) && displayWidth(names[last].text) < minNameRoom {
+		names = names[:last]
+	}
+	if len(names) == 0 {
+		return line
+	}
+	pad := limit - claudeCodeMargin - lineWidth(left) - lineWidth(names)
+	return line + strings.Repeat(" ", pad) + joinSegments(names)
+}
+
+// lineSegments は segments のうち出す条件を満たす項目を、本文の制御文字を落として左から並べる。
+func lineSegments(v view, now time.Time, segments []segmentFunc) []segment {
 	parts := make([]segment, 0, len(segments))
 	for _, build := range segments {
 		if s, ok := build(v, now); ok {
@@ -112,12 +159,39 @@ func renderLine(v view, now time.Time, segments []segmentFunc) string {
 			parts = append(parts, s)
 		}
 	}
-	parts = fitLine(parts, v.width())
+	return parts
+}
+
+// joinSegments は項目に色を付け、区切りで繋ぐ。
+func joinSegments(parts []segment) string {
 	out := make([]string, len(parts))
 	for i, s := range parts {
 		out[i] = s.color + s.text + reset
 	}
 	return strings.Join(out, separator)
+}
+
+// sessionMark と tabMark はセッション名とタブ名の項目の頭。同じ名前を 1 つに畳むときは 2 つを並べる。
+const (
+	sessionMark = "💬"
+	tabMark     = "🪟"
+)
+
+// nameSegments は 1 行目の右端に寄せるセッション名とタブ名。片方だけでも出し、同じ文字列なら 1 つに畳む
+// (rex のタブの名前は agents-daemon がセッションの作業に合わせて付けるので、揃うことがある)。
+func nameSegments(v view) []segment {
+	session, tab := stripControl(v.SessionName), stripControl(v.TabName)
+	if session != "" && session == tab {
+		return []segment{{sky, sessionMark + tabMark + " " + session}}
+	}
+	var parts []segment
+	if session != "" {
+		parts = append(parts, segment{sky, sessionMark + " " + session})
+	}
+	if tab != "" {
+		parts = append(parts, segment{purple, tabMark + " " + tab})
+	}
+	return parts
 }
 
 // width は 1 行に使える桁数。0 なら上限が無い。

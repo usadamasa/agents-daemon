@@ -385,6 +385,18 @@ func TestRender_names(t *testing.T) {
 			t.Errorf("1 行目の幅 %d > %d: %q", got, limit, first)
 		}
 	})
+	t.Run("切った名前の項目は minNameRoom 桁より細くしない", func(t *testing.T) {
+		for cols := 100; cols <= 200; cols++ {
+			v := namedView(cols, strings.Repeat("s", cols/2), "agents-daemon")
+			first := ansiEscape.ReplaceAllString(lines(render(t, v))[0], "")
+			_, right, _ := strings.Cut(first, "  ")
+			for part := range strings.SplitSeq(strings.TrimSpace(right), " ･ﾟ ") {
+				if strings.HasSuffix(part, ellipsis) && displayWidth(part) < minNameRoom {
+					t.Fatalf("COLUMNS=%d: 細すぎる名前の項目 %q が残った: %q", cols, part, first)
+				}
+			}
+		}
+	})
 	t.Run("名前を置く余地が無ければ落とす", func(t *testing.T) {
 		v := namedView(100, "fix-login", "agents-daemon")
 		v.OutputStyle = strings.Repeat("o", 80)

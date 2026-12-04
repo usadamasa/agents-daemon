@@ -111,6 +111,7 @@ var textFields = []struct {
 	{"output_style.name", func(f map[string]any, v string) { f["output_style"] = map[string]any{"name": v} }},
 	{"version", func(f map[string]any, v string) { f["version"] = v }},
 	{"effort.level", func(f map[string]any, v string) { f["effort"] = map[string]any{"level": v} }},
+	{"session_name", func(f map[string]any, v string) { f["session_name"] = v }},
 }
 
 func workspace(f map[string]any) map[string]any {

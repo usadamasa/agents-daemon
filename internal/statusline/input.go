@@ -30,6 +30,7 @@ type input struct {
 	ContextTokens  int64
 	ContextPercent int
 	SessionID      string
+	SessionName    string
 	// 利用上限は「無い」を nil で表す (非サブスク契約では 3 つとも nil)。
 	FiveHourPercent  *int
 	FiveHourResetsAt *time.Time

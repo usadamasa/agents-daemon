@@ -45,10 +45,13 @@ type view struct {
 	// Columns は端末の桁数 (COLUMNS)。0 なら Mode の最も狭い幅に収める。unknownColumns なら COLUMNS が取れない
 	// 環境なので、幅に合わせて省かない。
 	Columns int
+	TabName string
 }
 
 // unknownColumns は COLUMNS が取れない (古い版、他ハーネス) ことを表す Columns の値。
 const unknownColumns = -1
+
+const claudeCodeMargin = 4
 
 // segment は statusline の 1 項目。色と、絵文字を含む本文。
 type segment struct {

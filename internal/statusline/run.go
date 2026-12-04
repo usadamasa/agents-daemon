@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
-	"github.com/usadamasa/agents-daemon/internal/rexplace"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
 	"github.com/usadamasa/agents-daemon/internal/statusline/spend"
 )
@@ -20,8 +19,9 @@ const SpendCapEnv = "CLAUDE_STATUSLINE_SPEND_CAP"
 
 // Run は `agents-daemon statusline` の本体。stdin を読み切り、state file を書いてから描画を組む。
 // 描画が組めても state の書き込みが失敗していれば、描画と一緒にその理由を返す。
-// 環境 (COLUMNS、HOME、SpendCapEnv) は getenv から読む。
-func Run(stdin io.Reader, p apppath.Paths, getenv func(string) string, now time.Time) (string, error) {
+// 環境 (COLUMNS、HOME、SpendCapEnv) は getenv から読む。claudeDir は Claude Code の設定ディレクトリ
+// (apppath.ClaudeConfigDir) で、空なら ListAgents の名前を出さない。
+func Run(stdin io.Reader, p apppath.Paths, claudeDir string, getenv func(string) string, now time.Time) (string, error) {
 	data, err := io.ReadAll(stdin)
 	if err != nil {
 		return "", fmt.Errorf("stdin の読み込みに失敗: %w", err)
@@ -57,12 +57,10 @@ func Run(stdin io.Reader, p apppath.Paths, getenv func(string) string, now time.
 	if v.Columns == 0 {
 		v.Columns = unknownColumns
 	}
-	// タブ名は full の 1 行目にだけ出すので、compact では status.json を読まない。
+	// ListAgents の名前は full の 1 行目にだけ出すので、compact では登録簿を読まない。
 	if layout == ModeFull {
-		if place, ok := rexplace.FromEnv(getenv); ok {
-			if v.TabName, err = tabName(p, place.Block); err != nil {
-				errs = append(errs, err)
-			}
+		if v.PeerName, err = peerName(claudeDir, in.SessionID); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return v.render(now), errors.Join(errs...)

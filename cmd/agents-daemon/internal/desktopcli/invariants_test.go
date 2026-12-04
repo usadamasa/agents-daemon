@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/usadamasa/agents-daemon/internal/claudesessions"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
-	"github.com/usadamasa/agents-daemon/internal/runtime/claudesessions"
 )
 
 // openCheckHost は rex に session を作らせる時点で、同じセッションが Desktop で開いているかを控える。

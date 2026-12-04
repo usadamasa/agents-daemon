@@ -45,8 +45,8 @@ type view struct {
 	// Columns は端末の桁数 (COLUMNS)。0 なら Mode の最も狭い幅に収める。unknownColumns なら COLUMNS が取れない
 	// 環境なので、幅に合わせて省かない。
 	Columns int
-	// TabName は block の居る rex のタブ (window) の名前 (tabName の値)。空なら項目を出さない。
-	TabName string
+	// PeerName は ListAgents の名前 (SendMessage の宛先、peerName の値)。空なら項目を出さない。
+	PeerName string
 }
 
 // unknownColumns は COLUMNS が取れない (古い版、他ハーネス) ことを表す Columns の値。
@@ -81,7 +81,7 @@ type segmentFunc func(v view, now time.Time) (segment, bool)
 // fullLines は full (3 行) の並び。課金まわり (利用上限 / cost) と context を 1 行へ固めると、
 // 数字を横断で読むのに視線が飛ばず、どの行も折り返さない長さに収まる。
 //
-//	1 行目: 何で動いているか (model / effort / output style / version)。右端にセッション名とタブ名 (nameSegments)
+//	1 行目: 何で動いているか (model / effort / output style / version)。右端に ListAgents の名前 (peerSegments)
 //	2 行目: どれだけ使ったか (context / 利用上限 / cost)
 //	3 行目: どこに居るか (dir / branch / worktree / 起動元)
 var fullLines = [][]segmentFunc{
@@ -125,7 +125,7 @@ func renderLine(v view, now time.Time, segments []segmentFunc) string {
 func renderFirstLine(v view, now time.Time) string {
 	left := fitLine(lineSegments(v, now, fullLines[0]), v.width())
 	line := joinSegments(left)
-	names := nameSegments(v)
+	names := peerSegments(v)
 	if len(names) == 0 {
 		return line
 	}
@@ -171,27 +171,16 @@ func joinSegments(parts []segment) string {
 	return strings.Join(out, separator)
 }
 
-// sessionMark と tabMark はセッション名とタブ名の項目の頭。同じ名前を 1 つに畳むときは 2 つを並べる。
-const (
-	sessionMark = "💬"
-	tabMark     = "🪟"
-)
+// peerMark は ListAgents の名前の項目の頭。名前は SendMessage の宛先なので郵便受けにする。
+const peerMark = "📮"
 
-// nameSegments は 1 行目の右端に寄せるセッション名とタブ名。片方だけでも出し、同じ文字列なら 1 つに畳む
-// (rex のタブの名前は agents-daemon がセッションの作業に合わせて付けるので、揃うことがある)。
-func nameSegments(v view) []segment {
-	session, tab := stripControl(v.SessionName), stripControl(v.TabName)
-	if session != "" && session == tab {
-		return []segment{{sky, sessionMark + tabMark + " " + session}}
+// peerSegments は 1 行目の右端に寄せる ListAgents の名前。名前が無ければ空。
+func peerSegments(v view) []segment {
+	name := stripControl(v.PeerName)
+	if name == "" {
+		return nil
 	}
-	var parts []segment
-	if session != "" {
-		parts = append(parts, segment{sky, sessionMark + " " + session})
-	}
-	if tab != "" {
-		parts = append(parts, segment{purple, tabMark + " " + tab})
-	}
-	return parts
+	return []segment{{sky, peerMark + " " + name}}
 }
 
 // width は 1 行に使える桁数。0 なら上限が無い。

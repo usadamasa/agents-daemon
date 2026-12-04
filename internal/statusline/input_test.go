@@ -17,7 +17,6 @@ func TestParseInput(t *testing.T) {
 			"cost": {"total_cost_usd": 0.4242},
 			"context_window": {"total_input_tokens": 126543, "used_percentage": 63},
 			"session_id": "sess-1",
-			"session_name": "fix-login-redirect",
 			"rate_limits": {
 				"five_hour": {"used_percentage": 14.000000000000002, "resets_at": 1786851000},
 				"seven_day": {"used_percentage": 9.6, "resets_at": 1787025600}
@@ -38,7 +37,6 @@ func TestParseInput(t *testing.T) {
 			ContextTokens:  126543,
 			ContextPercent: 63,
 			SessionID:      "sess-1",
-			SessionName:    "fix-login-redirect",
 		}
 		got := in
 		got.FiveHourPercent, got.FiveHourResetsAt, got.SevenDayPercent = nil, nil, nil

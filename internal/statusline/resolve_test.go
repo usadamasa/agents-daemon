@@ -1,6 +1,7 @@
 package statusline
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,8 +9,6 @@ import (
 	"testing"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
-	"github.com/usadamasa/agents-daemon/internal/daemonstate"
-	"github.com/usadamasa/agents-daemon/internal/protocol"
 )
 
 // initRepo は空リポジトリを 1 コミット済みで作る (branch 検証の前提)。
@@ -69,85 +68,70 @@ func TestProjectBranch(t *testing.T) {
 	}
 }
 
-// writeDaemonStatus は state に daemon の PID ファイルと status.json を書く。pidFile と snapPID は別に渡し、
-// 止まった daemon の残した status.json を作れるようにする。
-func writeDaemonStatus(t *testing.T, p apppath.Paths, pidFile, snapPID int, panes []daemonstate.PaneStatus) {
+// writeRegistry は Claude Code の設定ディレクトリの sessions/<pid>.json に登録簿の 1 件を書く。
+func writeRegistry(t *testing.T, claudeDir string, pid int, sessionID, name string) {
 	t.Helper()
-	if err := os.MkdirAll(p.StateDir(), 0o750); err != nil {
+	dir := filepath.Join(claudeDir, "sessions")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if pidFile != 0 {
-		if err := daemonstate.WritePIDFile(p.PIDFile(), pidFile); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := daemonstate.WriteStatusSnapshot(p.StatusFile(), snapPID, "rex", renderNow, renderNow, panes); err != nil {
+	data := fmt.Appendf(nil, `{"pid": %d, "sessionId": %q, "name": %q, "nameSource": "derived"}`, pid, sessionID, name)
+	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", pid)), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func rexPane(block, windowLabel string) daemonstate.PaneStatus {
-	return daemonstate.PaneStatus{
-		PaneID: block,
-		Rex:    &protocol.RexPlacement{SessionID: "session:1", SessionLabel: "shared", WindowID: "window:" + block, WindowLabel: windowLabel},
+// deadPID は終わった子 process の pid。登録簿に残ったファイルの持ち主として使う。
+func deadPID(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
 	}
+	return cmd.Process.Pid
 }
 
-func TestRun_タブ名はstatus_jsonの自分のpaneから引く(t *testing.T) {
+func TestRun_ListAgentsの名前は登録簿の自分のsession_idから引く(t *testing.T) {
 	me := os.Getpid()
-	panes := []daemonstate.PaneStatus{rexPane("block:other", "other-tab"), rexPane("block:me", "my-tab")}
-	run := func(t *testing.T, p apppath.Paths, block string) string {
+	run := func(t *testing.T, claudeDir, columns string) string {
 		t.Helper()
-		env := map[string]string{"COLUMNS": "160", "HOME": t.TempDir(), "REX_BLOCK": block}
-		stdin := statuslineJSON(t, map[string]any{"model": map[string]any{"display_name": "Opus"}, "session_name": "fix-login"})
-		out, err := Run(strings.NewReader(string(stdin)), p, func(k string) string { return env[k] }, renderNow)
+		home := t.TempDir()
+		p := apppath.New(home, filepath.Join(home, "state"), "")
+		env := map[string]string{"COLUMNS": columns, "HOME": home}
+		stdin := statuslineJSON(t, map[string]any{"model": map[string]any{"display_name": "Opus"}, "session_id": "sess-me"})
+		out, err := Run(strings.NewReader(string(stdin)), p, claudeDir, func(k string) string { return env[k] }, renderNow)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return lines(out)[0]
 	}
-	newPaths := func(t *testing.T) apppath.Paths {
-		home := t.TempDir()
-		return apppath.New(home, filepath.Join(home, "state"), "")
-	}
 
-	t.Run("動いている daemon の status.json から自分の block のタブ名を出す", func(t *testing.T) {
-		p := newPaths(t)
-		writeDaemonStatus(t, p, me, me, panes)
-		first := run(t, p, "block:me")
-		if !strings.Contains(first, "🪟 my-tab") || strings.Contains(first, "other-tab") {
-			t.Errorf("自分のタブ名だけを出していない: %q", first)
-		}
-		if !strings.Contains(first, "💬 fix-login") {
-			t.Errorf("セッション名が無い: %q", first)
+	t.Run("自分の session_id の名前だけを出す", func(t *testing.T) {
+		dir := t.TempDir()
+		writeRegistry(t, dir, me, "sess-me", "agents-daemon-0f")
+		writeRegistry(t, dir, me+1, "sess-other", "workspace-47")
+		first := run(t, dir, "160")
+		if !strings.Contains(first, peerMark+" agents-daemon-0f") || strings.Contains(first, "workspace-47") {
+			t.Errorf("自分の名前だけを出していない: %q", first)
 		}
 	})
-	t.Run("rex の外 (REX_BLOCK が無い) では出さない", func(t *testing.T) {
-		p := newPaths(t)
-		writeDaemonStatus(t, p, me, me, panes)
-		if first := run(t, p, ""); strings.Contains(first, "🪟") {
-			t.Errorf("rex の外でタブ名を出した: %q", first)
+	t.Run("終わった process の登録簿は読まない", func(t *testing.T) {
+		dir := t.TempDir()
+		writeRegistry(t, dir, deadPID(t), "sess-me", "stale-name")
+		if first := run(t, dir, "160"); strings.Contains(first, peerMark) {
+			t.Errorf("終わった process の名前を出した: %q", first)
 		}
 	})
-	t.Run("daemon が動いていなければ出さない", func(t *testing.T) {
-		p := newPaths(t)
-		writeDaemonStatus(t, p, 0, me, panes)
-		if first := run(t, p, "block:me"); strings.Contains(first, "🪟") {
-			t.Errorf("PID ファイルが無いのにタブ名を出した: %q", first)
+	t.Run("登録簿に自分が無ければ出さない", func(t *testing.T) {
+		dir := t.TempDir()
+		writeRegistry(t, dir, me, "sess-other", "workspace-47")
+		if first := run(t, dir, "160"); strings.Contains(first, peerMark) {
+			t.Errorf("登録簿に無いのに名前を出した: %q", first)
 		}
 	})
-	t.Run("前の daemon が残した status.json は読まない", func(t *testing.T) {
-		p := newPaths(t)
-		writeDaemonStatus(t, p, me, me+1, panes)
-		if first := run(t, p, "block:me"); strings.Contains(first, "🪟") {
-			t.Errorf("別の daemon の status.json からタブ名を出した: %q", first)
-		}
-	})
-	t.Run("自分の block が status.json に無ければ出さない", func(t *testing.T) {
-		p := newPaths(t)
-		writeDaemonStatus(t, p, me, me, panes)
-		if first := run(t, p, "block:unknown"); strings.Contains(first, "🪟") {
-			t.Errorf("知らない block でタブ名を出した: %q", first)
+	t.Run("設定ディレクトリが分からなければ出さない", func(t *testing.T) {
+		if first := run(t, "", "160"); strings.Contains(first, peerMark) {
+			t.Errorf("設定ディレクトリが無いのに名前を出した: %q", first)
 		}
 	})
 }

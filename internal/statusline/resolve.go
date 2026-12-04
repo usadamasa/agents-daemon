@@ -5,28 +5,24 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/usadamasa/agents-daemon/internal/apppath"
-	"github.com/usadamasa/agents-daemon/internal/daemonstate"
+	"github.com/usadamasa/agents-daemon/internal/claudesessions"
 )
 
-// tabName は block の居る rex のタブ (window) の名前を、動いている daemon が書いた status.json から引く。
-// statusline は描画のたびに呼ばれるので rex に問い合わせず、daemon が tick ごとに写した名前を読む
-// (付け直してから表示に届くまで最大で tick 1 回ぶん遅れる)。daemon が動いていない、status.json が前の daemon の
-// もの、block が載っていないときは空。読めないときだけエラーを返す。
-func tabName(p apppath.Paths, block string) (string, error) {
-	if block == "" {
+// peerName は ListAgents の名前を、Claude Code の登録簿 (claudesessions) で sessionID から引く。stdin の
+// session_name は会話の題で、名前を付けずに起動したセッションの ListAgents の名前は入らない。登録簿の中身の形は
+// docs に無い (claudesessions の cc-premise)。claudeDir か sessionID が空、登録簿に生きている自分が無いときは空。
+// 読めないときだけエラーを返す。
+//
+// cc-premise: 2.1.336 statusline session_name に既定の表示名 (my-app-3f) は入らない。`claude agents --json` は動いている interactive のセッションを出さない
+func peerName(claudeDir, sessionID string) (string, error) {
+	if claudeDir == "" || sessionID == "" {
 		return "", nil
 	}
-	_, snap, err := daemonstate.Running(p)
-	if err != nil || snap == nil {
+	s, ok, err := claudesessions.New(claudeDir).Find(sessionID)
+	if err != nil || !ok {
 		return "", err
 	}
-	for _, pane := range snap.Panes {
-		if pane.PaneID == block && pane.Rex != nil {
-			return pane.Rex.WindowLabel, nil
-		}
-	}
-	return "", nil
+	return s.Name, nil
 }
 
 // gitBranch は dir の branch 名を返す。detached なら "(detached)"、git 管理外か dir が空なら ""。

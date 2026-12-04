@@ -325,47 +325,31 @@ func visibleWidth(line string) int {
 	return displayWidth(ansiEscape.ReplaceAllString(line, ""))
 }
 
-// namedView は 1 行目の右端に出す名前を持つ full の View。
-func namedView(cols int, session, tab string) view {
+// namedView は 1 行目の右端に出す ListAgents の名前を持つ full の View。
+func namedView(cols int, peer string) view {
 	v := fullView("Opus 4.7", "/tmp")
 	v.Effort, v.Version = "high", "2.1.336"
 	v.Columns = cols
-	v.SessionName, v.TabName = session, tab
+	v.PeerName = peer
 	return v
 }
 
-func TestRender_names(t *testing.T) {
-	t.Run("セッション名とタブ名を 1 行目の右端に寄せる", func(t *testing.T) {
-		out := lines(render(t, namedView(120, "fix-login", "agents-daemon")))
+func TestRender_peerName(t *testing.T) {
+	t.Run("ListAgents の名前を 1 行目の右端に寄せる", func(t *testing.T) {
+		out := lines(render(t, namedView(120, "agents-daemon-0f")))
 		first := out[0]
-		assertContains(t, first, "💬 fix-login")
-		assertContains(t, first, "🪟 agents-daemon")
 		if got, want := visibleWidth(first), 120-claudeCodeMargin; got != want {
 			t.Errorf("1 行目の幅 %d (want %d): %q", got, want, first)
 		}
-		if !strings.HasSuffix(ansiEscape.ReplaceAllString(first, ""), "🪟 agents-daemon") {
-			t.Errorf("タブ名が右端に無い: %q", first)
+		if !strings.HasSuffix(ansiEscape.ReplaceAllString(first, ""), peerMark+" agents-daemon-0f") {
+			t.Errorf("名前が右端に無い: %q", first)
 		}
 		for _, l := range out[1:] {
-			assertNotContains(t, l, "💬")
-			assertNotContains(t, l, "🪟")
+			assertNotContains(t, l, "agents-daemon-0f")
 		}
-	})
-	t.Run("同じ文字列なら 1 つに畳む", func(t *testing.T) {
-		first := lines(render(t, namedView(120, "same-name", "same-name")))[0]
-		if n := strings.Count(first, "same-name"); n != 1 {
-			t.Errorf("同じ名前が %d 回出た: %q", n, first)
-		}
-		assertContains(t, first, "💬🪟 same-name")
-	})
-	t.Run("片方だけでも出す", func(t *testing.T) {
-		assertContains(t, render(t, namedView(120, "only-session", "")), "💬 only-session")
-		first := lines(render(t, namedView(120, "", "only-tab")))[0]
-		assertContains(t, first, "🪟 only-tab")
-		assertNotContains(t, first, "💬")
 	})
 	t.Run("名前が無ければ 1 行目は今までと同じ", func(t *testing.T) {
-		v := namedView(120, "", "")
+		v := namedView(120, "")
 		first := lines(render(t, v))[0]
 		want := renderLine(v, renderNow, fullLines[0])
 		if first != want {
@@ -374,8 +358,8 @@ func TestRender_names(t *testing.T) {
 	})
 	t.Run("幅が足りなければ右の名前を … で切り、左はそのまま", func(t *testing.T) {
 		long := strings.Repeat("s", 80)
-		v := namedView(100, long, "")
-		left := renderLine(namedView(100, "", ""), renderNow, fullLines[0])
+		v := namedView(100, long)
+		left := renderLine(namedView(100, ""), renderNow, fullLines[0])
 		first := lines(render(t, v))[0]
 		if !strings.HasPrefix(first, left) {
 			t.Errorf("左の項目が変わった:\n got %q\nleft %q", first, left)
@@ -385,44 +369,40 @@ func TestRender_names(t *testing.T) {
 			t.Errorf("1 行目の幅 %d > %d: %q", got, limit, first)
 		}
 	})
-	t.Run("切った名前の項目は minNameRoom 桁より細くしない", func(t *testing.T) {
+	t.Run("切った名前は minNameRoom 桁より細くせず、細くなるなら落とす", func(t *testing.T) {
 		for cols := 100; cols <= 200; cols++ {
-			v := namedView(cols, strings.Repeat("s", cols/2), "agents-daemon")
+			v := namedView(cols, strings.Repeat("s", cols/2))
 			first := ansiEscape.ReplaceAllString(lines(render(t, v))[0], "")
-			_, right, _ := strings.Cut(first, "  ")
-			for part := range strings.SplitSeq(strings.TrimSpace(right), " ･ﾟ ") {
-				if strings.HasSuffix(part, ellipsis) && displayWidth(part) < minNameRoom {
-					t.Fatalf("COLUMNS=%d: 細すぎる名前の項目 %q が残った: %q", cols, part, first)
-				}
+			_, right, found := strings.Cut(first, peerMark)
+			if !found {
+				continue
+			}
+			if part := peerMark + right; strings.HasSuffix(part, ellipsis) && displayWidth(part) < minNameRoom {
+				t.Fatalf("COLUMNS=%d: 細すぎる名前の項目 %q が残った: %q", cols, part, first)
 			}
 		}
 	})
 	t.Run("名前を置く余地が無ければ落とす", func(t *testing.T) {
-		v := namedView(100, "fix-login", "agents-daemon")
+		v := namedView(100, "agents-daemon-0f")
 		v.OutputStyle = strings.Repeat("o", 80)
-		first := lines(render(t, v))[0]
-		assertNotContains(t, first, "💬")
-		assertNotContains(t, first, "🪟")
+		assertNotContains(t, lines(render(t, v))[0], peerMark)
 	})
 	t.Run("COLUMNS が分からなければ右寄せせず末尾に繋ぐ", func(t *testing.T) {
-		v := namedView(unknownColumns, "fix-login", "agents-daemon")
+		v := namedView(unknownColumns, "agents-daemon-0f")
 		first := lines(render(t, v))[0]
-		assertContains(t, first, separator+sky+"💬 fix-login")
+		assertContains(t, first, separator+sky+peerMark+" agents-daemon-0f")
 		assertNotContains(t, first, "  ")
 	})
 	t.Run("名前の制御文字は落とす", func(t *testing.T) {
-		out := render(t, namedView(120, "a\nb", "c\rd"))
+		out := render(t, namedView(120, "a\nb"))
 		if n := strings.Count(out, "\n"); n != 2 {
 			t.Errorf("改行が %d 個 (want 2): %q", n, out)
 		}
-		assertContains(t, out, "💬 ab")
-		assertContains(t, out, "🪟 cd")
+		assertContains(t, out, peerMark+" ab")
 	})
 	t.Run("compact では出さない", func(t *testing.T) {
-		v := namedView(80, "fix-login", "agents-daemon")
+		v := namedView(80, "agents-daemon-0f")
 		v.Mode = ModeCompact
-		out := render(t, v)
-		assertNotContains(t, out, "💬")
-		assertNotContains(t, out, "🪟")
+		assertNotContains(t, render(t, v), peerMark)
 	})
 }

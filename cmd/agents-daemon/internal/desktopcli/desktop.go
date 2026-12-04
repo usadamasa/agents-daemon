@@ -19,8 +19,8 @@ import (
 
 	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/jsonflag"
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/claudesessions"
 	"github.com/usadamasa/agents-daemon/internal/runtime/backend"
-	"github.com/usadamasa/agents-daemon/internal/runtime/claudesessions"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
 	"github.com/usadamasa/agents-daemon/internal/spawn"
 	"github.com/usadamasa/agents-daemon/internal/transcript"

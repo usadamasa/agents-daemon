@@ -4,7 +4,30 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 )
+
+// tabName は block の居る rex のタブ (window) の名前を、動いている daemon が書いた status.json から引く。
+// statusline は描画のたびに呼ばれるので rex に問い合わせず、daemon が tick ごとに写した名前を読む
+// (付け直してから表示に届くまで最大で tick 1 回ぶん遅れる)。daemon が動いていない、status.json が前の daemon の
+// もの、block が載っていないときは空。読めないときだけエラーを返す。
+func tabName(p apppath.Paths, block string) (string, error) {
+	if block == "" {
+		return "", nil
+	}
+	_, snap, err := daemonstate.Running(p)
+	if err != nil || snap == nil {
+		return "", err
+	}
+	for _, pane := range snap.Panes {
+		if pane.PaneID == block && pane.Rex != nil {
+			return pane.Rex.WindowLabel, nil
+		}
+	}
+	return "", nil
+}
 
 // gitBranch は dir の branch 名を返す。detached なら "(detached)"、git 管理外か dir が空なら ""。
 // branch を 1 fork で取り、空のときだけもう 1 fork でリポジトリかどうかを確かめる。

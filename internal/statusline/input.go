@@ -1,7 +1,8 @@
 // Package statusline は Claude Code の statusline コマンドの描画を持つ。
 // stdin の JSON の取り出し (input)、幅モード (mode)、描画 (view.render) に
 // 分かれる。state の書き込み (sessionstate)、cost の台帳 (spend)、git の参照 (resolve.go) を
-// 組み立てて view に渡すのは Run (run.go) で、cmd は環境とパスを渡すだけにする。
+// 組み立てて view に渡すのは Run (run.go) で、cmd は環境とパスを渡すだけにする。rex のタブの名前は
+// daemon の status.json から読み (resolve.go)、statusline から rex には問い合わせない。
 package statusline
 
 import (
@@ -30,7 +31,9 @@ type input struct {
 	ContextTokens  int64
 	ContextPercent int
 	SessionID      string
-	SessionName    string
+	// SessionName は /rename・--name の名前か、AI が付けた題。どちらも無ければ空で、項目を出さない。
+	// cc-premise: 2.1.336 statusline session_name は custom name か AI の題で、既定の表示名 (my-app-3f) は入らず、無ければ key ごと無い
+	SessionName string
 	// 利用上限は「無い」を nil で表す (非サブスク契約では 3 つとも nil)。
 	FiveHourPercent  *int
 	FiveHourResetsAt *time.Time
@@ -62,8 +65,9 @@ type rawInput struct {
 		TotalInputTokens float64 `json:"total_input_tokens"`
 		UsedPercentage   float64 `json:"used_percentage"`
 	} `json:"context_window"`
-	SessionID  string `json:"session_id"`
-	RateLimits struct {
+	SessionID   string `json:"session_id"`
+	SessionName string `json:"session_name"`
+	RateLimits  struct {
 		FiveHour rawWindow `json:"five_hour"`
 		SevenDay rawWindow `json:"seven_day"`
 	} `json:"rate_limits"`
@@ -93,6 +97,7 @@ func parseInput(data []byte) (input, error) {
 		ContextTokens:  int64(raw.ContextWindow.TotalInputTokens),
 		ContextPercent: usagePercent(raw.ContextWindow.UsedPercentage),
 		SessionID:      raw.SessionID,
+		SessionName:    raw.SessionName,
 	}
 	if in.Model == "" {
 		in.Model = "?"

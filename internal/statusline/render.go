@@ -139,6 +139,13 @@ func renderFirstLine(v view, now time.Time) string {
 		return line
 	}
 	names = fitLine(names, room)
+	// fitLine が末尾の項目を切って細く残したら (絵文字と … だけなど)、その項目ごと落とす。
+	if last := len(names) - 1; strings.HasSuffix(names[last].text, ellipsis) && displayWidth(names[last].text) < minNameRoom {
+		names = names[:last]
+	}
+	if len(names) == 0 {
+		return line
+	}
 	pad := limit - claudeCodeMargin - lineWidth(left) - lineWidth(names)
 	return line + strings.Repeat(" ", pad) + joinSegments(names)
 }

@@ -98,7 +98,8 @@ after に置くのは、peer の成果が無いと始められない自分の作
 
 peer の成果が PR になったら、報告を受けて PR 番号が分かった時点で、`sid:<peer> → task` の辺を `edge rm` し、
 before を `pr:<owner>/<repo>#<番号>` へ替えた辺として書き直す。
-PR から peer への辺 (`pr:` → `sid:<peer>`) は daemon が導くので、手で書くものは無い。`sid:<peer> → pr:` は輪になるので書かない。
+PR から peer への辺 (`pr:` → `sid:<peer>`) は daemon が導くので、手で書くものは無い。
+`sid:<peer> → pr:` は輪になるので書かない。
 マージせずに閉じた PR の辺は残るので、代わりの PR へ付け替えるか `edge rm` する。
 
 辺の書き方は `agents-daemon:agents-daemon` skill の [operations.md](../agents-daemon/references/operations.md)
@@ -207,7 +208,8 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 
 子がユーザーへの質問や許可の確認で止まっていると、メッセージは次のツール呼び出しまで読まれず、返事が来ない。
 聞いたあとのターンでも返事が無ければ、子の block を `rex capture -s <rex_session_id> -b <pane_id>` で読んで
-止まった理由を確かめる (`references/rex.md`「画面の読み方」)。どちらも起こしたときに控えたもので、label は rename されている。
+止まった理由を確かめる (`references/rex.md`「画面の読み方」)。
+どちらも起こしたときに控えたもので、label は rename されている。
 
 ### idle 通知が報告と重なったとき
 

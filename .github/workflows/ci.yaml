@@ -40,15 +40,18 @@ jobs:
           cache: false
           devshell: base
 
-      # build の cache だけを持つ。テスト結果の cache は -count=1 で使わず、毎回すべてのテストを回す。
+      # build とテスト結果の cache を持ち、入力の変わらないパッケージのテストを飛ばす。
+      # key が完全に当たると保存し直さないので、commit を key に含めて毎回の結果を残す。
       # shard ごとに build するパッケージが違うので、key を分ける
       - uses: actions/cache@v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-test-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('flake.lock', 'go.sum') }}
-          restore-keys: go-test-${{ matrix.shard }}-${{ runner.os }}-
+          key: go-test-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('flake.lock', 'go.sum') }}-
+            go-test-${{ matrix.shard }}-${{ runner.os }}-
 
       - name: List packages
         shell: bash
@@ -67,7 +70,7 @@ jobs:
         shell: bash
         run: |
           mapfile -t pkgs < "$RUNNER_TEMP/packages.txt"
-          go test -race -count=1 -coverprofile=coverage.out "${pkgs[@]}"
+          go test -race -coverprofile=coverage.out "${pkgs[@]}"
 
       - name: Upload coverage
         uses: actions/upload-artifact@v7.0.2

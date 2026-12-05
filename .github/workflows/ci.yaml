@@ -40,6 +40,13 @@ jobs:
           cache: false
           devshell: base
 
+      # テストが呼ぶ道具 (runner の git、nix の道具) は go のテスト結果の cache の鍵に入らない。
+      # 道具が変わった後に古い結果を返さないよう、runner の image と flake.lock、go.sum が同じ実行の cache だけを引く
+      - name: Cache scope
+        id: cache-scope
+        shell: bash
+        run: echo "image=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+
       # build とテスト結果の cache を持ち、入力の変わらないパッケージのテストを飛ばす。
       # key が完全に当たると保存し直さないので、commit を key に含めて毎回の結果を残す。
       # shard ごとに build するパッケージが違うので、key を分ける
@@ -48,10 +55,8 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-test-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-test-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('flake.lock', 'go.sum') }}-
-            go-test-${{ matrix.shard }}-${{ runner.os }}-
+          key: go-test-${{ matrix.shard }}-${{ steps.cache-scope.outputs.image }}-${{ hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
+          restore-keys: go-test-${{ matrix.shard }}-${{ steps.cache-scope.outputs.image }}-${{ hashFiles('flake.lock', 'go.sum') }}-
 
       - name: List packages
         shell: bash

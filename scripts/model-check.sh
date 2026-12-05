@@ -163,12 +163,6 @@ run models/logrotate LogRotate LogRotateNow.cfg violated
 run models/logrotate LogRotate LogRotateNowOverwrite.cfg violated
 # 退避先が在れば失敗する排他の退避 (hard link と現行の名前の削除) にし、失敗したら開いたファイルへ書く。
 run models/logrotate LogRotate LogRotateExcl.cfg holds
-# worktree の回収は lock の判定、unlock、remove を別々に打つ。新しいセッションが死んだ lock を取り替えると、回収の unlock がその lock を外す (InUseKept の反例)。
-run models/worktreeprune WorktreePrune WorktreePruneTakeOver.cfg violated
-# 同じく、新しいセッションが lock より先に使い始めると、unlock と lock の間に remove が通る (InUseKept の反例)。
-run models/worktreeprune WorktreePrune WorktreePruneUseFirst.cfg violated
-# 新しいセッションが lock を付けられたときだけ使い、死んだ lock を取り替えなければ消さない。
-run models/worktreeprune WorktreePrune WorktreePruneLockFirst.cfg holds
 # 残骸の lock を片付けて取り直すのを別の lock で守らないと、2 つの build が同じ残骸を片付けて両方が取る (OneBuilder の反例)。
 run models/buildlock BuildLock BuildLockStale.cfg violated
 # 同じく、mkdir と pid の書き込みの間に覗くと両方が取る (OneBuilder の反例、build-lock.sh が受け入れている二重 build)。

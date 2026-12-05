@@ -37,8 +37,6 @@ statusline・hook・daemon が別々のタイミングで動き、ファイル�
 daemon が担わないもの:
 
 - context の compact と prompt cache の失効。Claude Code 本体の autocompact・idle compaction と、失効後の footer の案内に任せる
-- 放置された worktree の回収 (`prune-worktrees`) は SessionStart hook が行う。daemon は rex の外では起きず、対象リポジトリの
-  一覧も cwd も持たないため。subagent の worktree は本体の periodic sweep が消すので触らない (`worktree` の package doc)
 
 ## 出力されるファイル
 

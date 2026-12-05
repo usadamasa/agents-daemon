@@ -125,7 +125,7 @@ printf "%s\n%s\n%s\n" "$DAEMON_BIN" "$DAEMON_BUILD_LOG" "$GUI_APP"' bash "$SCRIP
 
 @test "置き場を決められなければ、バイナリを呼ぶ hook は stdout に何も出さず理由を stderr に出して exit 0" {
   local hook
-  for hook in ensure-daemon ingest-work ingest-task ingest-turn-failure ingest-quota-resume prune-worktrees dream-harvest; do
+  for hook in ensure-daemon ingest-work ingest-task ingest-turn-failure ingest-quota-resume dream-harvest; do
     run --separate-stderr env -i PATH=/usr/bin:/bin /bin/bash "$SCRIPT_DIR/$hook.sh" </dev/null
     [ "$status" -eq 0 ]
     [ -z "$output" ]

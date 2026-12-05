@@ -65,8 +65,6 @@ components:
     in: "internal/dream/**"
   statusline:
     in: "internal/statusline/**"
-  worktree:
-    in: "internal/worktree"
   # 保守用の道具 (リリースの前の検証)。daemon のバイナリには入らない。
   tools:
     in: "tools/**"
@@ -93,7 +91,6 @@ deps:
       - runtime
       - dream
       - statusline
-      - worktree
     canUse:
       - cobra
   shared:

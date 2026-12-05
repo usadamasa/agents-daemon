@@ -14,7 +14,7 @@ Claude Code のセッションは自分が止まっている間は何もでき�
 | ---- | ---- |
 | 止まったセッションへの働きかけ | 利用上限 (5 時間ウィンドウと、解除が 24 時間以内の週のウィンドウ) で止まったセッションを、transcript の末尾の entry から見つけて解除時刻に再開させる (`monitor`) |
 | セッションを跨いだ状態の集約 | statusline の stdin から利用上限・context・cost をセッション別の state file に落とし、daemon とコマンドが読む (`sessionstate`、`ratelimit`、`sessioncontext`、`statusline/spend`)。Stop のたびに transcript の要約を集め、記憶の consolidation の材料にする (`dream`) |
-| 時間で動く掃除 | ログと state file のうち、保持期間を過ぎたものを消す (`daemon/housekeeping.go`)。foreground セッションが keep したまま 1 週間触っていない worktree を、SessionStart のたびに今開いたリポジトリの分だけ回収する (`worktree`) |
+| 時間で動く掃除 | ログと state file のうち、保持期間を過ぎたものを消す (`daemon/housekeeping.go`) |
 | 多重化ツールへの操作 | rex の block を列挙し、画面を読み、キーと文面を送る (`rex`)。Claude Code Desktop で閉じたセッションを rex の新しい session で開き直す (`desktop resume`、#130) |
 
 境界は 1 つ。**Claude Code 本体が自分でできることは本体に任せる**。auto-continue が再開を予約している間は
@@ -26,7 +26,7 @@ plugin が持つもの:
 
 | 部品 | 役目 |
 | ---- | ---- |
-| SessionStart hook | daemon のバイナリを用意し、`daemon --ensure` で起こす。続けて `prune-worktrees --hook` で放置 worktree を回収する。resume なら作業の記録の終了を `ingest-work` で消す。`ingest-work` は source と hook の plugin のバージョンを出来事のログに書く |
+| SessionStart hook | daemon のバイナリを用意し、`daemon --ensure` で起こす。resume なら作業の記録の終了を `ingest-work` で消す。`ingest-work` は source と hook の plugin のバージョンを出来事のログに書く |
 | Stop hook | `dream harvest` を起こす。turn の失敗の記録を `ingest-turn-failure` で消す。最後の応答の 1 行目を作業の記録の要約として `ingest-work` で書く |
 | StopFailure / UserPromptSubmit hook | turn を終わらせた API error を `ingest-turn-failure` で記録し、次の turn で消す (#77)。UserPromptSubmit は最初の prompt を作業の記録の題として `ingest-work` で書く |
 | SessionEnd hook | 作業の記録に終了の時刻と理由を `ingest-work` で書く |
@@ -42,7 +42,6 @@ plugin が持つもの:
 | `agents-daemon statusline` | `statusLine.command` に向ける statusline。描画と、daemon が読む state file の書き込みを同じプロセスで行う |
 | `agents-daemon ingest-statusline` | 自前の statusline から stdin を渡して state file だけを書かせるサブコマンド |
 | `agents-daemon dream` | consolidation の実行系 (`harvest` / `mine` / `stage` / `adopt` / `forget` / `check`) |
-| `agents-daemon prune-worktrees` | 誰も使っていない Claude Code の worktree の回収 (SessionStart hook が `--hook` 付きで呼ぶ。手で叩く形は `skills/agents-daemon/references/operations.md`) |
 | `agent-tasks` (macOS のアプリ、`gui/`) | 依存図 (#134): セッションをまたぐタスクの依存を、セッションの外の窓に箱と線で描く操作盤。生きているセッションとタスクをすべて描き、パーキングロットの一覧を下に出す。タスクやメモを選ぶとその場に単体ビューが開き、依存の付け外し、そのタスクのセッションへの指示、渡す・着手・完了・削除の依頼、メモを生きているセッションか新しいセッションへ渡す、捨てる、終了したセッションのタスクと作業を外す・メモにする、作業の題を直す、を行う (#364) |
 | `agents-daemon deps` | アプリと mod が読む依存図の JSON (タスクの記録、作業の記録、status.json、辺、メモを組み直したもの) を出す。タスクの無いセッションは作業の記録から作業のノードになり、終了しても残る (#368) |
 | `agents-daemon tell` | 生きているセッションの pane の入力欄に文面を打って Enter を送る。アプリの送達の経路 |

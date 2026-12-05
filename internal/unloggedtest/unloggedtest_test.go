@@ -93,11 +93,11 @@ func TestParse(t *testing.T) {
 // 形式の読めない記録は error になり、黙って行を落とさない。
 func TestParse_読めない記録はerror(t *testing.T) {
 	for name, log := range map[string]string{
-		"空":         "",
-		"先頭の行が違う":   "# test log v2\ngetenv HOME\n",
-		"操作名を知らない":  testlogHeader + "\nreadlink /a\n",
-		"区切りが無い":    testlogHeader + "\ngetenv\n",
-		"名前が空":      testlogHeader + "\nstat \n",
+		"空":        "",
+		"先頭の行が違う":  "# test log v2\ngetenv HOME\n",
+		"操作名を知らない": testlogHeader + "\nreadlink /a\n",
+		"区切りが無い":   testlogHeader + "\ngetenv\n",
+		"名前が空":     testlogHeader + "\nstat \n",
 		"chdir した": testlogHeader + "\nchdir /a\n",
 	} {
 		t.Run(name, func(t *testing.T) {

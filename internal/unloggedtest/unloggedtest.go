@@ -29,7 +29,7 @@ const childEnv = "AGENTS_DAEMON_UNLOGGED_TEST"
 
 // Run は body を、go test が test の入力を記録しない子のテストプロセスで動かす。呼べるのは最上位のテストだけ。
 // go test が入力を記録しない実行 (cache の対象でない) と、coverage を取る実行では、body をそのまま動かす。
-// 子は coverage の計数を親へ返さない。
+// 子は coverage の計数を親へ返さない。子で body が t.Skip すると、走らなかったとみなして親を落とす。
 func Run(t *testing.T, body func(t *testing.T)) {
 	t.Helper()
 	if os.Getenv(childEnv) == t.Name() {
@@ -74,8 +74,8 @@ func runChild(t *testing.T, logPath string) ([]byte, error) {
 		defer cancel()
 		args = append(args, "-test.timeout="+time.Until(deadline).String())
 	}
-	// #nosec G204 -- 自分自身のテストバイナリを、自分のテストの名前で起こし直す
-	cmd := exec.CommandContext(ctx, os.Args[0], args...)
+	// 自分自身のテストバイナリを、自分のテストの名前で起こし直す。
+	cmd := exec.CommandContext(ctx, os.Args[0], args...) // #nosec G204 G702 -- 引数は自分のテストバイナリと自分のテストの名前
 	cmd.Env = append(os.Environ(), childEnv+"="+t.Name())
 	return cmd.CombinedOutput()
 }

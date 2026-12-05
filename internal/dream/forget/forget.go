@@ -16,13 +16,17 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Opts は forget サブコマンドの実行パラメータ。
 type Opts struct {
+	FS        statefs.FS
 	Names     []string // memory 名 (拡張子なし)
 	MemoryDir string   // 空なら ClaudeDir/projects/<project>/memory
 	Project   string   // 空なら Cwd から解決
@@ -62,6 +66,7 @@ func Run(opts Opts) (Result, error) {
 	if len(opts.Names) == 0 {
 		return res, errors.New("削除する memory 名を 1 つ以上指定する")
 	}
+	fsys := opts.FS
 
 	memDir, err := resolveMemoryDir(opts)
 	if err != nil {
@@ -79,14 +84,14 @@ func Run(opts Opts) (Result, error) {
 		if err != nil {
 			return res, err
 		}
-		info, err := os.Stat(path)
+		info, err := fsys.Stat(path)
 		if err != nil {
 			return res, fmt.Errorf("memory %q が見つからない: %w", name, err)
 		}
 		if !info.Mode().IsRegular() {
 			return res, fmt.Errorf("memory %q (%s) は通常ファイルでない", name, path)
 		}
-		if slices.ContainsFunc(seen, func(s os.FileInfo) bool { return os.SameFile(s, info) }) {
+		if slices.ContainsFunc(seen, func(s os.FileInfo) bool { return fsys.SameFile(s, info) }) {
 			continue
 		}
 		seen = append(seen, info)
@@ -95,7 +100,7 @@ func Run(opts Opts) (Result, error) {
 	}
 
 	// 消した後に残るリンク切れを、消す前に見せる。直すかどうかは人が決めるので止めない。
-	res.LinkedFrom, err = linksTo(memDir, targets)
+	res.LinkedFrom, err = linksTo(fsys, memDir, targets)
 	if err != nil {
 		return res, err
 	}
@@ -112,18 +117,18 @@ func Run(opts Opts) (Result, error) {
 	}
 
 	for _, path := range targets {
-		if err := os.Remove(path); err != nil {
+		if err := fsys.Remove(path); err != nil {
 			return res, fmt.Errorf("削除失敗 %s: %w", path, err)
 		}
 		res.Paths = append(res.Paths, path)
 		_, _ = fmt.Fprintf(opts.Stdout, "removed %s\n", path)
 	}
-	return res, pruneIndex(filepath.Join(memDir, "MEMORY.md"), bases)
+	return res, pruneIndex(fsys, filepath.Join(memDir, "MEMORY.md"), bases)
 }
 
 // linksTo は targets 以外の memory から、targets を [[name]] (frontmatter の name) で指す箇所を拾う。
-func linksTo(memDir string, targets []string) ([]Link, error) {
-	mems, err := corpus.LoadMemories(memDir)
+func linksTo(fsys statefs.FS, memDir string, targets []string) ([]Link, error) {
+	mems, err := corpus.LoadMemories(fsys, memDir)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +147,7 @@ func linksTo(memDir string, targets []string) ([]Link, error) {
 		if isTarget[m.Path] {
 			continue
 		}
-		links, err := corpus.WikiLinks(m.Path)
+		links, err := corpus.WikiLinks(fsys, m.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -189,15 +194,15 @@ func resolveTarget(memDir, name string) (path, base string, err error) {
 // 残る memory を指すリンクがある行はそのリンクを残す。
 // MEMORY.md が無い memory ディレクトリもあるため、不在は正常扱い。
 // Claude Code が書き直しの途中を読まないよう、一時ファイルからの rename で置き換え、権限は元のものに戻す。
-func pruneIndex(indexPath string, bases []string) error {
-	info, err := os.Stat(indexPath)
+func pruneIndex(fsys statefs.FS, indexPath string, bases []string) error {
+	info, err := fsys.Stat(indexPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("MEMORY.md 読み込み失敗: %w", err)
 	}
-	raw, err := os.ReadFile(indexPath) // #nosec G304 -- memory dir + 固定ファイル名 MEMORY.md
+	raw, err := afero.ReadFile(fsys, indexPath)
 	if err != nil {
 		return fmt.Errorf("MEMORY.md 読み込み失敗: %w", err)
 	}
@@ -228,10 +233,10 @@ func pruneIndex(indexPath string, bases []string) error {
 	if !changed {
 		return nil
 	}
-	if err := statefile.WriteFileAtomic(indexPath, ".MEMORY.md.*.tmp", []byte(strings.Join(kept, "\n"))); err != nil {
+	if err := statefile.WriteFileAtomic(fsys, indexPath, ".MEMORY.md.*.tmp", []byte(strings.Join(kept, "\n"))); err != nil {
 		return fmt.Errorf("MEMORY.md 書き込み失敗: %w", err)
 	}
-	return os.Chmod(indexPath, info.Mode().Perm())
+	return fsys.Chmod(indexPath, info.Mode().Perm())
 }
 
 // indexLinkRe は索引の行の Markdown のリンク 1 つと、その後ろに続く区切り (` / ` や `, `) を拾う。

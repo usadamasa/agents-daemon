@@ -9,7 +9,7 @@ import (
 // 取る (handed にする) ときは宛先を同じ Set で書き、戻す・捨てるときは空にする。handed には宛先が要り、
 // handed 以外には宛先を書かない (models/handoff の HandedHasDestination / OnlyHandedHasDestination)。
 func TestSet_handedTo(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
 
 	got, _, err := s.Set(item.ID, StatusHanded, StatusOpen, ToSession("S2"))
@@ -34,7 +34,7 @@ func TestSet_handedTo(t *testing.T) {
 }
 
 func TestSet_rejectsDestination(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
 	cases := []struct {
 		name, status, to string
@@ -60,7 +60,7 @@ func TestSet_rejectsDestination(t *testing.T) {
 // Handed は保持期間の間の handed のメモだけを返す。daemon が止まって Prune が回らなくても、7 日を過ぎた handed は
 // 依存図に出さない。
 func TestHanded(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, testRepo, aside("open"), source("s1", ""))
 	fresh := mustAdd(t, s, testRepo, aside("fresh"), source("s1", ""))
 	old := mustAdd(t, s, testRepo, aside("old"), source("s1", ""))
@@ -74,7 +74,7 @@ func TestHanded(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	setMtime(t, filepath.Join(s.Dir, old.ID+".json"), now.Add(-ClosedRetention-time.Hour))
+	setMtime(t, s, filepath.Join(s.Dir, old.ID+".json"), now.Add(-ClosedRetention-time.Hour))
 
 	got, err := s.Handed(now)
 	if err != nil || len(got) != 1 || got[0].ID != fresh.ID {
@@ -87,7 +87,7 @@ func TestHanded(t *testing.T) {
 
 // model が置いたメモの出自は placed。同じメモにまとめても出自は最初のメモのまま。
 func TestAdd_origin(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	first := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
 	if first.Origin != OriginPlaced {
 		t.Errorf("origin = %q, want placed", first.Origin)

@@ -1,11 +1,18 @@
 package spawnedsession
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
+
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
+}
 
 const (
 	sessA = "session:01a1ca60-c5fc-7a39-9ab4-c22c953d9106"
@@ -28,7 +35,7 @@ func ids(t *testing.T, s Store) []string {
 
 // 印を書くと List に出て、同じ session の印は 1 つにまとまる。消すと出なくなり、無い印を消しても失敗しない。
 func TestStore_PutListRemove(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	for _, id := range []string{sessA, sessB, sessA} {
 		if err := s.Put(id); err != nil {
 			t.Fatalf("Put(%q) error = %v", id, err)
@@ -50,7 +57,7 @@ func TestStore_PutListRemove(t *testing.T) {
 
 // session ID の無い印は書かない。置き場の無い Store は書けず、読むと空になる。
 func TestStore_Rejects(t *testing.T) {
-	if err := New(t.TempDir()).Put(""); err == nil {
+	if err := memStore().Put(""); err == nil {
 		t.Error("Put(\"\") error = nil, want error")
 	}
 	var zero Store
@@ -64,8 +71,7 @@ func TestStore_Rejects(t *testing.T) {
 
 // 置き場が無ければ空。壊れたファイルと書きかけの一時ファイルは読み飛ばす。
 func TestStore_ListSkips(t *testing.T) {
-	stateDir := t.TempDir()
-	s := New(stateDir)
+	s := memStore()
 	if got := ids(t, s); len(got) != 0 {
 		t.Fatalf("置き場の無い List() = %q, want 空", got)
 	}
@@ -73,7 +79,7 @@ func TestStore_ListSkips(t *testing.T) {
 		t.Fatalf("Put() error = %v", err)
 	}
 	for name, content := range map[string]string{"broken.json": "{", ".spawned.123": `{"session_id":"x"}`, "empty.json": `{}`} {
-		if err := os.WriteFile(filepath.Join(s.Dir, name), []byte(content), 0o600); err != nil {
+		if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

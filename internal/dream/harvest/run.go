@@ -16,10 +16,14 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/policy"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Opts は harvest サブコマンドの実行パラメータ。値は呼び出し側 (cobra) で解決済み。
 type Opts struct {
+	// FS は dream の state (harvest-state.json、harvest の記録、掃除) を読み書きする FS。
+	// セッションの transcript (ProjectsDir) は OS から読む。
+	FS          statefs.FS
 	ProjectsDir string // 空なら ClaudeDir/projects
 	StateDir    string // dream の state ディレクトリ (dream.Dir)。必須
 	Days        int    // 走査する直近日数 (mtime ベース)
@@ -64,13 +68,13 @@ func Run(opts Opts) (Summary, error) {
 		resolvedProjects = filepath.Join(opts.ClaudeDir, "projects")
 	}
 
-	state, err := loadState(opts.StateDir)
+	state, err := loadState(opts.FS, opts.StateDir)
 	if err != nil {
 		return Summary{}, fmt.Errorf("state 読み込み失敗: %w", err)
 	}
 
 	runStart := time.Now()
-	pruned, err := dream.Prune(opts.StateDir, runStart)
+	pruned, err := dream.Prune(opts.FS, opts.StateDir, runStart)
 	if err != nil {
 		return Summary{}, fmt.Errorf("state の掃除失敗: %w", err)
 	}
@@ -102,7 +106,7 @@ func Run(opts Opts) (Summary, error) {
 		return Summary{}, fmt.Errorf("スキャン失敗: %w", err)
 	}
 
-	writeStats, err := record.Write(opts.StateDir, records)
+	writeStats, err := record.Write(opts.FS, opts.StateDir, records)
 	if err != nil {
 		return Summary{}, fmt.Errorf("書き込み失敗: %w", err)
 	}
@@ -111,7 +115,7 @@ func Run(opts Opts) (Summary, error) {
 	if !scanFailed {
 		state.LastRunTS = runStart.Format(time.RFC3339)
 	}
-	if err := saveState(opts.StateDir, state); err != nil {
+	if err := saveState(opts.FS, opts.StateDir, state); err != nil {
 		return Summary{}, fmt.Errorf("state 保存失敗: %w", err)
 	}
 

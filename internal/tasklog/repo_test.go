@@ -8,10 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 )
 
-// worktreeStore は repo とその下の worktree のディレクトリを作り、鍵を求めた cwd を数える Store を返す。鍵は
+// worktreeStore は repo とその下の worktree のディレクトリを実際のファイルシステムに作り (鍵を求めるのは git の
+// 作業ディレクトリ)、記録はメモリ上に置いて、鍵を求めた cwd を数える Store を返す。鍵は
 // ディレクトリがあれば repo、無ければ cwd そのもの (gitrepo.RepoKey が git で引けないときと同じ)。
 func worktreeStore(t *testing.T) (Store, string, string, *[]string) {
 	t.Helper()
@@ -20,7 +23,7 @@ func worktreeStore(t *testing.T) (Store, string, string, *[]string) {
 	if err := os.MkdirAll(worktree, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	s := New(t.TempDir())
+	s := memStore()
 	asked := &[]string{}
 	s.repoKey = func(cwd string) string {
 		*asked = append(*asked, cwd)
@@ -143,7 +146,7 @@ func TestIngest_TodoWriteのrepoの鍵をworktreeが消えても上書きしな�
 	removeDir(t, worktree)
 	mustIngestAt(t, s, input, t0.Add(time.Minute))
 
-	data, err := os.ReadFile(filepath.Join(s.Dir, fixtureSession, todosFile))
+	data, err := afero.ReadFile(s.FS, filepath.Join(s.Dir, fixtureSession, todosFile))
 	if err != nil {
 		t.Fatal(err)
 	}

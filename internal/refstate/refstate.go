@@ -18,8 +18,11 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/ref"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // 状態の語。閉じた参照は、待っていたものが届いた (済んだ) か、届かずに閉じた (取りやめ) かで分ける。
@@ -106,12 +109,18 @@ func Due(rec Record, found bool, now time.Time) bool {
 
 // Store は refs/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "refs")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "refs")}
 }
 
 // Put は写しを書く。同じ参照の写しは書き直す。
@@ -125,7 +134,7 @@ func (s Store) Put(rec Record) error {
 	if rec.State != StateOpen && !settled(rec.State) {
 		return fmt.Errorf("%s の状態 %q を知らない", rec.Ref, rec.State)
 	}
-	return statefile.WriteJSONAtomic(filepath.Join(s.Dir, id(rec.Ref)+".json"), ".ref.*", rec)
+	return statefile.WriteJSONAtomic(s.FS, filepath.Join(s.Dir, id(rec.Ref)+".json"), ".ref.*", rec)
 }
 
 // List は写しを参照ごとに返す。置き場が無ければ空。壊れたファイルと書きかけの一時ファイルは読み飛ばす。
@@ -134,7 +143,7 @@ func (s Store) List() (map[string]Record, error) {
 	if s.Dir == "" {
 		return out, nil
 	}
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return out, nil
@@ -146,7 +155,7 @@ func (s Store) List() (map[string]Record, error) {
 		if e.IsDir() || name[0] == '.' || filepath.Ext(name) != ".json" {
 			continue
 		}
-		if rec, ok := read(filepath.Join(s.Dir, name)); ok {
+		if rec, ok := read(s.FS, filepath.Join(s.Dir, name)); ok {
 			out[rec.Ref] = rec
 		}
 	}
@@ -198,7 +207,7 @@ func (s Store) PRs() (map[string]PR, error) {
 
 // Prune は Retention のあいだ書き直していない写し (と消し損ねた一時ファイル) を mtime で消し、消した数を返す。
 func (s Store) Prune(now time.Time) (int, error) {
-	return statefile.PruneDir(s.Dir, now.Add(-Retention))
+	return statefile.PruneDir(s.FS, s.Dir, now.Add(-Retention))
 }
 
 func id(r string) string {
@@ -206,8 +215,8 @@ func id(r string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func read(path string) (Record, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- refs/ 配下の走査で得たパス
+func read(fsys statefs.FS, path string) (Record, bool) {
+	data, err := afero.ReadFile(fsys, path)
 	if err != nil {
 		return Record{}, false
 	}

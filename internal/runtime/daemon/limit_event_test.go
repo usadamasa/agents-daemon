@@ -13,12 +13,13 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer/multiplexerfake"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/limitlog"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // readLimitEvents は limit-events/ の全行を読む。無ければ nil。
 func readLimitEvents(t *testing.T, r *daemonRuntime) []limitlog.Event {
 	t.Helper()
-	entries, err := os.ReadDir(r.limits.Dir)
+	entries, err := statefsmem.ReadDir(r.fs, r.limits.Dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -27,7 +28,7 @@ func readLimitEvents(t *testing.T, r *daemonRuntime) []limitlog.Event {
 	}
 	var out []limitlog.Event
 	for _, e := range entries {
-		data, err := os.ReadFile(filepath.Join(r.limits.Dir, e.Name())) // #nosec G304 -- テストの一時ディレクトリ
+		data, err := statefsmem.ReadFile(r.fs, filepath.Join(r.limits.Dir, e.Name()))
 		if err != nil {
 			t.Fatal(err)
 		}

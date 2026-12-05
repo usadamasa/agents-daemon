@@ -2,6 +2,8 @@ package limitlog
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,10 +11,39 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
+}
+
+func readFile(t *testing.T, s Store, path string) ([]byte, error) {
+	t.Helper()
+	f, err := s.FS.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
+}
+
+func writeFile(t *testing.T, s Store, path, content string) {
+	t.Helper()
+	f, err := s.FS.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAppend(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	at := time.Date(2026, 10, 20, 23, 5, 0, 0, time.FixedZone("JST", 9*3600))
 	ev := Event{
 		At:        at,
@@ -47,7 +78,7 @@ func TestAppend(t *testing.T) {
 	}
 
 	// 1 出来事 1 行で、日付ごとのファイルに入る。
-	data, err := os.ReadFile(filepath.Join(s.Dir, "2026-10-20.jsonl"))
+	data, err := readFile(t, s, filepath.Join(s.Dir, "2026-10-20.jsonl"))
 	if err != nil {
 		t.Fatalf("当日のファイルが無い: %v", err)
 	}
@@ -71,7 +102,7 @@ func TestAppend(t *testing.T) {
 	if !strings.Contains(lines[1], `"attempts":1`) {
 		t.Errorf("2 行目に attempts が無い: %s", lines[1])
 	}
-	if _, err := os.Stat(filepath.Join(s.Dir, "2026-10-21.jsonl")); err != nil {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, "2026-10-21.jsonl")); err != nil {
 		t.Errorf("翌日のファイルが無い: %v", err)
 	}
 	// 無いものは書かない (後から読む人が「欄が無い = 取れなかった」と読めるように)。
@@ -83,7 +114,7 @@ func TestAppend(t *testing.T) {
 	if err := s.Append(quiet); err != nil {
 		t.Fatal(err)
 	}
-	data, err = os.ReadFile(filepath.Join(s.Dir, "2026-10-20.jsonl"))
+	data, err = readFile(t, s, filepath.Join(s.Dir, "2026-10-20.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,16 +133,14 @@ func TestAppend_ZeroStore(t *testing.T) {
 
 func TestPrune(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Append(Event{At: now}); err != nil {
 		t.Fatal(err)
 	}
 	old := filepath.Join(s.Dir, "2026-09-01.jsonl")
-	if err := os.WriteFile(old, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, s, old, "{}\n")
 	mtime := now.Add(-Retention - time.Hour)
-	if err := os.Chtimes(old, mtime, mtime); err != nil {
+	if err := s.FS.Chtimes(old, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,15 +148,15 @@ func TestPrune(t *testing.T) {
 	if err != nil || removed != 1 {
 		t.Fatalf("Prune() = %d, %v, want 1", removed, err)
 	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
+	if _, err := s.FS.Stat(old); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("保持期間を過ぎたファイルが残っている (err=%v)", err)
 	}
-	if _, err := os.Stat(filepath.Join(s.Dir, "2026-10-20.jsonl")); err != nil {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, "2026-10-20.jsonl")); err != nil {
 		t.Errorf("当日のファイルが消えた: %v", err)
 	}
 
 	// ディレクトリが無い、ゼロ値の Store は何もしない。
-	if n, err := New(filepath.Join(t.TempDir(), "none")).Prune(now); err != nil || n != 0 {
+	if n, err := NewFS(statefsmem.New(), "/none").Prune(now); err != nil || n != 0 {
 		t.Errorf("無いディレクトリの Prune() = %d, %v", n, err)
 	}
 	if n, err := (Store{}).Prune(now); err != nil || n != 0 {

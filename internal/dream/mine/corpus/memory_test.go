@@ -1,35 +1,48 @@
 package corpus
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
+// memDir はメモリ上の FS に空の memory ディレクトリを作る。
+func memDir(t *testing.T) (afero.Fs, string) {
+	t.Helper()
+	fsys, dir := statefsmem.New(), "/memory"
+	if err := fsys.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	return fsys, dir
+}
+
 // writeMemory は frontmatter + body の memory md を書き出す｡
-func writeMemory(t *testing.T, dir, filename, frontmatter, body string) string {
+func writeMemory(t *testing.T, fsys afero.Fs, dir, filename, frontmatter, body string) string {
 	t.Helper()
 	path := filepath.Join(dir, filename)
 	content := "---\n" + frontmatter + "\n---\n\n" + body
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := afero.WriteFile(fsys, path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return path
 }
 
 func TestLoadMemories_ReadsFrontmatterAndBody(t *testing.T) {
-	dir := t.TempDir()
-	writeMemory(t, dir, "feedback_a.md",
+	fsys, dir := memDir(t)
+	writeMemory(t, fsys, dir, "feedback_a.md",
 		"name: feedback-a\ndescription: no PII in standup\nmetadata:\n  type: feedback",
 		"# Body\n\n面接候補者の氏名・候補者ID は伏せる｡\n\n**How to apply:** standup で毎回適用｡\n")
-	writeMemory(t, dir, "project_b.md",
+	writeMemory(t, fsys, dir, "project_b.md",
 		"name: project-b\ndescription: Neu role\nmetadata:\n  type: project",
 		"内田は Data Layer TL｡\n")
 	// MEMORY.md は index なので memory 本体ではない
-	_ = os.WriteFile(filepath.Join(dir, "MEMORY.md"), []byte("# index\n"), 0o644)
+	_ = afero.WriteFile(fsys, filepath.Join(dir, "MEMORY.md"), []byte("# index\n"), 0o644)
 
-	mems, err := LoadMemories(dir)
+	mems, err := LoadMemories(fsys, dir)
 	if err != nil {
 		t.Fatalf("LoadMemories: %v", err)
 	}
@@ -51,7 +64,7 @@ func TestLoadMemories_ReadsFrontmatterAndBody(t *testing.T) {
 // memory ディレクトリ不在は「memory が 0 件」ではなく解決ミスの兆候なので、
 // 空スライスで握り潰さずエラーにする｡
 func TestLoadMemories_MissingDirIsError(t *testing.T) {
-	_, err := LoadMemories("/nonexistent/dir")
+	_, err := LoadMemories(statefsmem.New(), "/nonexistent/dir")
 	if err == nil {
 		t.Fatal("expected error for missing memory dir, got nil")
 	}
@@ -62,7 +75,7 @@ func TestLoadMemories_MissingDirIsError(t *testing.T) {
 
 // 存在するが空のディレクトリは正常系 (memory をまだ書いていない project)｡
 func TestLoadMemories_EmptyDirIsOK(t *testing.T) {
-	mems, err := LoadMemories(t.TempDir())
+	mems, err := LoadMemories(memDir(t))
 	if err != nil {
 		t.Fatalf("empty dir should not error: %v", err)
 	}

@@ -48,7 +48,7 @@ func TestIngest_記録は最後のhookがStopFailureのときだけ残る(t *tes
 	}
 	for seed := range ingestSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), 65)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		last := map[string]*want{}
 		var applied []string
 		at := now

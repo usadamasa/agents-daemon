@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
 
-func writeWork(t *testing.T, stateDir, sessionID, cwd, prompt string) worklog.Store {
+func writeWork(t *testing.T, s worklog.Store, sessionID, cwd, prompt string) worklog.Store {
 	t.Helper()
-	s := worklog.New(stateDir)
 	in := `{"session_id": "` + sessionID + `", "cwd": "` + cwd + `", "hook_event_name": "UserPromptSubmit", "prompt": "` + prompt + `"}`
 	if _, err := s.Ingest([]byte(in), testNow.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
@@ -27,13 +27,13 @@ func writeWork(t *testing.T, stateDir, sessionID, cwd, prompt string) worklog.St
 
 // 終了したセッションの作業は、見せる題を title、最後の要約を detail にした kind scope、出自 adopted のメモにしてから記録を消す。
 func TestAdoptWork_movesWorkToParking(t *testing.T) {
-	stateDir := t.TempDir()
+	fsys := statefsmem.New()
 	cwd := t.TempDir()
-	works := writeWork(t, stateDir, "dead", cwd, "README を直して")
+	works := writeWork(t, worklog.NewFS(fsys, "/state"), "dead", cwd, "README を直して")
 	if _, err := works.Set("dead", worklog.Change{Inferred: new("README の表の修正")}, testNow.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	s := New(stateDir)
+	s := memStoreOn(fsys)
 
 	added, err := s.AdoptWork("dead", works, exited, testNow)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestAdoptWork_movesWorkToParking(t *testing.T) {
 	if len(item.Sources) != 1 || item.Sources[0].SessionID != "dead" || item.Sources[0].TaskID != "" || item.Sources[0].CWD != cwd {
 		t.Errorf("sources = %+v", item.Sources)
 	}
-	if _, err := os.Stat(filepath.Join(stateDir, "work", "dead.json")); !os.IsNotExist(err) {
+	if _, err := fsys.Stat(filepath.Join(works.Dir, "dead.json")); !os.IsNotExist(err) {
 		t.Errorf("作業の記録が残った: %v", err)
 	}
 }
@@ -71,10 +71,10 @@ func (f fakeWorks) RemoveIfUnchanged(sessionID string, _ worklog.Record, before 
 // source の cwd は記録の cwd のまま。
 func TestAdoptWork_worktreeが消えても記録のrepoの鍵でメモを置く(t *testing.T) {
 	const repo = "/src/home/agents-daemon"
-	gone := filepath.Join(t.TempDir(), "worktrees", "x")
+	gone := filepath.Join("/w", "worktrees", "x")
 	works := fakeWorks{"dead": {SessionID: "dead", CWD: gone, Repo: repo, Subject: "README を直して", Origin: worklog.OriginPrompt, UpdatedAt: testNow.Add(-time.Hour)}}
 
-	added, err := New(t.TempDir()).AdoptWork("dead", works, exited, testNow)
+	added, err := memStore().AdoptWork("dead", works, exited, testNow)
 	if err != nil {
 		t.Fatalf("AdoptWork() error = %v", err)
 	}
@@ -88,8 +88,8 @@ func TestAdoptWork_worktreeが消えても記録のrepoの鍵でメモを置く(
 
 // repo の鍵の無い記録 (cwd を書いていない、repo を残す前に書かれた) は移さず、記録も残す。
 func TestAdoptWork_repoの鍵の無い記録は移さない(t *testing.T) {
-	works := fakeWorks{"old": {SessionID: "old", CWD: t.TempDir(), Subject: "古い記録", Origin: worklog.OriginPrompt, UpdatedAt: testNow.Add(-time.Hour)}}
-	s := New(t.TempDir())
+	works := fakeWorks{"old": {SessionID: "old", CWD: "/w", Subject: "古い記録", Origin: worklog.OriginPrompt, UpdatedAt: testNow.Add(-time.Hour)}}
+	s := memStore()
 	if _, err := s.AdoptWork("old", works, exited, testNow); err == nil || !strings.Contains(err.Error(), "repo の鍵が無い") {
 		t.Errorf("AdoptWork(old) = %v", err)
 	}
@@ -103,9 +103,9 @@ func TestAdoptWork_repoの鍵の無い記録は移さない(t *testing.T) {
 
 // 記録が無い、題が無い (prompt を打っていない)、終了を確かめられない作業は移さない。確かめる側には記録の updated_at を渡す。
 func TestAdoptWork_rejects(t *testing.T) {
-	stateDir := t.TempDir()
-	works := worklog.New(stateDir)
-	s := New(stateDir)
+	fsys := statefsmem.New()
+	works := worklog.NewFS(fsys, "/state")
+	s := memStoreOn(fsys)
 	if _, err := s.AdoptWork("none", works, exited, testNow); err == nil {
 		t.Error("記録の無い AdoptWork() が通った")
 	}
@@ -116,7 +116,7 @@ func TestAdoptWork_rejects(t *testing.T) {
 		t.Errorf("題の無い AdoptWork() = %v", err)
 	}
 
-	writeWork(t, stateDir, "alive", t.TempDir(), "まだ動いている")
+	writeWork(t, works, "alive", t.TempDir(), "まだ動いている")
 	var askedAfter time.Time
 	alive := func(_ string, after time.Time) error {
 		askedAfter = after

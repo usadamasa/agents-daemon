@@ -2,8 +2,6 @@ package daemon
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -32,14 +30,11 @@ func TestDaemonRuntimeTick_UnknownReasonLoggedOnce(t *testing.T) {
 		}
 	}
 
-	logBytes, err := os.ReadFile(filepath.Join(filepath.Dir(statusPath), "daemon.log"))
-	if err != nil {
-		t.Fatalf("daemon.log の読み込みに失敗: %v", err)
-	}
-	if n := strings.Count(string(logBytes), reason); n != 1 {
+	logBytes := readLog(t, r, statusPath)
+	if n := strings.Count(logBytes, reason); n != 1 {
 		t.Errorf("理由のログが %d 回 (want 1 回):\n%s", n, logBytes)
 	}
-	if !strings.Contains(string(logBytes), "pane p1") {
+	if !strings.Contains(logBytes, "pane p1") {
 		t.Errorf("理由のログに pane ID が無い:\n%s", logBytes)
 	}
 }
@@ -64,14 +59,11 @@ func TestDaemonRuntimeTick_LocationReasonLoggedOnce(t *testing.T) {
 		}
 	}
 
-	logBytes, err := os.ReadFile(filepath.Join(filepath.Dir(statusPath), "daemon.log"))
-	if err != nil {
-		t.Fatalf("daemon.log の読み込みに失敗: %v", err)
-	}
-	if n := strings.Count(string(logBytes), reason); n != 1 {
+	logBytes := readLog(t, r, statusPath)
+	if n := strings.Count(logBytes, reason); n != 1 {
 		t.Errorf("理由のログが %d 回 (want 1 回):\n%s", n, logBytes)
 	}
-	if !strings.Contains(string(logBytes), "pane p1") {
+	if !strings.Contains(logBytes, "pane p1") {
 		t.Errorf("理由のログに pane ID が無い:\n%s", logBytes)
 	}
 }

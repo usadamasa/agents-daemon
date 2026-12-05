@@ -12,7 +12,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Retention は context state を残す期間。block から session を逆引きする記録で、
@@ -28,12 +31,18 @@ const MultiplexerKindRex = "rex"
 // Store は context/ の置き場所を持つ。ゼロ値の Store は Dir が空文字列で、
 // 読み込みは「まだ何も無い」として振る舞う。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "context")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "context")}
 }
 
 // MultiplexerRef は Claude Code が動いている端末多重化ツールの場所 (rex の Block)。
@@ -97,7 +106,7 @@ func (s Store) Write(rec Record) error {
 	if path == "" {
 		return errors.New("context の書き込みに session ID が無い")
 	}
-	return statefile.WriteJSONAtomic(path, ".context.*", contextFile{
+	return statefile.WriteJSONAtomic(s.FS, path, ".context.*", contextFile{
 		SessionID:      rec.SessionID,
 		SessionName:    rec.SessionName,
 		UsedPercentage: rec.UsedPercentage,
@@ -123,7 +132,7 @@ func (s Store) Touch(sessionIDs []string, now time.Time) error {
 		if path == "" {
 			continue
 		}
-		if err := os.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.FS.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}
@@ -182,7 +191,7 @@ func (s Store) readAll() ([]contextFile, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -194,7 +203,7 @@ func (s Store) readAll() ([]contextFile, error) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		if raw, ok := readContextFile(filepath.Join(s.Dir, entry.Name())); ok && raw.SessionID != "" {
+		if raw, ok := readContextFile(s.FS, filepath.Join(s.Dir, entry.Name())); ok && raw.SessionID != "" {
 			files = append(files, raw)
 		}
 	}
@@ -202,8 +211,8 @@ func (s Store) readAll() ([]contextFile, error) {
 }
 
 // readContextFile は context file を読む。読めない・壊れているなら false。
-func readContextFile(path string) (contextFile, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- 呼び出し元が context ディレクトリ直下の名前から組み立てる
+func readContextFile(fsys statefs.FS, path string) (contextFile, bool) {
+	data, err := afero.ReadFile(fsys, path)
 	if err != nil {
 		return contextFile{}, false
 	}

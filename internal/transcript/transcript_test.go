@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 func testdata(name string) string {
@@ -199,7 +201,7 @@ func TestReadTail_読める範囲に会話のentryが無ければokはfalse(t *t
 
 func TestStore_locate(t *testing.T) {
 	dir := t.TempDir()
-	s := Store{Dir: dir}
+	s := Store{FS: statefs.OS(), Dir: dir}
 	write := func(project, name string, mtime time.Time) string {
 		t.Helper()
 		p := filepath.Join(dir, project, name)
@@ -259,7 +261,7 @@ func TestStore_locate(t *testing.T) {
 
 func TestStore_Tail(t *testing.T) {
 	dir := t.TempDir()
-	s := Store{Dir: dir}
+	s := Store{FS: statefs.OS(), Dir: dir}
 	project := filepath.Join(dir, "-Users-x-repo")
 	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
@@ -308,7 +310,7 @@ func TestStore_Tail(t *testing.T) {
 // Cwd は transcript を今置いている project ディレクトリに合う cwd を採り、合うものが無ければ最後の cwd を返す。
 func TestStore_Cwd(t *testing.T) {
 	dir := t.TempDir()
-	s := Store{Dir: dir}
+	s := Store{FS: statefs.OS(), Dir: dir}
 	put := func(project, sid, body string) {
 		t.Helper()
 		p := filepath.Join(dir, project, sid+".jsonl")

@@ -8,6 +8,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/apppath"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // PaneStatus は status.json に書き出す pane 1 枚分のスナップショット。
@@ -48,22 +49,22 @@ type StatusSnapshot struct {
 	Panes        []PaneStatus `json:"panes"`
 }
 
-// WriteStatusSnapshot は status.json を原子的に書き込む (statefile)。
+// WriteStatusSnapshot は fsys の path へ status.json を原子的に書き込む (statefile)。
 // 人が cat して読む想定なので indent 付きで書く。
-func WriteStatusSnapshot(path string, pid int, backend string, startedAt, now time.Time, panes []PaneStatus) error {
+func WriteStatusSnapshot(fsys statefs.FS, path string, pid int, backend string, startedAt, now time.Time, panes []PaneStatus) error {
 	snap := StatusSnapshot{PID: pid, Backend: backend, RexPlacement: true, StartedAt: startedAt, UpdatedAt: now, Panes: panes}
 	data, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
 		return fmt.Errorf("status snapshot の JSON 化に失敗: %w", err)
 	}
-	return statefile.WriteFileAtomic(path, ".status.json.*", data)
+	return statefile.WriteFileAtomic(fsys, path, ".status.json.*", data)
 }
 
-// ReadStatusSnapshot は path から status.json を読む。ファイルが存在しない場合は
+// ReadStatusSnapshot は fsys の path から status.json を読む。ファイルが存在しない場合は
 // (daemon が一度も tick していない、または起動していない) (nil, nil) を返す。
-func ReadStatusSnapshot(path string) (*StatusSnapshot, error) {
+func ReadStatusSnapshot(fsys statefs.FS, path string) (*StatusSnapshot, error) {
 	var snap StatusSnapshot
-	found, err := statefile.ReadJSON(path, &snap)
+	found, err := statefile.ReadJSON(fsys, path, &snap)
 	if err != nil || !found {
 		return nil, err
 	}
@@ -73,11 +74,12 @@ func ReadStatusSnapshot(path string) (*StatusSnapshot, error) {
 // Running は動いている daemon の pid と、その daemon が書いた status.json を返す。daemon が動いていなければ pid は 0。
 // status.json が無いか前の daemon が残したものなら snap は nil (snap.PID を pid と突き合わせる。突き合わせないと、
 // 数秒前に起きた daemon の情報として古い pane の一覧や起動時刻を見せてしまう)。status / deps / adopt が同じ判断で読む。
-func Running(p apppath.Paths) (pid int, snap *StatusSnapshot, err error) {
-	if pid, err = ReadPIDFile(p.PIDFile()); err != nil || !PIDAlive(pid) {
+// PID ファイルと status.json は fsys から読み、pid の生死はこのマシンの process で見る。
+func Running(fsys statefs.FS, p apppath.Paths) (pid int, snap *StatusSnapshot, err error) {
+	if pid, err = ReadPIDFile(fsys, p.PIDFile()); err != nil || !PIDAlive(pid) {
 		return 0, nil, err
 	}
-	if snap, err = ReadStatusSnapshot(p.StatusFile()); err != nil {
+	if snap, err = ReadStatusSnapshot(fsys, p.StatusFile()); err != nil {
 		return 0, nil, err
 	}
 	if snap != nil && snap.PID != pid {

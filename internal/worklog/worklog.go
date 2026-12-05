@@ -30,12 +30,14 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/spf13/afero"
 
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Retention はセッションの終了後に記録を残す期間。daemon が pane の見えているセッションの mtime を tick ごとに進める
@@ -111,7 +113,7 @@ func (s Store) RemoveIfUnchanged(sessionID string, seen Record, before func() er
 	}
 	removed := false
 	err = s.locked(func() error {
-		cur, ok := read(path)
+		cur, ok := s.read(path)
 		if !ok || !reflect.DeepEqual(cur, seen) {
 			return nil
 		}
@@ -120,7 +122,7 @@ func (s Store) RemoveIfUnchanged(sessionID string, seen Record, before func() er
 				return err
 			}
 		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.FS.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("作業の記録を消せない: %w", err)
 		}
 		removed = true
@@ -239,6 +241,7 @@ func addPRs(rec *Record, prs []string) bool {
 
 // Store は work/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 	// repoKey は cwd の repo の鍵を求める (テストが git を起こさずに差し替える継ぎ目)。
 	repoKey func(cwd string) string
@@ -246,7 +249,12 @@ type Store struct {
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "work"), repoKey: gitrepo.RepoKey}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "work"), repoKey: gitrepo.RepoKey}
 }
 
 // setCWD は hook の cwd を記録に書く。repo の鍵は cwd が変わったか鍵が無いときだけ求め、cwd が無くなっていれば
@@ -263,6 +271,7 @@ func (s Store) setCWD(rec *Record, cwd string) {
 	rec.CWD, rec.Repo = cwd, s.repoKey(cwd)
 }
 
+// dirExists は hook の cwd (state の外の作業ディレクトリ) を OS で見る。
 func dirExists(dir string) bool {
 	info, err := os.Stat(dir)
 	return err == nil && info.IsDir()
@@ -391,7 +400,7 @@ func (s Store) modify(sessionID string, fn func(rec *Record, found bool) bool, n
 	}
 	return s.locked(func() error {
 		rec := Record{SessionID: sessionID, StartedAt: now}
-		found, err := statefile.ReadJSON(path, &rec)
+		found, err := statefile.ReadJSON(s.FS, path, &rec)
 		if err != nil {
 			// 壊れた記録は作り直す (読み手は読み飛ばすので、残しても依存図には出ない)。
 			rec, found = Record{SessionID: sessionID, StartedAt: now}, false
@@ -405,7 +414,7 @@ func (s Store) modify(sessionID string, fn func(rec *Record, found bool) bool, n
 		if now.After(rec.UpdatedAt) {
 			rec.UpdatedAt = now
 		}
-		return statefile.WriteJSONAtomic(path, ".work.*", rec)
+		return statefile.WriteJSONAtomic(s.FS, path, ".work.*", rec)
 	})
 }
 
@@ -418,7 +427,7 @@ func (s Store) Get(sessionID string) (Record, bool) {
 	if err != nil || path == "" {
 		return Record{}, false
 	}
-	return read(path)
+	return s.read(path)
 }
 
 // List は全セッションの記録を session ID の順に返す。壊れたファイルと書きかけの一時ファイル、lock は読み飛ばす。
@@ -426,7 +435,7 @@ func (s Store) List() ([]Record, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -439,7 +448,7 @@ func (s Store) List() ([]Record, error) {
 		if e.IsDir() || name[0] == '.' || filepath.Ext(name) != ".json" {
 			continue
 		}
-		if rec, ok := read(filepath.Join(s.Dir, name)); ok {
+		if rec, ok := s.read(filepath.Join(s.Dir, name)); ok {
 			out = append(out, rec)
 		}
 	}
@@ -463,7 +472,7 @@ func (s Store) Touch(sessionIDs []string, now time.Time) error {
 		if path == "" {
 			continue
 		}
-		if err := os.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.FS.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}
@@ -476,7 +485,7 @@ func (s Store) Prune(now time.Time) (int, error) {
 	if s.Dir == "" {
 		return 0, nil
 	}
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil
@@ -487,14 +496,10 @@ func (s Store) Prune(now time.Time) (int, error) {
 	removed := 0
 	var errs []error
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == lockFile {
+		if e.IsDir() || e.Name() == lockFile || e.ModTime().After(cutoff) {
 			continue
 		}
-		info, err := e.Info()
-		if err != nil || info.ModTime().After(cutoff) {
-			continue
-		}
-		if err := os.Remove(filepath.Join(s.Dir, e.Name())); err != nil {
+		if err := s.FS.Remove(filepath.Join(s.Dir, e.Name())); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
@@ -507,24 +512,20 @@ func (s Store) Prune(now time.Time) (int, error) {
 
 // locked は work/ を作り、ロックを取って fn を呼ぶ。
 func (s Store) locked(fn func() error) error {
-	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+	if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil {
 		return fmt.Errorf("work の作成に失敗: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(s.Dir, lockFile), os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- work/ 配下の固定のパス
+	held, err := s.FS.Lock(filepath.Join(s.Dir, lockFile), statefs.Exclusive)
 	if err != nil {
-		return fmt.Errorf("ロックを開けない: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return fmt.Errorf("ロックを取れない: %w", err)
 	}
-	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+	defer func() { _ = held.Unlock() }()
 	return fn()
 }
 
-func read(path string) (Record, bool) {
+func (s Store) read(path string) (Record, bool) {
 	var rec Record
-	found, err := statefile.ReadJSON(path, &rec)
+	found, err := statefile.ReadJSON(s.FS, path, &rec)
 	if err != nil || !found || rec.SessionID == "" {
 		return Record{}, false
 	}

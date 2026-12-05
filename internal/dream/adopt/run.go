@@ -17,10 +17,13 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Opts は adopt サブコマンドの実行パラメータ。
 type Opts struct {
+	// FS は candidates を読む FS。skill と memory の置き場、git の作業は OS で行う。
+	FS             statefs.FS
 	CandidateID    string // 必須
 	CandidatesFile string // 空なら StateDir/candidates/<slug>-<date>.jsonl
 	Project        string // CandidatesFile 未指定時に必要
@@ -79,7 +82,7 @@ func Run(opts Opts) (Plan, error) {
 		resolvedCandidates = candidates.Path(opts.StateDir, project, resolvedDate)
 	}
 
-	cand, err := candidates.FindByID(resolvedCandidates, opts.CandidateID)
+	cand, err := candidates.FindByID(opts.FS, resolvedCandidates, opts.CandidateID)
 	if err != nil {
 		return Plan{}, fmt.Errorf("候補読み込み失敗: %w", err)
 	}

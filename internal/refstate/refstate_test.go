@@ -1,17 +1,25 @@
 package refstate
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 var t0 = time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
 
+// memStore はメモリ上の FS の /state に置いた Store を返す。
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
+}
+
 func TestStore_PutとStates(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	for _, rec := range []Record{
 		{Ref: "pr:o/r#1", State: StateMerged, CheckedAt: t0},
 		{Ref: "issue:o/r#2", State: StateOpen, CheckedAt: t0},
@@ -51,7 +59,7 @@ func TestStore_PutとStates(t *testing.T) {
 
 // 段を書いた写しは読み戻せ、PRs は段のある写しだけを返す。
 func TestStore_PRs(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	pr := PR{Draft: true, CI: CIRunning, Review: ReviewRequired, Merge: MergeBehind}
 	for _, rec := range []Record{
 		{Ref: "pr:o/r#1", State: StateOpen, PR: pr, CheckedAt: t0},
@@ -72,12 +80,12 @@ func TestStore_PRs(t *testing.T) {
 
 // 段の欄ができる前に書いた写しは、段の無い写しとして読む。
 func TestStore_段の欄が無い古い写し(t *testing.T) {
-	s := New(t.TempDir())
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+	s := memStore()
+	if err := s.FS.MkdirAll(s.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	old := `{"ref":"pr:o/r#1","state":"open","title":"古い写し","checked_at":"2026-11-07T12:00:00Z"}`
-	if err := os.WriteFile(filepath.Join(s.Dir, "old.json"), []byte(old), 0o600); err != nil {
+	if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, "old.json"), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List()
@@ -93,7 +101,7 @@ func TestStore_段の欄が無い古い写し(t *testing.T) {
 }
 
 func TestStore_Put_知らない状態は書かない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	for _, rec := range []Record{
 		{Ref: "pr:o/r#1", State: "draft", CheckedAt: t0},
 		{Ref: "sid:abc", State: StateOpen, CheckedAt: t0},
@@ -108,7 +116,7 @@ func TestStore_ゼロ値と無い置き場(t *testing.T) {
 	if got, err := (Store{}).List(); err != nil || len(got) != 0 {
 		t.Errorf("ゼロ値の List = %v, %v", got, err)
 	}
-	if got, err := New(filepath.Join(t.TempDir(), "none")).List(); err != nil || len(got) != 0 {
+	if got, err := memStore().List(); err != nil || len(got) != 0 {
 		t.Errorf("無い置き場の List = %v, %v", got, err)
 	}
 	if err := (Store{}).Put(Record{Ref: "pr:o/r#1", State: StateOpen}); err == nil {
@@ -117,12 +125,12 @@ func TestStore_ゼロ値と無い置き場(t *testing.T) {
 }
 
 func TestStore_壊れたファイルと一時ファイルは読み飛ばす(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Put(Record{Ref: "pr:o/r#1", State: StateClosed, CheckedAt: t0}); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{"broken.json": "{", ".ref.123": "{}", "empty.json": `{"state":"open"}`} {
-		if err := os.WriteFile(filepath.Join(s.Dir, name), []byte(body), 0o600); err != nil {
+		if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -136,7 +144,7 @@ func TestStore_壊れたファイルと一時ファイルは読み飛ばす(t *t
 }
 
 func TestStore_Prune(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Put(Record{Ref: "pr:o/r#1", State: StateMerged, CheckedAt: t0}); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +197,7 @@ func TestDoneとsettled(t *testing.T) {
 }
 
 func TestStore_Put_取りやめを書く(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Put(Record{Ref: "pr:o/r#1", State: StateDropped, CheckedAt: t0}); err != nil {
 		t.Fatal(err)
 	}

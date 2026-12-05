@@ -4,8 +4,9 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // deadPID は「確実に生存していない」PID を用意する。ハードコードした数値を
@@ -50,11 +51,12 @@ func TestPidAlive(t *testing.T) {
 
 func TestWriteReadPIDFile(t *testing.T) {
 	t.Run("書き込んだPIDをそのまま読み戻せる", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "nested", "daemon.pid")
-		if err := WritePIDFile(path, 12345); err != nil {
+		fsys := statefsmem.New()
+		path := "/state/nested/daemon.pid"
+		if err := WritePIDFile(fsys, path, 12345); err != nil {
 			t.Fatalf("WritePIDFile() error = %v", err)
 		}
-		pid, err := ReadPIDFile(path)
+		pid, err := ReadPIDFile(fsys, path)
 		if err != nil {
 			t.Fatalf("ReadPIDFile() error = %v", err)
 		}
@@ -64,8 +66,7 @@ func TestWriteReadPIDFile(t *testing.T) {
 	})
 
 	t.Run("ファイルが存在しない場合は0とエラー無しを返す", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "no-such-file")
-		pid, err := ReadPIDFile(path)
+		pid, err := ReadPIDFile(statefsmem.New(), "/state/no-such-file")
 		if err != nil {
 			t.Fatalf("ReadPIDFile() error = %v, want nil", err)
 		}
@@ -75,11 +76,12 @@ func TestWriteReadPIDFile(t *testing.T) {
 	})
 
 	t.Run("中身が数値でない場合は0とエラー無しを返す", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "daemon.pid")
-		if err := os.WriteFile(path, []byte("not-a-pid\n"), 0o644); err != nil {
+		fsys := statefsmem.New()
+		path := "/daemon.pid"
+		if err := statefsmem.WriteFile(fsys, path, []byte("not-a-pid\n"), 0o644); err != nil {
 			t.Fatalf("セットアップに失敗: %v", err)
 		}
-		pid, err := ReadPIDFile(path)
+		pid, err := ReadPIDFile(fsys, path)
 		if err != nil {
 			t.Fatalf("ReadPIDFile() error = %v, want nil", err)
 		}
@@ -89,11 +91,12 @@ func TestWriteReadPIDFile(t *testing.T) {
 	})
 
 	t.Run("空ファイルの場合は0とエラー無しを返す", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "daemon.pid")
-		if err := os.WriteFile(path, []byte(""), 0o644); err != nil {
+		fsys := statefsmem.New()
+		path := "/daemon.pid"
+		if err := statefsmem.WriteFile(fsys, path, []byte(""), 0o644); err != nil {
 			t.Fatalf("セットアップに失敗: %v", err)
 		}
-		pid, err := ReadPIDFile(path)
+		pid, err := ReadPIDFile(fsys, path)
 		if err != nil {
 			t.Fatalf("ReadPIDFile() error = %v, want nil", err)
 		}
@@ -105,21 +108,21 @@ func TestWriteReadPIDFile(t *testing.T) {
 
 func TestRemovePIDFile(t *testing.T) {
 	t.Run("存在するファイルを削除する", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "daemon.pid")
-		if err := WritePIDFile(path, 1); err != nil {
+		fsys := statefsmem.New()
+		path := "/state/daemon.pid"
+		if err := WritePIDFile(fsys, path, 1); err != nil {
 			t.Fatalf("セットアップに失敗: %v", err)
 		}
-		if err := removePIDFile(path); err != nil {
+		if err := removePIDFile(fsys, path); err != nil {
 			t.Fatalf("RemovePIDFile() error = %v", err)
 		}
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		if _, err := fsys.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("ファイルが削除されていない: err = %v", err)
 		}
 	})
 
 	t.Run("存在しないファイルはエラーにしない", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "no-such-file")
-		if err := removePIDFile(path); err != nil {
+		if err := removePIDFile(statefsmem.New(), "/state/no-such-file"); err != nil {
 			t.Errorf("RemovePIDFile() error = %v, want nil", err)
 		}
 	})
@@ -127,27 +130,29 @@ func TestRemovePIDFile(t *testing.T) {
 
 func TestRemoveOwnPIDFile(t *testing.T) {
 	t.Run("自分の pid が書いてあれば消す", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "daemon.pid")
-		if err := WritePIDFile(path, 100); err != nil {
+		fsys := statefsmem.New()
+		path := "/state/daemon.pid"
+		if err := WritePIDFile(fsys, path, 100); err != nil {
 			t.Fatalf("セットアップに失敗: %v", err)
 		}
-		if err := RemoveOwnPIDFile(path, 100); err != nil {
+		if err := RemoveOwnPIDFile(fsys, path, 100); err != nil {
 			t.Fatalf("RemoveOwnPIDFile() error = %v", err)
 		}
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		if _, err := fsys.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("ファイルが削除されていない: err = %v", err)
 		}
 	})
 
 	t.Run("別の pid が書いてあれば残す", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "daemon.pid")
-		if err := WritePIDFile(path, 200); err != nil {
+		fsys := statefsmem.New()
+		path := "/state/daemon.pid"
+		if err := WritePIDFile(fsys, path, 200); err != nil {
 			t.Fatalf("セットアップに失敗: %v", err)
 		}
-		if err := RemoveOwnPIDFile(path, 100); err != nil {
+		if err := RemoveOwnPIDFile(fsys, path, 100); err != nil {
 			t.Fatalf("RemoveOwnPIDFile() error = %v", err)
 		}
-		got, err := ReadPIDFile(path)
+		got, err := ReadPIDFile(fsys, path)
 		if err != nil {
 			t.Fatalf("ReadPIDFile() error = %v", err)
 		}
@@ -157,8 +162,7 @@ func TestRemoveOwnPIDFile(t *testing.T) {
 	})
 
 	t.Run("無ければエラーにしない", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "no-such-file")
-		if err := RemoveOwnPIDFile(path, 100); err != nil {
+		if err := RemoveOwnPIDFile(statefsmem.New(), "/state/no-such-file", 100); err != nil {
 			t.Errorf("RemoveOwnPIDFile() error = %v, want nil", err)
 		}
 	})

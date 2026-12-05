@@ -19,6 +19,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/ref"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/tell"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
@@ -82,7 +83,7 @@ func newParkCmd() *cobra.Command {
 	}))
 	adopt := sub("adopt", "stdin の ParkAdoptRequest で終了したセッションの未完了のタスク (task:) かタスクの無いセッションの作業 (sid:) をメモにし、ParkAdded を出す", statecmd.Decoded("ParkAdoptRequest", func(p apppath.Paths, req protocol.ParkAdoptRequest) (any, error) {
 		exited := func(sessionID string, after time.Time) error {
-			return daemonstate.SessionExited(p, sessionID, after)
+			return daemonstate.SessionExited(statefs.OS(), p, sessionID, after)
 		}
 		if sessionID, ok := ref.ParseSessionID(req.Ref); ok {
 			return parkAdoptWork(p.StateDir(), parking.New(p.StateDir()), worklog.New(p.StateDir()), req.SessionID, sessionID, exited, time.Now())
@@ -148,7 +149,7 @@ func newHandRunner(p apppath.Paths, viewer string) (parkhand.Runner, error) {
 		},
 		SessionRepo: func(sessionID string) string {
 			// 宛先の候補は依存図が同じ status.json から出すので、daemon が動いていれば引ける。
-			_, snap, _ := daemonstate.Running(p)
+			_, snap, _ := daemonstate.Running(statefs.OS(), p)
 			return paneRepo(snap, sessionID, gitrepo.RepoKey)
 		},
 	}, nil

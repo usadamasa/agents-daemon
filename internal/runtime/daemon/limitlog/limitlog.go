@@ -19,6 +19,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Retention は出来事の記録を残す期間。上限は週に数回で、確かめるのは次に rex や Claude Code の版を
@@ -30,12 +31,13 @@ const dayLayout = "2006-01-02"
 
 // Store は limit-events/ の置き場所を持つ。ゼロ値 (Dir が空) は書かず、消さない。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
-// New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
-func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "limit-events")}
+// NewFS は fsys の上の XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "limit-events")}
 }
 
 // Event は 1 つの出来事。欄の無い値 (取れなかった geometry、無い state) は書かず、読む側が
@@ -137,11 +139,11 @@ func (s Store) Append(ev Event) error {
 	if err != nil {
 		return fmt.Errorf("上限の出来事の JSON 化に失敗: %w", err)
 	}
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+	if err := s.FS.MkdirAll(s.Dir, 0o700); err != nil {
 		return fmt.Errorf("%s の作成に失敗: %w", s.Dir, err)
 	}
 	path := filepath.Join(s.Dir, ev.At.Format(dayLayout)+".jsonl")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- 固定パターンから組み立てたパス
+	f, err := s.FS.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("%s を開けない: %w", path, err)
 	}
@@ -151,5 +153,5 @@ func (s Store) Append(ev Event) error {
 
 // Prune は mtime が Retention より古いファイルを消し、消した数を返す。ディレクトリが無ければ何もしない。
 func (s Store) Prune(now time.Time) (int, error) {
-	return statefile.PruneDir(s.Dir, now.Add(-Retention))
+	return statefile.PruneDir(s.FS, s.Dir, now.Add(-Retention))
 }

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 const (
@@ -60,12 +61,12 @@ func runHelper(mode, root string) int {
 		}
 		fmt.Println(cmd.Process.Pid)
 	case "daemon", "replace":
-		if err := WritePIDFile(p.PIDFile(), os.Getpid()); err != nil {
+		if err := WritePIDFile(statefs.OS(), p.PIDFile(), os.Getpid()); err != nil {
 			return 4
 		}
 		fmt.Println("ready")
 		<-sig
-		_ = RemoveOwnPIDFile(p.PIDFile(), os.Getpid())
+		_ = RemoveOwnPIDFile(statefs.OS(), p.PIDFile(), os.Getpid())
 		if mode == "replace" {
 			next := helperCommand(root, "daemon")
 			HandOver(next, lock)
@@ -231,7 +232,7 @@ func TestStop_PIDファイルより後に起きたprocessへ送らない(t *test
 	go func() { exited <- cmd.Wait() }()
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
 	// 前の daemon が書いた PID ファイルの pid を、後から起きた sleep が使っている形。
-	if err := WritePIDFile(p.PIDFile(), cmd.Process.Pid); err != nil {
+	if err := WritePIDFile(statefs.OS(), p.PIDFile(), cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
 	written := time.Now().Add(-time.Minute)

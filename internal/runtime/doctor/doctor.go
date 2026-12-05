@@ -25,6 +25,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
 	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
 
@@ -463,7 +464,7 @@ func configFields(cfg, def config.Config) []ConfigFieldReport {
 // collectDaemonState は PID ファイルと status.json から daemon の稼働状況を集める。
 func collectDaemonState(p apppath.Paths, now time.Time) *DaemonReport {
 	rep := &DaemonReport{}
-	pid, err := daemonstate.ReadPIDFile(p.PIDFile())
+	pid, err := daemonstate.ReadPIDFile(statefs.OS(), p.PIDFile())
 	if err != nil {
 		rep.PIDError = err.Error()
 		return rep
@@ -472,7 +473,7 @@ func collectDaemonState(p apppath.Paths, now time.Time) *DaemonReport {
 		return rep
 	}
 	rep.Running, rep.PID = true, pid
-	snap, err := daemonstate.ReadStatusSnapshot(p.StatusFile())
+	snap, err := daemonstate.ReadStatusSnapshot(statefs.OS(), p.StatusFile())
 	if err != nil {
 		rep.SnapshotError = err.Error()
 		return rep

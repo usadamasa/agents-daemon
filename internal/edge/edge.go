@@ -34,13 +34,15 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/spf13/afero"
 
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/ref"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Retention は更新の無い辺を残す期間。消すのは daemon の housekeeping (Prune) で、mtime で判定する。
@@ -80,12 +82,21 @@ func writtenRef(ep Endpoint) string {
 
 // Store は edges/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
+	// RepoKey は cwd の repo の鍵を求める。New と NewFS は git で求める gitrepo.RepoKey を置き、テストは git を
+	// 起こさない関数に差し替える。
+	RepoKey func(cwd string) string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "edges")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "edges"), RepoKey: gitrepo.RepoKey}
 }
 
 // Add は辺を書く。同じ辺があれば created_at と結びついた端点と導いた印を残して書き直す (note と cwd、repo は後から
@@ -99,7 +110,7 @@ func (s Store) Add(before, after Endpoint, note string, now time.Time) (Added, e
 	if id, ok := taskOwnSession(before.Ref, after.Ref); ok {
 		return Added{}, fmt.Errorf("セッション %s のタスクと sid:%s の辺は書かない (sid: はそのセッションのタスクへ解かれ、タスクどうしの待ちの輪になる)", id, id)
 	}
-	before.Repo, after.Repo = gitrepo.RepoKey(before.CWD), gitrepo.RepoKey(after.CWD)
+	before.Repo, after.Repo = s.RepoKey(before.CWD), s.RepoKey(after.CWD)
 	var added Added
 	err := s.locked(func(dir string) error {
 		e := Edge{ID: edgeID(before.Ref, after.Ref), Before: before, After: after, Note: strings.TrimSpace(note), CreatedAt: now}
@@ -111,11 +122,11 @@ func (s Store) Add(before, after Endpoint, note string, now time.Time) (Added, e
 			e.Derived = existing.Derived
 		}
 		added = Added{Created: !found, Edge: e}
-		if err := write(dir, e); err != nil {
+		if err := s.write(dir, e); err != nil {
 			return err
 		}
 		// 人が結び直した組は「導かない」を外す。
-		return undecline(dir, e.Before.Ref, e.After.Ref)
+		return s.undecline(dir, e.Before.Ref, e.After.Ref)
 	})
 	return added, err
 }
@@ -134,7 +145,7 @@ func (s Store) Remove(before, after Endpoint) (Removed, error) {
 			return nil
 		}
 		removed.ID = existing.ID
-		if err := os.Remove(filepath.Join(dir, existing.ID+".json")); err != nil {
+		if err := s.FS.Remove(filepath.Join(dir, existing.ID+".json")); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
 			}
@@ -143,7 +154,7 @@ func (s Store) Remove(before, after Endpoint) (Removed, error) {
 		removed.Removed = true
 		// 消した直後の tick が導き直さないよう、同じロックの中で記録する (models/prlink の SplitDecline)。
 		if declinable(existing.Before.Ref, existing.After.Ref) {
-			return decline(dir, existing.Before.Ref, existing.After.Ref)
+			return s.decline(dir, existing.Before.Ref, existing.After.Ref)
 		}
 		return nil
 	})
@@ -175,7 +186,7 @@ func (s Store) removeIf(before, after Endpoint, derived bool) (Removed, error) {
 			return nil
 		}
 		removed.ID = existing.ID
-		if err := os.Remove(filepath.Join(dir, existing.ID+".json")); err != nil {
+		if err := s.FS.Remove(filepath.Join(dir, existing.ID+".json")); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
 			}
@@ -193,7 +204,7 @@ func (s Store) RemoveByEndpoint(r string) ([]Edge, error) {
 	var removed []Edge
 	err := s.locked(func(dir string) error {
 		var err error
-		removed, err = removeTouching(dir, r)
+		removed, err = s.removeTouching(dir, r)
 		return err
 	})
 	return removed, err
@@ -206,7 +217,7 @@ func (s Store) DismissPR(pr string, sessions []string) ([]Edge, error) {
 	var removed []Edge
 	err := s.locked(func(dir string) error {
 		var err error
-		removed, err = removeTouching(dir, pr)
+		removed, err = s.removeTouching(dir, pr)
 		ids := map[string]bool{}
 		for _, id := range sessions {
 			ids[id] = true
@@ -223,7 +234,7 @@ func (s Store) DismissPR(pr string, sessions []string) ([]Edge, error) {
 				errs = append(errs, fmt.Errorf("組 %s → %s は pr: → sid: でない", pr, after))
 				continue
 			}
-			errs = append(errs, decline(dir, pr, after))
+			errs = append(errs, s.decline(dir, pr, after))
 		}
 		return errors.Join(errs...)
 	})
@@ -231,14 +242,14 @@ func (s Store) DismissPR(pr string, sessions []string) ([]Edge, error) {
 }
 
 // removeTouching は r を端点に持つ辺を消し、消した辺を返す。呼び出し側がロックを持つ。
-func removeTouching(dir, r string) ([]Edge, error) {
+func (s Store) removeTouching(dir, r string) ([]Edge, error) {
 	var removed []Edge
 	var errs []error
-	for _, e := range readAll(dir) {
+	for _, e := range s.readAll(dir) {
 		if !touches(e, "", r) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, e.ID+".json")); err != nil {
+		if err := s.FS.Remove(filepath.Join(dir, e.ID+".json")); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
@@ -260,12 +271,12 @@ func (s Store) Bind(pick Pick) ([]Edge, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	if _, err := os.Stat(s.Dir); errors.Is(err, os.ErrNotExist) {
+	if _, err := s.FS.Stat(s.Dir); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	var bound []Edge
 	err := s.locked(func(dir string) error {
-		edges := readAll(dir)
+		edges := s.readAll(dir)
 		current := map[[2]string]bool{}
 		for _, e := range edges {
 			current[[2]string{e.Before.Ref, e.After.Ref}] = true
@@ -279,12 +290,12 @@ func (s Store) Bind(pick Pick) ([]Edge, error) {
 			pair := [2]string{next.Before.Ref, next.After.Ref}
 			delete(current, [2]string{e.Before.Ref, e.After.Ref})
 			if current[pair] {
-				if err := os.Remove(filepath.Join(dir, e.ID+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				if err := s.FS.Remove(filepath.Join(dir, e.ID+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 					errs = append(errs, err)
 				}
 				continue
 			}
-			if err := write(dir, next); err != nil {
+			if err := s.write(dir, next); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -333,13 +344,13 @@ func (s Store) Find(repo, ref string) ([]Edge, error) {
 	if s.Dir == "" {
 		return edges, nil
 	}
-	if _, err := os.Stat(s.Dir); err != nil {
+	if _, err := s.FS.Stat(s.Dir); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return edges, nil
 		}
 		return nil, err
 	}
-	for _, e := range readAll(s.Dir) {
+	for _, e := range s.readAll(s.Dir) {
 		if touches(e, repo, ref) {
 			edges = append(edges, e)
 		}
@@ -356,10 +367,10 @@ func (s Store) Find(repo, ref string) ([]Edge, error) {
 // match は参照の組 (before、after) の辺を探す。書いたときの参照の組の id のファイルを先に見て、無ければ今の
 // 参照の組が同じ辺を探す。呼び出し側がロックを持つ。
 func (s Store) match(dir, before, after string) (Edge, bool) {
-	if e, ok := readEdge(filepath.Join(dir, edgeID(before, after)+".json")); ok {
+	if e, ok := s.readEdge(filepath.Join(dir, edgeID(before, after)+".json")); ok {
 		return e, true
 	}
-	for _, e := range readAll(dir) {
+	for _, e := range s.readAll(dir) {
 		if e.Before.Ref == before && e.After.Ref == after {
 			return e, true
 		}
@@ -423,28 +434,24 @@ func touches(e Edge, repo, ref string) bool {
 // locked は edges/ を作り、ロックを取って fn を呼ぶ。
 func (s Store) locked(fn func(dir string) error) error {
 	dir := s.Dir
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := s.FS.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("edges の作成に失敗: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, lockFile), os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- edges/ 配下の固定のパス
+	held, err := s.FS.Lock(filepath.Join(dir, lockFile), statefs.Exclusive)
 	if err != nil {
-		return fmt.Errorf("ロックを開けない: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return fmt.Errorf("ロックを取れない: %w", err)
 	}
-	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+	defer func() { _ = held.Unlock() }()
 	return fn(dir)
 }
 
-func write(dir string, e Edge) error {
-	return statefile.WriteJSONAtomic(filepath.Join(dir, e.ID+".json"), ".edge.*", e)
+func (s Store) write(dir string, e Edge) error {
+	return statefile.WriteJSONAtomic(s.FS, filepath.Join(dir, e.ID+".json"), ".edge.*", e)
 }
 
 // readAll は dir の辺を読む。ロックと書きかけの一時ファイル (先頭が .)、壊れたファイルは読み飛ばす。
-func readAll(dir string) []Edge {
-	entries, err := os.ReadDir(dir)
+func (s Store) readAll(dir string) []Edge {
+	entries, err := afero.ReadDir(s.FS, dir)
 	if err != nil {
 		return nil
 	}
@@ -453,7 +460,7 @@ func readAll(dir string) []Edge {
 		if !isEdgeFile(entry) {
 			continue
 		}
-		if e, ok := readEdge(filepath.Join(dir, entry.Name())); ok {
+		if e, ok := s.readEdge(filepath.Join(dir, entry.Name())); ok {
 			edges = append(edges, e)
 		}
 	}
@@ -461,15 +468,15 @@ func readAll(dir string) []Edge {
 }
 
 // isEdgeFile は書きかけの一時ファイルとロック (先頭が .) を除いた辺のファイルか。
-func isEdgeFile(e os.DirEntry) bool {
+func isEdgeFile(e os.FileInfo) bool {
 	name := e.Name()
 	return !e.IsDir() && name[0] != '.' && filepath.Ext(name) == ".json"
 }
 
 // readEdge は辺のファイルを読む。id はファイル名から取る。消す・触る側は id からパスを組むので、中身の id が
 // ファイル名と食い違っていても、読んだファイルそのものに当たる。
-func readEdge(path string) (Edge, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- edges/ 配下の検証済みのパス
+func (s Store) readEdge(path string) (Edge, bool) {
+	data, err := afero.ReadFile(s.FS, path)
 	if err != nil {
 		return Edge{}, false
 	}

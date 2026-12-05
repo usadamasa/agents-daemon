@@ -42,7 +42,7 @@ func spentByDay(t *testing.T, l Ledger, sid string) map[string]float64 {
 	}
 	out := map[string]float64{}
 	for _, d := range days {
-		if r, ok := readRecord(filepath.Join(l.Dir, d, sid+".json")); ok {
+		if r, ok := l.readRecord(filepath.Join(l.Dir, d, sid+".json")); ok {
 			out[d] = r.spent()
 		}
 	}
@@ -92,7 +92,7 @@ func TestRecord_各日のspentはその日に増えた額になる(t *testing.T)
 	for seed := range spendSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
 		steps := randomSteps(r, 3)
-		l := New(t.TempDir())
+		l := newLedger(t)
 		replay(t, l, "s", steps)
 		label := fmt.Sprintf("seed %d", seed)
 		checkConsumed(t, label, steps, l)
@@ -127,7 +127,7 @@ func TestRecord_spentは負にならない(t *testing.T) {
 		if seed == 0 {
 			steps = []step{{0, 10}, {1, 3}}
 		}
-		l := New(t.TempDir())
+		l := newLedger(t)
 		replay(t, l, "s", steps)
 		for d, spent := range spentByDay(t, l, "s") {
 			if spent < 0 {
@@ -150,7 +150,7 @@ func TestRecord_時計が戻ってもspentの合計は最後の累計になる(t
 		if seed == 0 {
 			steps = []step{{1, 8}, {0, 10}, {1, 12}}
 		}
-		l := New(t.TempDir())
+		l := newLedger(t)
 		replay(t, l, "s", steps)
 		sum := 0.0
 		for _, v := range spentByDay(t, l, "s") {
@@ -170,7 +170,7 @@ func TestRecord_保持期間を過ぎた日を消しても残る日のspentは�
 		if seed == 0 {
 			steps = []step{{0, 10}, {50, 20}}
 		}
-		l := New(t.TempDir())
+		l := newLedger(t)
 		replay(t, l, "s", steps)
 		checkConsumed(t, fmt.Sprintf("seed %d", seed), steps, l)
 	}

@@ -32,7 +32,7 @@ func randomUsed(r *rand.Rand) float64 {
 // Write して Load すると、使用率は同じ値に、解除時刻は秒へ切り捨てた時刻に戻る。解除時刻がゼロ値のウィンドウと
 // 書かなかったウィンドウは「無い」(Has… が偽で使用率 0 か書いた値、解除時刻はゼロ値) になる。
 func TestWriteLoad_書いた値が秒の精度で戻る(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	for seed := range roundTripSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), 66)) // #nosec G115 -- seed は非負
 		five, seven := randomWindow(r), randomWindow(r)

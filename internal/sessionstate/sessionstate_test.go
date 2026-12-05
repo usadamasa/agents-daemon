@@ -1,14 +1,16 @@
 package sessionstate
 
 import (
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // TestNew_ディレクトリ名が固定されている は protocol の固定。setup skill の確認手順と
@@ -55,20 +57,25 @@ func itoa(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-func writeFile(t *testing.T, path, content string) {
+// memStore はメモリ上の FS の /state に置いた Store を返す。
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
+}
+
+func writeFile(t *testing.T, fsys afero.Fs, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	if err := fsys.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := afero.WriteFile(fsys, path, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 }
 
-func ageFile(t *testing.T, path string, age time.Duration, now time.Time) {
+func ageFile(t *testing.T, fsys afero.Fs, path string, age time.Duration, now time.Time) {
 	t.Helper()
 	at := now.Add(-age)
-	if err := os.Chtimes(path, at, at); err != nil {
+	if err := fsys.Chtimes(path, at, at); err != nil {
 		t.Fatalf("Chtimes() error = %v", err)
 	}
 }

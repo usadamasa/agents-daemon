@@ -6,17 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Read は candidates.jsonl を読み Candidate slice を返す。
 // ファイル未存在は「候補なし」として空 slice + nil error を返す (Stage が呼ぶ挙動)。
 // 各行の JSON decode 失敗はスキップし、scan エラーのみ error として返す。
-func Read(path string) ([]Candidate, error) {
-	f, err := os.Open(path) // #nosec G304 -- CLI: 明示指定 or auto-resolve path
+func Read(fsys statefs.FS, path string) ([]Candidate, error) {
+	f, err := fsys.Open(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -46,8 +46,8 @@ func Read(path string) ([]Candidate, error) {
 //
 // candidates.jsonl は通常 100 候補以下の小規模ファイルのため、全件読み込んで
 // 線形検索する。パフォーマンスクリティカルなら bytes.Contains prefilter を検討する。
-func FindByID(path, id string) (*Candidate, error) {
-	cands, err := Read(path)
+func FindByID(fsys statefs.FS, path, id string) (*Candidate, error) {
+	cands, err := Read(fsys, path)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func FindByID(path, id string) (*Candidate, error) {
 // 親ディレクトリは自動作成する。出力は 1 行 1 candidate。
 // HTML エスケープは無効化 (URL や記号を可読に保つ)。Mine が呼ぶ。
 // stage / adopt が書き直しの途中を読まないよう、一時ファイルからの rename で置き換える。
-func Write(outFile string, cands []Candidate) error {
+func Write(fsys statefs.FS, outFile string, cands []Candidate) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -72,7 +72,7 @@ func Write(outFile string, cands []Candidate) error {
 			return err
 		}
 	}
-	return statefile.WriteFileAtomic(outFile, ".candidates-*.tmp", buf.Bytes())
+	return statefile.WriteFileAtomic(fsys, outFile, ".candidates-*.tmp", buf.Bytes())
 }
 
 // CountByKind は Candidate slice を Kind* ごとに集計する。

@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/multiplexer/multiplexerfake"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/reaper"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // reaperClient は session の後片付けの操作を持つ fake。blocks は session → block の数 (無ければ not found)。
@@ -40,12 +40,12 @@ func TestHousekeep_keepsSpawnedMarks(t *testing.T) {
 	if err := r.spawned.Put("session:old"); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := os.ReadDir(r.spawned.Dir)
+	entries, err := statefsmem.ReadDir(r.fs, r.spawned.Dir)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("印のファイル = %v (%v)", entries, err)
 	}
 	old := now.Add(-365 * 24 * time.Hour)
-	if err := os.Chtimes(filepath.Join(r.spawned.Dir, entries[0].Name()), old, old); err != nil {
+	if err := r.fs.Chtimes(filepath.Join(r.spawned.Dir, entries[0].Name()), old, old); err != nil {
 		t.Fatal(err)
 	}
 	// 掃除は pane を一覧できた tick の後だけ消す。

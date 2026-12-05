@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
 
@@ -36,12 +37,18 @@ const Retention = 24 * time.Hour
 
 // Store は quota-resume/ の置き場所を持つ。ゼロ値は書かず、読みは「無い」、消さない。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "quota-resume")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "quota-resume")}
 }
 
 // Record はセッションの最後の quota_auto_resume_* の通知。欄の名前は hook の入力に揃える。
@@ -77,7 +84,7 @@ func (s Store) Ingest(input []byte, now time.Time) error {
 	if err != nil || path == "" {
 		return err
 	}
-	return statefile.WriteJSONAtomic(path, ".quota-resume.*", Record{
+	return statefile.WriteJSONAtomic(s.FS, path, ".quota-resume.*", Record{
 		SessionID:        in.SessionID,
 		NotificationType: in.NotificationType,
 		Message:          in.Message,
@@ -92,7 +99,7 @@ func (s Store) Load(sessionID string) (*Record, error) {
 		return nil, err
 	}
 	var rec Record
-	ok, err := statefile.ReadJSON(path, &rec)
+	ok, err := statefile.ReadJSON(s.FS, path, &rec)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -101,7 +108,7 @@ func (s Store) Load(sessionID string) (*Record, error) {
 
 // Prune は mtime が Retention より古い記録を消し、消した数を返す。ディレクトリが無ければ何もしない。
 func (s Store) Prune(now time.Time) (int, error) {
-	return statefile.PruneDir(s.Dir, now.Add(-Retention))
+	return statefile.PruneDir(s.FS, s.Dir, now.Add(-Retention))
 }
 
 // StaleFor は、記録が entry (今の上限の entry) の後に届いた stale の通知かを返す。前の上限の待機で届いた stale は

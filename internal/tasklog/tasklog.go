@@ -5,7 +5,7 @@
 //	tasks/<session_id>/todos.json       TodoWrite のリスト全体
 //	tasks/<session_id>/<task_id>.deleted TaskUpdate (status=deleted) で消したタスクの墓標
 //
-// 書き込みは lockedSession (セッションのディレクトリと tasks/ のディレクトリへの flock) の中で読んでから書く。並列の
+// 書き込みは lockedSession (セッションのディレクトリと tasks/ のディレクトリへのロック) の中で読んでから書く。並列の
 // TaskUpdate が互いの更新を失わず、Prune が書きかけのセッションのディレクトリを消さない。
 //
 // 墓標は、消した後に古い TaskList の一覧の hook が届いても、そのタスクを作り直させない。PostToolUse の入力には
@@ -27,11 +27,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/spf13/afero"
 
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 )
 
@@ -56,6 +58,7 @@ const deletedExt = ".deleted"
 
 // Store は tasks/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 	// repoKey は cwd の repo の鍵を求める (テストが git を起こさずに差し替える継ぎ目)。
 	repoKey func(cwd string) string
@@ -63,7 +66,12 @@ type Store struct {
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "tasks"), repoKey: gitrepo.RepoKey}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "tasks"), repoKey: gitrepo.RepoKey}
 }
 
 // hookInput は PostToolUse hook の stdin のうち、記録に使う欄。
@@ -106,7 +114,7 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 		return Result{}, nil
 	}
 	res := Result{Tool: in.ToolName, SessionID: in.SessionID, AgentID: in.AgentID}
-	w := &writer{dir: filepath.Join(s.Dir, in.SessionID), in: in, now: now, repoKey: s.repoKey}
+	w := &writer{fs: s.FS, dir: filepath.Join(s.Dir, in.SessionID), in: in, now: now, repoKey: s.repoKey}
 	var err error
 	// repo の鍵 (git) はロックの外で求める。ロックの中で要ると分かったら書かずに抜け、求めてからやり直す。
 	for range 2 {
@@ -147,40 +155,24 @@ func validSession(id string) bool {
 // (models/handoff の TaskUpdate)。tasks/ のロックは Prune が排他で取り、ディレクトリを作ってから書き終えるまでの間に
 // 空のディレクトリを消させない (models/handoff の TaskDirLock)。
 func (s Store) lockedSession(sessionID string, fn func() error) error {
-	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+	if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil {
 		return fmt.Errorf("tasks の作成に失敗: %w", err)
 	}
-	unlockAll, err := flock(s.Dir, syscall.LOCK_SH)
+	all, err := s.FS.Lock(s.Dir, statefs.Shared)
 	if err != nil {
-		return err
+		return fmt.Errorf("tasks のロックを取れない: %w", err)
 	}
-	defer unlockAll()
+	defer func() { _ = all.Unlock() }()
 	dir := filepath.Join(s.Dir, sessionID)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := s.FS.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("tasks/%s の作成に失敗: %w", sessionID, err)
 	}
-	unlock, err := flock(dir, syscall.LOCK_EX)
+	session, err := s.FS.Lock(dir, statefs.Exclusive)
 	if err != nil {
-		return err
+		return fmt.Errorf("tasks/%s のロックを取れない: %w", sessionID, err)
 	}
-	defer unlock()
+	defer func() { _ = session.Unlock() }()
 	return fn()
-}
-
-// flock はディレクトリ dir のロックを how で取り、外す関数を返す。
-func flock(dir string, how int) (func(), error) {
-	f, err := os.Open(dir) // #nosec G304 -- tasks/ 配下の検証済みのパス
-	if err != nil {
-		return nil, fmt.Errorf("ロックを開けない: %w", err)
-	}
-	if err := syscall.Flock(int(f.Fd()), how); err != nil {
-		_ = f.Close()
-		return nil, fmt.Errorf("ロックを取れない: %w", err)
-	}
-	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		_ = f.Close()
-	}, nil
 }
 
 // List は全セッションのタスクを返す。壊れたファイルは読み飛ばす。
@@ -189,7 +181,7 @@ func (s Store) List() ([]record.Task, error) {
 		return nil, nil
 	}
 	root := s.Dir
-	sessions, err := os.ReadDir(root)
+	sessions, err := afero.ReadDir(s.FS, root)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -202,8 +194,8 @@ func (s Store) List() ([]record.Task, error) {
 			continue
 		}
 		dir := filepath.Join(root, session.Name())
-		for _, name := range taskFiles(dir) {
-			if t, ok := readTask(filepath.Join(dir, name)); ok {
+		for _, name := range taskFiles(s.FS, dir) {
+			if t, ok := readTask(s.FS, filepath.Join(dir, name)); ok {
 				tasks = append(tasks, t)
 			}
 		}
@@ -213,6 +205,7 @@ func (s Store) List() ([]record.Task, error) {
 
 // writer は 1 回の hook 入力ぶんの書き込み。書いた数と消した数を数える。
 type writer struct {
+	fs               statefs.FS
 	dir              string
 	in               hookInput
 	now              time.Time
@@ -246,6 +239,7 @@ func (w *writer) key() string {
 	return w.repo
 }
 
+// dirExists は hook の cwd (state の外の作業ディレクトリ) があるかを返すので、state の FS ではなく os で見る。
 func dirExists(dir string) bool {
 	info, err := os.Stat(dir)
 	return err == nil && info.IsDir()
@@ -276,7 +270,7 @@ func (w *writer) create() error {
 	}
 	// 作ったタスクは生きているので、同じ id の墓標は外す。
 	if path, err := w.tombstone(t.ID); err == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := w.fs.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("墓標を消せない: %w", err)
 		}
 	}
@@ -377,11 +371,11 @@ func (w *writer) sync() error {
 		}
 	}
 	var errs []error
-	for _, name := range taskFiles(w.dir) {
+	for _, name := range taskFiles(w.fs, w.dir) {
 		if listed[name] || createdAfter(name, newest) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(w.dir, name)); err != nil {
+		if err := w.fs.Remove(filepath.Join(w.dir, name)); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
@@ -409,7 +403,7 @@ func (w *writer) todos() error {
 	}
 	path := filepath.Join(w.dir, todosFile)
 	// リスト全体を置き換えるが、cwd と repo の鍵は前の記録から引き継いで setCWD の規則に掛ける。
-	prev := readTodos(path)
+	prev := readTodos(w.fs, path)
 	list := record.TodoList{SessionID: w.in.SessionID, CWD: prev.CWD, Repo: prev.Repo, Todos: input.Todos, UpdatedAt: w.now}
 	w.setCWD(&list.CWD, &list.Repo)
 	if list.Todos == nil {
@@ -418,7 +412,7 @@ func (w *writer) todos() error {
 	if w.needKey {
 		return errNeedKey
 	}
-	if err := statefile.WriteJSONAtomic(path, ".todos.*", list); err != nil {
+	if err := statefile.WriteJSONAtomic(w.fs, path, ".todos.*", list); err != nil {
 		return err
 	}
 	w.written = len(list.Todos)
@@ -444,7 +438,7 @@ func (w *writer) read(id string) (record.Task, bool) {
 	if err != nil {
 		return record.Task{}, false
 	}
-	return readTask(path)
+	return readTask(w.fs, path)
 }
 
 func (w *writer) write(t record.Task) error {
@@ -455,7 +449,7 @@ func (w *writer) write(t record.Task) error {
 	if err != nil {
 		return err
 	}
-	if err := statefile.WriteJSONAtomic(path, ".task.*", t); err != nil {
+	if err := statefile.WriteJSONAtomic(w.fs, path, ".task.*", t); err != nil {
 		return err
 	}
 	w.written++
@@ -472,10 +466,10 @@ func (w *writer) remove(id string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+	if err := afero.WriteFile(w.fs, mark, nil, 0o600); err != nil {
 		return fmt.Errorf("墓標を置けない: %w", err)
 	}
-	if err := os.Remove(path); err != nil {
+	if err := w.fs.Remove(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -499,13 +493,13 @@ func (w *writer) deleted(id string) bool {
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(path)
+	_, err = w.fs.Stat(path)
 	return err == nil
 }
 
 // taskFiles は dir のタスクのファイル名 (todos.json と書きかけの一時ファイルを除く *.json)。
-func taskFiles(dir string) []string {
-	entries, err := os.ReadDir(dir)
+func taskFiles(fsys statefs.FS, dir string) []string {
+	entries, err := afero.ReadDir(fsys, dir)
 	if err != nil {
 		return nil
 	}
@@ -520,8 +514,8 @@ func taskFiles(dir string) []string {
 	return names
 }
 
-func readTask(path string) (record.Task, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- tasks/ 配下の検証済みのパス
+func readTask(fsys statefs.FS, path string) (record.Task, bool) {
+	data, err := afero.ReadFile(fsys, path)
 	if err != nil {
 		return record.Task{}, false
 	}

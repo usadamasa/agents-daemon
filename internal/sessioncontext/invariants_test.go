@@ -14,7 +14,7 @@ func TestListMultiplexerBlocks_最新の記録を書いた順に依らず選ぶ(
 	blocks := []string{"block:1", "block:2", "block:3"}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		type rec struct {
 			sid   string
 			block string

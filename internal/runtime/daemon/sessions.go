@@ -13,8 +13,8 @@ import (
 
 // attachClaudeConfigDir は Claude Code の設定ディレクトリから読むもの (セッションの登録簿、transcript) を配線する。
 func (r *daemonRuntime) attachClaudeConfigDir(dir string) {
-	r.claudeSessions = claudesessions.New(dir)
-	r.transcripts = transcript.New(dir)
+	r.claudeSessions = claudesessions.NewFS(r.fs, dir)
+	r.transcripts = transcript.NewFS(r.fs, dir)
 }
 
 // observeSessions は tick で見えたセッションを、pane が見えている間進める記録 (台帳、作業の記録、未完了のタスク、辺) へ反映する。

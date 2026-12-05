@@ -4,7 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
+
+// osFS は statefile のテストが使う FS。書きかけを読ませない原子性は実際のファイルシステムで確かめる。
+var osFS = statefs.OS()
 
 func TestValidSessionID(t *testing.T) {
 	for _, ok := range []string{"sess-1", "0f8e2a4c-1b3d-4e5f-8a9b-0c1d2e3f4a5b", "a.b_c"} {
@@ -44,7 +49,7 @@ func TestSessionPath(t *testing.T) {
 func TestReadJSON(t *testing.T) {
 	t.Run("ファイルが無ければ (false, nil) で v に触らない", func(t *testing.T) {
 		v := map[string]int{"keep": 1}
-		found, err := ReadJSON(filepath.Join(t.TempDir(), "missing.json"), &v)
+		found, err := ReadJSON(osFS, filepath.Join(t.TempDir(), "missing.json"), &v)
 		if found || err != nil {
 			t.Errorf("ReadJSON() = %v, %v, want false, nil", found, err)
 		}
@@ -59,7 +64,7 @@ func TestReadJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		var v map[string]int
-		found, err := ReadJSON(path, &v)
+		found, err := ReadJSON(osFS, path, &v)
 		if !found || err != nil || v["a"] != 1 {
 			t.Errorf("ReadJSON() = %v, %v, v = %v, want true, nil, {a:1}", found, err, v)
 		}
@@ -71,7 +76,7 @@ func TestReadJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		var v map[string]int
-		if _, err := ReadJSON(path, &v); err == nil {
+		if _, err := ReadJSON(osFS, path, &v); err == nil {
 			t.Error("ReadJSON() error = nil, want error")
 		}
 	})
@@ -81,7 +86,7 @@ func TestWriteJSONAtomic(t *testing.T) {
 	t.Run("親ディレクトリを作り、JSON 1 行と改行を書く。一時ファイルは残らない", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "sub")
 		path := filepath.Join(dir, "x.json")
-		if err := WriteJSONAtomic(path, ".x.*", map[string]int{"a": 1}); err != nil {
+		if err := WriteJSONAtomic(osFS, path, ".x.*", map[string]int{"a": 1}); err != nil {
 			t.Fatalf("WriteJSONAtomic() error = %v", err)
 		}
 		got, err := os.ReadFile(path)
@@ -101,7 +106,7 @@ func TestWriteJSONAtomic(t *testing.T) {
 	})
 
 	t.Run("JSON にできない値はエラー", func(t *testing.T) {
-		if err := WriteJSONAtomic(filepath.Join(t.TempDir(), "x.json"), ".x.*", make(chan int)); err == nil {
+		if err := WriteJSONAtomic(osFS, filepath.Join(t.TempDir(), "x.json"), ".x.*", make(chan int)); err == nil {
 			t.Error("WriteJSONAtomic() error = nil, want error")
 		}
 	})

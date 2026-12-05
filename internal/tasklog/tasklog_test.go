@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 )
 
@@ -23,6 +26,11 @@ func fixture(t *testing.T, name string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// memStore はメモリ上の FS に置く Store。
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
 }
 
 func ingest(t *testing.T, s Store, names ...string) {
@@ -49,7 +57,7 @@ func byID(t *testing.T, s Store) map[string]record.Task {
 
 // 実測の入力の流れ (作成 2 件、blockedBy の追加、in_progress、completed) を書いて、List で読み戻す。
 func TestIngest_realHookInputs(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta", "task-update-blocked-by", "task-update-in-progress", "task-update-completed")
 
 	got := byID(t, s)
@@ -73,7 +81,7 @@ func TestIngest_realHookInputs(t *testing.T) {
 
 // TaskList の結果で全件を同期し直す。完了した blocker は blockedBy から外れる (実測)。
 func TestIngest_taskListResyncs(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta", "task-update-blocked-by", "task-list")
 
 	got := byID(t, s)
@@ -91,7 +99,7 @@ func TestIngest_taskListResyncs(t *testing.T) {
 
 // hook を入れる前に作られたタスクも、TaskList で記録に入り、一覧から消えたものは記録から消える。
 func TestIngest_taskListAddsAndRemoves(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta")
 	input := withTool(t, fixture(t, "task-list"), "TaskList", nil,
 		map[string]any{"tasks": []map[string]any{{"id": "2", "subject": "beta", "status": "in_progress", "blockedBy": []string{}}, {"id": "7", "subject": "before hook", "status": "pending", "blockedBy": []string{}}}})
@@ -121,7 +129,7 @@ func TestIngest_taskListAddsAndRemoves(t *testing.T) {
 // TaskList の一覧を取った後に TaskCreate が書いた記録 (一覧の最大の id より大きい id) は、後から動いた TaskList の hook が
 // 消さない (models/handoff の TaskLog)。一覧より小さい id で一覧に無い記録は、消えたタスクなので消す。
 func TestIngest_taskListKeepsRecordsCreatedAfterListing(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta")
 	created := withTool(t, fixture(t, "task-create-alpha"), "TaskCreate", map[string]any{"subject": "gamma", "description": "一覧の後に作った"}, map[string]any{"task": map[string]any{"id": "3", "subject": "gamma"}})
 	if _, err := s.Ingest(created, t0); err != nil {
@@ -201,7 +209,7 @@ func TestIngest_updateCases(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			s := New(t.TempDir())
+			s := memStore()
 			ingest(t, s, "task-create-alpha")
 			res, err := s.Ingest(withTool(t, fixture(t, "task-update-completed"), "TaskUpdate", tc.input, tc.resp), t0)
 			if err != nil {
@@ -216,7 +224,7 @@ func TestIngest_updateCases(t *testing.T) {
 }
 
 func TestIngest_todoWrite(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	todos := []map[string]any{{"content": "a", "status": "completed", "activeForm": "doing a"}, {"content": "b", "status": "pending", "activeForm": "doing b"}}
 	input := withTool(t, fixture(t, "task-list"), "TodoWrite", map[string]any{"todos": todos}, map[string]any{"oldTodos": []any{}, "newTodos": todos})
 	res, err := s.Ingest(input, t0)
@@ -227,7 +235,7 @@ func TestIngest_todoWrite(t *testing.T) {
 	if res.Tool != "TodoWrite" || res.Written != 2 || res.Removed != 0 {
 		t.Errorf("Result = %+v", res)
 	}
-	data, err := os.ReadFile(filepath.Join(s.Dir, fixtureSession, "todos.json"))
+	data, err := afero.ReadFile(s.FS, filepath.Join(s.Dir, fixtureSession, "todos.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +250,7 @@ func TestIngest_todoWrite(t *testing.T) {
 }
 
 func TestIngest_ignoresOtherToolsAndBadIDs(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	res, err := s.Ingest(withTool(t, fixture(t, "task-list"), "Bash", map[string]any{"command": "ls"}, map[string]any{}), t0)
 	if err != nil {
 		t.Errorf("Task 系でないツールでエラー: %v", err)
@@ -251,7 +259,7 @@ func TestIngest_ignoresOtherToolsAndBadIDs(t *testing.T) {
 	if res != (Result{}) {
 		t.Errorf("Task 系でないツールの Result = %+v", res)
 	}
-	if _, err := os.Stat(s.Dir); err == nil {
+	if _, err := s.FS.Stat(s.Dir); err == nil {
 		t.Errorf("Task 系でないツールで何かを書いた")
 	}
 
@@ -272,9 +280,9 @@ func TestIngest_ignoresOtherToolsAndBadIDs(t *testing.T) {
 
 // タスクはセッションごとのディレクトリに置く。
 func TestIngest_layout(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha")
-	if _, err := os.Stat(filepath.Join(s.Dir, fixtureSession, "1.json")); err != nil {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, fixtureSession, "1.json")); err != nil {
 		t.Errorf("tasks/<session_id>/<task_id>.json に置いていない: %v", err)
 	}
 }
@@ -315,7 +323,7 @@ func withSession(t *testing.T, base []byte, sessionID string) []byte {
 }
 
 func TestListTodos(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	todos := []map[string]any{{"content": "a", "status": "in_progress", "activeForm": "doing a"}}
 	input := withTool(t, fixture(t, "task-list"), "TodoWrite", map[string]any{"todos": todos}, map[string]any{})
 	if _, err := s.Ingest(input, t0); err != nil {

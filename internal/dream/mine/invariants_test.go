@@ -4,15 +4,18 @@ import (
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // 同じ memory の candidate の ID は、ほかの memory が増えて mine を再実行しても変わらない。
@@ -231,20 +234,21 @@ func TestRun_絶対パスとcanonical_nameのprojectで同じ材料を読む(t *
 			}
 			return c
 		}, abs)
-		stateDir := t.TempDir()
+		fsys := statefsmem.New()
+		stateDir := "/state"
 		claudeDir := t.TempDir()
-		if _, err := record.Write(stateDir, []record.Record{{
+		if _, err := record.Write(fsys, stateDir, []record.Record{{
 			SessionID: "s1", TSStart: "2026-11-20T10:00:00Z", CWD: abs, CWDProject: canonical,
 			SkillsInvoked: []string{"notes"}, NMessages: 2,
 		}}); err != nil {
 			t.Fatal(err)
 		}
 		writeTestFile(t, filepath.Join(claudeDir, "skills", "notes", "SKILL.md"), "# notes\n\nメモの書き方\n")
-		writeTestFile(t, filepath.Join(claudeDir, "projects", canonical, "memory", "feedback_notes.md"),
+		writeMemFile(t, fsys, filepath.Join(claudeDir, "projects", canonical, "memory", "feedback_notes.md"),
 			"---\nname: feedback-notes-style\ndescription: notes の書き方\nmetadata:\n  type: feedback\n---\n\n見出しは短くする\n")
 		var sums []Summary
 		for _, project := range []string{abs, canonical} {
-			sum, err := Run(Opts{Project: project, StateDir: stateDir, ClaudeDir: claudeDir, Date: date})
+			sum, err := Run(Opts{FS: fsys, Project: project, StateDir: stateDir, ClaudeDir: claudeDir, Date: date})
 			if err != nil {
 				t.Fatalf("seed=%d project=%q: %v", seed, project, err)
 			}
@@ -257,10 +261,10 @@ func TestRun_絶対パスとcanonical_nameのprojectで同じ材料を読む(t *
 }
 
 // listTree は root 配下の全パスを返す。
-func listTree(t *testing.T, root string) map[string]bool {
+func listTree(t *testing.T, fsys statefs.FS, root string) map[string]bool {
 	t.Helper()
 	out := map[string]bool{}
-	err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+	err := afero.Walk(fsys, root, func(p string, _ fs.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -290,22 +294,24 @@ func randomEscapingSegs(r *rand.Rand, ups int) string {
 func TestRun_projectとdateが何でもstateの外へ書かない(t *testing.T) {
 	check := func(t *testing.T, project, date string) {
 		t.Helper()
-		root := t.TempDir()
+		// mine が書くのは Opts.FS だけなので、FS の根から全体を見て root の外 (FS の根まで) にできたものも拾う。
+		fsys := statefsmem.New()
+		root := "/root"
 		base := filepath.Join(root, "l1", "l2", "l3", "l4")
 		stateDir := filepath.Join(base, "state")
 		memDir := filepath.Join(base, "mem")
 		for _, d := range []string{stateDir, memDir} {
-			if err := os.MkdirAll(d, 0o750); err != nil {
+			if err := fsys.MkdirAll(d, 0o750); err != nil {
 				t.Fatal(err)
 			}
 		}
-		before := listTree(t, root)
+		before := listTree(t, fsys, "/")
 		_, _ = Run(Opts{
-			Project: project, Date: date, StateDir: stateDir,
+			FS: fsys, Project: project, Date: date, StateDir: stateDir,
 			HarvestDir: filepath.Join(stateDir, "harvest"), MemoryDir: memDir,
 			SkillsDir: filepath.Join(base, "skills"), ClaudeDir: filepath.Join(base, "claude"),
 		})
-		for p := range listTree(t, root) {
+		for p := range listTree(t, fsys, "/") {
 			if before[p] {
 				continue
 			}

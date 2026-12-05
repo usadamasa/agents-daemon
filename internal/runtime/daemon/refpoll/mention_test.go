@@ -124,7 +124,7 @@ func TestRefresh_言及の題を引く(t *testing.T) {
 	if want := []string{"pr:o/r#1"}; !reflect.DeepEqual(remote.calls, want) {
 		t.Errorf("間隔の後の calls = %v, want %v", remote.calls, want)
 	}
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:a", "session:x>sid:a"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:a", "session:x>sid:a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
 	}
 }

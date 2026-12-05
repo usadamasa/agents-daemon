@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/dream"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // LoadForProject は harvest ディレクトリ配下の全 jsonl から、
@@ -16,27 +18,24 @@ import (
 //
 // 同じ session_id の record が 2 つの日付のファイルにあるとき (ts の無い record を日付の境目の前後で書いたとき) は、
 // 日付の新しいファイルの record を 1 件だけ返す。
-func LoadForProject(harvestDir, project string) ([]Record, error) {
+func LoadForProject(fsys statefs.FS, harvestDir, project string) ([]Record, error) {
 	var out []Record
 	index := map[string]int{}
-	err := filepath.WalkDir(harvestDir, func(path string, d fs.DirEntry, err error) error {
+	err := afero.Walk(fsys, harvestDir, func(path string, info fs.FileInfo, err error) error {
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return fs.SkipAll
-			}
 			return err
 		}
-		if d.IsDir() {
+		if info.IsDir() {
 			return nil
 		}
 		if filepath.Ext(path) != ".jsonl" {
 			return nil
 		}
-		recs, err := readProjectFile(path, project)
+		recs, err := readProjectFile(fsys, path, project)
 		if err != nil {
 			return err
 		}
-		// WalkDir は名前の順 (YYYY-MM-DD の昇順) に回るので、後に読んだ record で置き換える。
+		// Walk は名前の順 (YYYY-MM-DD の昇順) に回るので、後に読んだ record で置き換える。
 		for _, rec := range recs {
 			if i, ok := index[rec.SessionID]; ok {
 				out[i] = rec
@@ -54,8 +53,8 @@ func LoadForProject(harvestDir, project string) ([]Record, error) {
 }
 
 // readProjectFile は 1 つの harvest jsonl から project 一致 record を返す。
-func readProjectFile(path, project string) ([]Record, error) {
-	f, err := os.Open(path) // #nosec G304 -- CLI: パスは WalkDir 由来
+func readProjectFile(fsys statefs.FS, path, project string) ([]Record, error) {
+	f, err := fsys.Open(path)
 	if err != nil {
 		return nil, err
 	}

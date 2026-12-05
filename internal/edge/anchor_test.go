@@ -29,7 +29,7 @@ func refsOf(t *testing.T, s Store) map[[2]string]Edge {
 // 渡す側が pr → task だけを書いた PR から、PR を出したセッションへの辺を導いた印付きで書く (#487)。PR が済まないと
 // セッションの作業を終えられない向き。PR の端点の cwd は、PR が出ている辺の端点から写す。note は端点の番号に揃える。
 func TestAnchor_PRからセッションへ導く(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#92", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "PR #92 のマージの後", testNow)
 
 	e, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#92")
@@ -55,7 +55,7 @@ func TestAnchor_PRからセッションへ導く(t *testing.T) {
 
 // 辺に出ていない PR には導かない。
 func TestAnchor_辺に無いPRには導かない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#2"); ok {
@@ -70,7 +70,7 @@ func TestAnchor_辺に無いPRには導かない(t *testing.T) {
 // (models/prlink の NoDaemonLoop)。
 func TestAnchor_PRより前にあるセッションには導かない(t *testing.T) {
 	for _, before := range []string{"task:A/2", "sid:A"} {
-		s := New(t.TempDir())
+		s := memStore()
 		mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 		mustAdd(t, s, Endpoint{Ref: before, CWD: "/a"}, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, "", testNow)
 		if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); ok {
@@ -82,7 +82,7 @@ func TestAnchor_PRより前にあるセッションには導かない(t *testing
 // セッションが自分の PR のマージを待つ辺 (pr → そのセッションのタスク) は導く辺と同じ向きで輪にならないので、
 // 導く (マージの掃除でその辺が消えても、PR はセッションにつながったまま残る。models/prlink の PRKept)。
 func TestAnchor_自分のPRを待つセッションにも導く(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/a"}, Endpoint{Ref: "task:A/2", CWD: "/a"}, "", testNow)
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
 		t.Error("pr → task:A/2 がある A に導かなかった")
@@ -92,7 +92,7 @@ func TestAnchor_自分のPRを待つセッションにも導く(t *testing.T) {
 // 人が書いた同じ組の辺 (pr → sid:A) には、導いた印を付け直す。掃除が消さない辺にする (models/prlink の PRKept)。
 // 人の書いた note は残す。
 func TestAnchor_人が書いた同じ組には導いた印を付ける(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "sid:A", CWD: "/a"}, "人が書いた", testNow)
 
 	e, ok := mustAnchor(t, s, "A", "/a", "pr:O/R#1")
@@ -111,7 +111,7 @@ func TestAnchor_人が書いた同じ組には導いた印を付ける(t *testin
 // 導いた後にセッションが PR の before にある辺を書いたら、導いた辺を消す。人が書いた pr → sid は消さない
 // (models/prlink の LoopResolved)。
 func TestAnchor_PRより前にある形になったら導いた辺を消す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
 		t.Fatal("導かなかった")
@@ -144,7 +144,7 @@ func TestAnchor_PRより前にある形になったら導いた辺を消す(t *t
 
 // 導いた辺を人が同じ参照の組で書き直しても、導いた印は残る (掃除が消さない辺のまま)。note は書き直す。
 func TestAnchor_人が書き直しても導いた印は残る(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
 		t.Fatal("導かなかった")
@@ -157,7 +157,7 @@ func TestAnchor_人が書き直しても導いた印は残る(t *testing.T) {
 
 // 参照の形が違うものは導かない (エラー)。
 func TestAnchor_不正な参照(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	for _, c := range []struct{ sessionID, cwd, pr string }{
 		{"", "/a", "pr:o/r#1"},
 		{"A", "a", "pr:o/r#1"},
@@ -173,7 +173,7 @@ func TestAnchor_不正な参照(t *testing.T) {
 // AnchorAlone は辺に出ていない PR からも、出したセッションへの辺を導いた印付きで書く (#610)。PR の端点の
 // cwd と repo は写す元の辺が無いので、セッションのものにする。2 回目は書かない。
 func TestAnchorAlone_辺に出ていないPRから導く(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	e, ok, err := s.AnchorAlone("A", "/a/.claude/worktrees/x", "/a", "pr:o/r#7", testNow)
 	if err != nil || !ok {
 		t.Fatalf("AnchorAlone() = %v, %v", ok, err)
@@ -191,7 +191,7 @@ func TestAnchorAlone_辺に出ていないPRから導く(t *testing.T) {
 
 // AnchorAlone も、PR の before にあるセッションと、人が外した組には導かない (NoDaemonLoop、NoRederive)。
 func TestAnchorAlone_輪になる形と外した組には導かない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "task:A/2", CWD: "/a"}, Endpoint{Ref: "pr:o/r#1", CWD: "/a"}, "", testNow)
 	if _, ok, err := s.AnchorAlone("A", "/a", "", "pr:o/r#1", testNow); ok || err != nil {
 		t.Errorf("PR の before にある A に導いた: %v, %v", ok, err)
@@ -207,7 +207,7 @@ func TestAnchorAlone_輪になる形と外した組には導かない(t *testing
 // Decline で記録した組は、辺が無くても導かない。RemoveByEndpoint は記録しない (終了したセッションを外した後に
 // resume したセッションの辺は導き直す、#484)。
 func TestDecline_記録した組には導かない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if _, ok, err := s.AnchorAlone("A", "/a", "", "pr:o/r#1", testNow); !ok || err != nil {
 		t.Fatalf("AnchorAlone() = %v, %v", ok, err)
 	}
@@ -230,7 +230,7 @@ func TestDecline_記録した組には導かない(t *testing.T) {
 
 // DismissPR は、消した辺の after のセッションとの組も記録する。
 func TestDismissPR_消した辺のセッションの組を記録する(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if _, ok, err := s.AnchorAlone("A", "/a", "", "pr:o/r#1", testNow); !ok || err != nil {
 		t.Fatalf("AnchorAlone() = %v, %v", ok, err)
 	}
@@ -246,7 +246,7 @@ func TestDismissPR_消した辺のセッションの組を記録する(t *testin
 // 導いた辺の PR を、別の綴り (owner/repo の大文字小文字違い) の辺が待っても、同じ PR として導いた辺ありと見て
 // 導き直さない。GitHub の owner/repo は大文字小文字を区別しない。
 func TestAnchor_綴りの違う同じPRには導き直さない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if _, ok, err := s.AnchorAlone("A", "/a", "", "pr:o/r#1", testNow); !ok || err != nil {
 		t.Fatalf("AnchorAlone() = %v, %v", ok, err)
 	}
@@ -262,7 +262,7 @@ func TestAnchor_綴りの違う同じPRには導き直さない(t *testing.T) {
 // 記録の repo の鍵を渡されたら、セッションの端点 (after) の repo はそれにする。worktree が消えた cwd から求め直すと、
 // 鍵が worktree のパスになる (#606)。
 func TestAnchor_渡したrepoの鍵をセッションの端点に使う(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#5", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 
 	gone := "/nonexistent/repo/.claude/worktrees/x"

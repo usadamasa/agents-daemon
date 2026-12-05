@@ -18,8 +18,11 @@ import (
 	"sort"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Retention は見えなくなったセッションを残す期間。消すのは daemon の housekeeping (Prune) で、mtime で判定する。
@@ -48,14 +51,21 @@ type Seen struct {
 
 // Store は sessions/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
-	// repoKey は cwd の repo の鍵を求める (テストが git を起こさずに差し替える継ぎ目)。
-	repoKey func(cwd string) string
+	// RepoKey は cwd の repo の鍵を求める。New と NewFS は git で求める gitrepo.RepoKey を置き、テストは git を
+	// 起こさない関数に差し替える。
+	RepoKey func(cwd string) string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "sessions"), repoKey: gitrepo.RepoKey}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "sessions"), RepoKey: gitrepo.RepoKey}
 }
 
 // Observe は見えたセッションを書く。既にあれば first_seen を残し、last_seen を now まで進める。名前は空でなければ
@@ -64,7 +74,7 @@ func (s Store) Observe(seen []Seen, now time.Time) error {
 	if s.Dir == "" {
 		return errors.New("sessions の置き場所が無い")
 	}
-	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+	if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil {
 		return fmt.Errorf("sessions の作成に失敗: %w", err)
 	}
 	var errs []error
@@ -74,12 +84,12 @@ func (s Store) Observe(seen []Seen, now time.Time) error {
 			continue
 		}
 		path := filepath.Join(s.Dir, x.SessionID+".json")
-		rec, found := read(path)
+		rec, found := s.read(path)
 		if !found {
 			rec = Session{SessionID: x.SessionID, FirstSeen: now}
 		}
 		if !found || rec.CWD != x.CWD || rec.Repo == "" {
-			rec.CWD, rec.Repo = x.CWD, s.repoKey(x.CWD)
+			rec.CWD, rec.Repo = x.CWD, s.RepoKey(x.CWD)
 		}
 		if x.Name != "" {
 			rec.Name = x.Name
@@ -88,7 +98,7 @@ func (s Store) Observe(seen []Seen, now time.Time) error {
 		if now.After(rec.LastSeen) {
 			rec.LastSeen = now
 		}
-		if err := statefile.WriteJSONAtomic(path, ".session.*", rec); err != nil {
+		if err := statefile.WriteJSONAtomic(s.FS, path, ".session.*", rec); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -100,7 +110,7 @@ func (s Store) List() ([]Session, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -113,7 +123,7 @@ func (s Store) List() ([]Session, error) {
 		if e.IsDir() || name[0] == '.' || filepath.Ext(name) != ".json" {
 			continue
 		}
-		if rec, ok := read(filepath.Join(s.Dir, name)); ok {
+		if rec, ok := s.read(filepath.Join(s.Dir, name)); ok {
 			out = append(out, rec)
 		}
 	}
@@ -123,7 +133,7 @@ func (s Store) List() ([]Session, error) {
 
 // Prune は Retention のあいだ見えなかったセッション (と消し損ねた一時ファイル) を mtime で消し、消した数を返す。
 func (s Store) Prune(now time.Time) (int, error) {
-	return statefile.PruneDir(s.Dir, now.Add(-Retention))
+	return statefile.PruneDir(s.FS, s.Dir, now.Add(-Retention))
 }
 
 // Pick は session:<名前> の端点を結びつけるセッションを選ぶ。候補は名前が一致し、辺を書いた時刻 createdAt に
@@ -162,8 +172,8 @@ func Pick(sessions []Session, name string, createdAt time.Time) (sessionID strin
 	}
 }
 
-func read(path string) (Session, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- sessions/ 配下の検証済みのパス
+func (s Store) read(path string) (Session, bool) {
+	data, err := afero.ReadFile(s.FS, path)
 	if err != nil {
 		return Session{}, false
 	}

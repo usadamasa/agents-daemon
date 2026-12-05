@@ -29,7 +29,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 const (
@@ -40,12 +43,13 @@ const (
 
 // Ledger は台帳のディレクトリ (cost/)。ゼロ値 (Dir が空) は何も書かず、合算はゼロを返す。
 type Ledger struct {
+	FS  statefs.FS
 	Dir string
 }
 
-// New は XDG state ディレクトリ (apppath.Paths.StateDir) から台帳の置き場を導出する。
-func New(stateDir string) Ledger {
-	return Ledger{Dir: filepath.Join(stateDir, "cost")}
+// NewFS は fsys の上の XDG state ディレクトリ (apppath.Paths.StateDir) から台帳の置き場を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Ledger {
+	return Ledger{FS: fsys, Dir: filepath.Join(stateDir, "cost")}
 }
 
 // record は <YYYY-MM-DD>/<session_id>.json の生の形。
@@ -88,7 +92,7 @@ func (l Ledger) Record(sessionID string, totalUSD float64, now time.Time) error 
 	path := filepath.Join(l.Dir, day, sessionID+".json")
 
 	rec := record{SessionID: sessionID, TotalUSD: totalUSD}
-	prev, ok := readRecord(path)
+	prev, ok := l.readRecord(path)
 	if ok && prev.TotalUSD == totalUSD {
 		return nil
 	}
@@ -110,7 +114,7 @@ func (l Ledger) Record(sessionID string, totalUSD float64, now time.Time) error 
 		}
 	}
 	rec.CarriedUSD = clampCarried(carried, totalUSD)
-	return statefile.WriteJSONAtomic(path, ".cost.*", rec)
+	return statefile.WriteJSONAtomic(l.FS, path, ".cost.*", rec)
 }
 
 // previousTotal はほかの日の記録からこれまでに計上した額を見積もる。累計は減らないので、最も大きい累計が
@@ -154,7 +158,7 @@ func (l Ledger) otherRecords(sessionID, day string) ([]dayRecord, error) {
 		if d == day {
 			continue
 		}
-		if r, ok := readRecord(filepath.Join(l.Dir, d, sessionID+".json")); ok {
+		if r, ok := l.readRecord(filepath.Join(l.Dir, d, sessionID+".json")); ok {
 			out = append(out, dayRecord{day: d, rec: r})
 		}
 	}
@@ -175,7 +179,7 @@ func (l Ledger) Sum(now time.Time) (Spend, error) {
 		if !strings.HasPrefix(d, month) {
 			continue
 		}
-		v, err := sumDay(filepath.Join(l.Dir, d))
+		v, err := l.sumDay(filepath.Join(l.Dir, d))
 		if err != nil {
 			return spend, err
 		}
@@ -188,8 +192,8 @@ func (l Ledger) Sum(now time.Time) (Spend, error) {
 }
 
 // sumDay は 1 日分のディレクトリにある全セッションの spent を足す。
-func sumDay(dir string) (float64, error) {
-	entries, err := os.ReadDir(dir)
+func (l Ledger) sumDay(dir string) (float64, error) {
+	entries, err := afero.ReadDir(l.FS, dir)
 	if err != nil {
 		return 0, fmt.Errorf("%s の走査に失敗: %w", dir, err)
 	}
@@ -198,7 +202,7 @@ func sumDay(dir string) (float64, error) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		if r, ok := readRecord(filepath.Join(dir, entry.Name())); ok {
+		if r, ok := l.readRecord(filepath.Join(dir, entry.Name())); ok {
 			sum += r.spent()
 		}
 	}
@@ -210,7 +214,7 @@ func (l Ledger) days() ([]string, error) {
 	if l.Dir == "" {
 		return nil, nil
 	}
-	entries, err := os.ReadDir(l.Dir)
+	entries, err := afero.ReadDir(l.FS, l.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -242,7 +246,7 @@ func (l Ledger) prune(now time.Time) error {
 		if d >= cutoff {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(l.Dir, d)); err != nil {
+		if err := l.FS.RemoveAll(filepath.Join(l.Dir, d)); err != nil {
 			return fmt.Errorf("%s の削除に失敗: %w", d, err)
 		}
 	}
@@ -250,8 +254,8 @@ func (l Ledger) prune(now time.Time) error {
 }
 
 // readRecord は記録を読む。無い・壊れているなら false。
-func readRecord(path string) (record, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- 呼び出し元が session ID を検証済みのパスを渡す
+func (l Ledger) readRecord(path string) (record, bool) {
+	data, err := afero.ReadFile(l.FS, path)
 	if err != nil {
 		return record{}, false
 	}

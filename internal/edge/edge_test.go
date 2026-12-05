@@ -1,14 +1,23 @@
 package edge
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 var testNow = time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+
+// memStore はメモリ上の FS に置き、git を起こさない Store。テストの cwd はどれも git の外なので、鍵は
+// gitrepo.RepoKey と同じく cwd そのもの。
+func memStore() Store {
+	s := NewFS(statefsmem.New(), "/state")
+	s.RepoKey = func(cwd string) string { return cwd }
+	return s
+}
 
 func mustAdd(t *testing.T, s Store, before, after Endpoint, note string, now time.Time) Added {
 	t.Helper()
@@ -21,14 +30,14 @@ func mustAdd(t *testing.T, s Store, before, after Endpoint, note string, now tim
 
 // 辺は edges/<id>.json に 1 本 1 ファイルで書かれ、端点の repo は cwd の repo の鍵になる。
 func TestAdd_writesOneFilePerEdge(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	added := mustAdd(t, s, Endpoint{Ref: "session:ad-134", CWD: "/home/a"}, Endpoint{Ref: "issue:usadamasa/agents-daemon#135", CWD: "/home/b"}, "段 4 の後", testNow)
 
 	e := added.Edge
 	if !added.Created || e.Before.Ref != "session:ad-134" || e.Before.Repo != "/home/a" || e.Before.CWD != "/home/a" || e.After.Repo != "/home/b" || e.Note != "段 4 の後" || !e.CreatedAt.Equal(testNow) {
 		t.Errorf("added = %+v", added)
 	}
-	if _, err := os.Stat(filepath.Join(s.Dir, e.ID+".json")); err != nil {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, e.ID+".json")); err != nil {
 		t.Errorf("ファイルが無い: %v", err)
 	}
 }
@@ -36,7 +45,7 @@ func TestAdd_writesOneFilePerEdge(t *testing.T) {
 // 同じ辺 (before と after の参照が同じ) の二重登録は同じファイルを書き直すだけで、辺は増えない。
 // created_at は最初の登録のまま、note と repo は後から書いた側になる。
 func TestAdd_sameEdgeIsIdempotent(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	first := mustAdd(t, s, Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "session:b", CWD: "/home/b"}, "", testNow)
 	later := testNow.Add(time.Hour)
 	second := mustAdd(t, s, Endpoint{Ref: " session:a ", CWD: "/home/a"}, Endpoint{Ref: "session:b", CWD: "/home/c"}, "補足", later)
@@ -57,7 +66,7 @@ func TestAdd_sameEdgeIsIdempotent(t *testing.T) {
 }
 
 func TestAdd_invalidRefs(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ok := Endpoint{Ref: "session:a", CWD: "/home/a"}
 	for name, sp := range map[string]Endpoint{
 		"種類が無い":           {Ref: "a", CWD: "/home/a"},
@@ -98,12 +107,12 @@ func TestAdd_invalidRefs(t *testing.T) {
 
 // Add が拒む同じセッションの task と sid: の辺でも、拒む前に書かれた記録は Remove で消せる。
 func TestRemove_ownSessionTask(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	before, after := Endpoint{Ref: "task:s1/3", CWD: "/home/a"}, Endpoint{Ref: "sid:s1", CWD: "/home/a"}
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+	if err := s.FS.MkdirAll(s.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := write(s.Dir, Edge{ID: edgeID(before.Ref, after.Ref), Before: before, After: after, CreatedAt: testNow}); err != nil {
+	if err := s.write(s.Dir, Edge{ID: edgeID(before.Ref, after.Ref), Before: before, After: after, CreatedAt: testNow}); err != nil {
 		t.Fatal(err)
 	}
 	removed, err := s.Remove(before, after)
@@ -114,7 +123,7 @@ func TestRemove_ownSessionTask(t *testing.T) {
 
 // Remove は同じ両端の辺を消す。無い辺を消しても失敗しない (二重に消しても害が無い)。
 func TestRemove(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	before, after := Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "session:b", CWD: "/home/b"}
 	added := mustAdd(t, s, before, after, "", testNow)
 
@@ -133,7 +142,7 @@ func TestRemove(t *testing.T) {
 
 // RemoveByEndpoint は今の参照がどちらかの端点に一致する辺だけを消し、消した辺を返す。無ければ空で失敗しない。
 func TestRemoveByEndpoint(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	dead := Endpoint{Ref: "sid:dead", CWD: "/home/a"}
 	asBefore := mustAdd(t, s, dead, Endpoint{Ref: "pr:o/r#1", CWD: "/home/b"}, "", testNow).Edge
 	asAfter := mustAdd(t, s, Endpoint{Ref: "sid:peer", CWD: "/home/b"}, dead, "", testNow).Edge
@@ -160,7 +169,7 @@ func TestRemoveByEndpoint(t *testing.T) {
 
 // Find は repo (どちらかの端点) と参照 (どちらかの端点) で絞り、登録の順に返す。該当なしは空の配列。
 func TestFind(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ab := mustAdd(t, s, Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "session:b", CWD: "/home/b"}, "", testNow).Edge
 	bc := mustAdd(t, s, Endpoint{Ref: "session:b", CWD: "/home/b"}, Endpoint{Ref: "session:c", CWD: "/home/c"}, "", testNow.Add(time.Minute)).Edge
 

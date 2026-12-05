@@ -13,7 +13,7 @@ func TestDismiss_removesTaskOfExitedSession(t *testing.T) {
 		{"task-create-alpha"},
 		{"task-create-alpha", "task-update-completed"},
 	} {
-		s := New(t.TempDir())
+		s := memStore()
 		ingest(t, s, names...)
 		updated := byID(t, s)["1"].UpdatedAt
 		var asked time.Time
@@ -38,7 +38,7 @@ func TestDismiss_removesTaskOfExitedSession(t *testing.T) {
 
 // セッションの終了を確かめられなければ記録を消さない (生きているセッションの記録を守る、LiveTaskKept)。
 func TestDismiss_keepsTaskWhenSessionMayBeLive(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha")
 	err := s.Dismiss(fixtureSession, "1", func(string, time.Time) error { return errors.New("pane で生きている") })
 	if err == nil || !strings.Contains(err.Error(), "pane で生きている") {
@@ -51,7 +51,7 @@ func TestDismiss_keepsTaskWhenSessionMayBeLive(t *testing.T) {
 
 // 記録の無いタスクと、ファイル名に使えない ID はエラーにし、exited を呼ばない。
 func TestDismiss_rejectsMissingTask(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha")
 	for _, id := range []string{"9", "../1"} {
 		err := s.Dismiss(fixtureSession, id, func(string, time.Time) error {

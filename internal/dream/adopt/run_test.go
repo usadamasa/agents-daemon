@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 func TestRun_RejectsUnhomedCandidate(t *testing.T) {
 	// unhomed は行き先が決まっていない候補｡branch を切る前に拒否する｡
-	dir := t.TempDir()
-	candFile := filepath.Join(dir, "candidates.jsonl")
+	fsys := statefsmem.New()
+	candFile := "/state/candidates.jsonl"
 	cands := []candidates.Candidate{
 		{
 			ID:         "dream-candidate-unhomed-feedback-random-001",
@@ -23,11 +24,12 @@ func TestRun_RejectsUnhomedCandidate(t *testing.T) {
 			Confidence: "unknown",
 		},
 	}
-	if err := candidates.Write(candFile, cands); err != nil {
+	if err := candidates.Write(fsys, candFile, cands); err != nil {
 		t.Fatalf("candidates.Write: %v", err)
 	}
 
 	_, err := Run(Opts{
+		FS:             fsys,
 		CandidateID:    cands[0].ID,
 		CandidatesFile: candFile,
 		DryRun:         true,
@@ -42,12 +44,13 @@ func TestRun_RejectsUnhomedCandidate(t *testing.T) {
 
 // --project は mine と同じく絶対パスも受け、canonical name に直してから candidates を引く (#703)。
 func TestRun_絶対パスの_projectでcandidatesを引く(t *testing.T) {
-	stateDir := t.TempDir()
+	fsys := statefsmem.New()
+	stateDir := "/state"
 	cand := candidates.Candidate{ID: "dream-candidate-x-001", Kind: "unhomed", MemoryPath: "/mem/x.md"}
-	if err := candidates.Write(candidates.Path(stateDir, "-tmp-fxproj", "2026-11-21"), []candidates.Candidate{cand}); err != nil {
+	if err := candidates.Write(fsys, candidates.Path(stateDir, "-tmp-fxproj", "2026-11-21"), []candidates.Candidate{cand}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Run(Opts{CandidateID: cand.ID, Project: "/tmp/fxproj", Date: "2026-11-21", StateDir: stateDir, DryRun: true})
+	_, err := Run(Opts{FS: fsys, CandidateID: cand.ID, Project: "/tmp/fxproj", Date: "2026-11-21", StateDir: stateDir, DryRun: true})
 	// 候補を引けたら unhomed で拒まれる。引けなければ読み込みの失敗になる。
 	if err == nil || !strings.Contains(err.Error(), "行き先未定") {
 		t.Fatalf("絶対パスの --project で候補を引けていない: %v", err)
@@ -64,7 +67,9 @@ func TestRun_ReturnsPlan(t *testing.T) {
 	if err := os.WriteFile(skill, []byte("# skill\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	candFile := filepath.Join(t.TempDir(), "candidates.jsonl")
+	// candidates は state なのでメモリ上に置く。skill と git の作業は OS で行う。
+	fsys := statefsmem.New()
+	candFile := "/state/candidates.jsonl"
 	cand := candidates.Candidate{
 		ID:              "dream-candidate-skill-body-x-001",
 		Kind:            candidates.KindSkillBody,
@@ -74,12 +79,12 @@ func TestRun_ReturnsPlan(t *testing.T) {
 		Confidence:      "high",
 		Diagnosis:       "memory の内容が skill に無い",
 	}
-	if err := candidates.Write(candFile, []candidates.Candidate{cand}); err != nil {
+	if err := candidates.Write(fsys, candFile, []candidates.Candidate{cand}); err != nil {
 		t.Fatal(err)
 	}
 
 	var stdout bytes.Buffer
-	plan, err := Run(Opts{CandidateID: cand.ID, CandidatesFile: candFile, Date: "2026-10-31", DryRun: true, Stdout: &stdout})
+	plan, err := Run(Opts{FS: fsys, CandidateID: cand.ID, CandidatesFile: candFile, Date: "2026-10-31", DryRun: true, Stdout: &stdout})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // dayLayout は rotate 済みファイル名に後置する日付の書式。
@@ -25,16 +29,22 @@ func RotatedPath(current, day string) string {
 // 書き始める。ファイル名を固定にしておくと tail -f や `logs` サブコマンドの
 // 参照先が日付で変わらない。
 type Logger struct {
+	fs   statefs.FS
 	path string
 	now  func() time.Time
 	day  string // 開いているファイルの最終書き込み日 (rotate の判定に使う)
-	file *os.File
+	file afero.File
 }
 
 // NewLogger は path へ書く Logger を作る。now はテストが日付境界を差し替え
 // られるように注入する (本番では time.Now を渡す)。
 func NewLogger(path string, now func() time.Time) *Logger {
-	return &Logger{path: path, now: now}
+	return NewLoggerFS(statefs.OS(), path, now)
+}
+
+// NewLoggerFS は fsys の上の path へ書く Logger を作る。
+func NewLoggerFS(fsys statefs.FS, path string, now func() time.Time) *Logger {
+	return &Logger{fs: fsys, path: path, now: now}
 }
 
 // ensureOpen は当日分として書けるファイルが開いていることを保証する。
@@ -67,7 +77,7 @@ func (l *Logger) ensureOpen() error {
 // adoptExistingDay は既存ファイルがあればそれを開き、mtime の日付を l.day に
 // 取り込む。無ければ何もしない (open が作る)。
 func (l *Logger) adoptExistingDay() error {
-	fi, err := os.Stat(l.path)
+	fi, err := l.fs.Stat(l.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -83,10 +93,10 @@ func (l *Logger) adoptExistingDay() error {
 
 // open はログファイルを追記モードで開く (無ければ作る)。
 func (l *Logger) open() error {
-	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
+	if err := l.fs.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
 		return fmt.Errorf("ログディレクトリの作成に失敗: %w", err)
 	}
-	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- 呼び出し元が固定パスを渡す
+	f, err := l.fs.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("ログファイルを開けません: %w", err)
 	}
@@ -103,10 +113,10 @@ func (l *Logger) open() error {
 // 現行の名前を消せるのは link に勝った Logger だけで、それまで新しい現行ファイルは作られないので、別の実体を消さない。
 func (l *Logger) rotate() {
 	target := RotatedPath(l.path, l.day)
-	if err := os.Link(l.path, target); err != nil {
+	if err := l.fs.Link(l.path, target); err != nil {
 		return
 	}
-	if err := os.Remove(l.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := l.fs.Remove(l.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return
 	}
 	_ = l.file.Close()
@@ -137,10 +147,10 @@ func (l *Logger) Close() error {
 // PruneRotated は current の rotate 済みファイル (<current>.YYYY-MM-DD) のうち、
 // mtime が now から maxAge より古いものを削除し、消した数を返す。現行ファイルと
 // 命名規則に合わないファイルは触らない。ディレクトリが無ければ (0, nil)。
-func PruneRotated(current string, now time.Time, maxAge time.Duration) (int, error) {
+func PruneRotated(fsys statefs.FS, current string, now time.Time, maxAge time.Duration) (int, error) {
 	dir := filepath.Dir(current)
 	prefix := filepath.Base(current) + "."
-	entries, err := os.ReadDir(dir)
+	entries, err := afero.ReadDir(fsys, dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil
@@ -155,14 +165,10 @@ func PruneRotated(current string, now time.Time, maxAge time.Duration) (int, err
 		if entry.IsDir() || !isRotatedName(name, prefix) {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
-			return removed, fmt.Errorf("%s の情報を取得できません: %w", name, err)
-		}
-		if !info.ModTime().Before(cutoff) {
+		if !entry.ModTime().Before(cutoff) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+		if err := fsys.Remove(filepath.Join(dir, name)); err != nil {
 			return removed, fmt.Errorf("%s の削除に失敗: %w", name, err)
 		}
 		removed++

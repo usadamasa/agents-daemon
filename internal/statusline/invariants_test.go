@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 const statuslineSeeds = 300
@@ -64,9 +65,11 @@ func TestRun_effortはstdinだけで決まりsettings_jsonに依らない(t *tes
 		getenv := func(k string) string {
 			return map[string]string{"HOME": home, "COLUMNS": "200"}[k]
 		}
+		// state はメモリ上に置く。settings.json は Run が OS から読まないことを確かめるので OS に置く。
+		fsys := statefsmem.New()
 		p := apppath.New(home, filepath.Join(home, "state"), "")
 		run := func() string {
-			out, _ := Run(strings.NewReader(string(stdin)), p, filepath.Join(home, ".claude"), getenv, renderNow)
+			out, _ := Run(strings.NewReader(string(stdin)), fsys, p, filepath.Join(home, ".claude"), getenv, renderNow)
 			return out
 		}
 

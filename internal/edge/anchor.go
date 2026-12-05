@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/ref"
 )
 
@@ -49,21 +48,21 @@ func (s Store) anchor(sessionID, cwd, repo, pr string, alone bool, now time.Time
 	var anchored Edge
 	var ok bool
 	err := s.locked(func(dir string) error {
-		source, manual, blocked := scanPR(readAll(dir), pr, sessionID)
+		source, manual, blocked := scanPR(s.readAll(dir), pr, sessionID)
 		if blocked || (source == nil && !alone) {
 			return nil
 		}
-		if skip, err := declined(dir, pr, session.Ref, now); skip || err != nil {
+		if skip, err := s.declined(dir, pr, session.Ref, now); skip || err != nil {
 			return err
 		}
 		if manual != nil {
 			manual.Derived = true
 			anchored, ok = *manual, true
-			return write(dir, anchored)
+			return s.write(dir, anchored)
 		}
 		session.Repo = repo
 		if repo == "" {
-			session.Repo = gitrepo.RepoKey(cwd)
+			session.Repo = s.RepoKey(cwd)
 		}
 		if source == nil {
 			source = &Endpoint{CWD: cwd, Repo: session.Repo}
@@ -77,7 +76,7 @@ func (s Store) anchor(sessionID, cwd, repo, pr string, alone bool, now time.Time
 			CreatedAt: now,
 		}
 		ok = true
-		return write(dir, anchored)
+		return s.write(dir, anchored)
 	})
 	if err != nil {
 		return Edge{}, false, err
@@ -114,12 +113,12 @@ func (s Store) Unanchor() ([]Edge, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	if _, err := os.Stat(s.Dir); errors.Is(err, os.ErrNotExist) {
+	if _, err := s.FS.Stat(s.Dir); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	var removed []Edge
 	err := s.locked(func(dir string) error {
-		edges := readAll(dir)
+		edges := s.readAll(dir)
 		precedes := map[[2]string]bool{}
 		for _, e := range edges {
 			precedes[[2]string{owner(e.Before.Ref), strings.ToLower(e.After.Ref)}] = true
@@ -130,7 +129,7 @@ func (s Store) Unanchor() ([]Edge, error) {
 			if !e.Derived || !isSID || !precedes[[2]string{sessionID, strings.ToLower(e.Before.Ref)}] {
 				continue
 			}
-			if err := os.Remove(filepath.Join(dir, e.ID+".json")); err != nil {
+			if err := s.FS.Remove(filepath.Join(dir, e.ID+".json")); err != nil {
 				if !errors.Is(err, os.ErrNotExist) {
 					errs = append(errs, err)
 				}

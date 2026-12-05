@@ -62,6 +62,11 @@ func eventLines(t *testing.T, stateDir string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return splitEventLines(data)
+}
+
+// splitEventLines は出来事のログの中身を行に分け、時刻を落とす。
+func splitEventLines(data []byte) []string {
 	var out []string
 	for line := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
 		_, rest, _ := strings.Cut(line, " ")

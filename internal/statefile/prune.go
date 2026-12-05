@@ -6,10 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-)
 
-// removeFile はテストが Remove の失敗と並行削除を差し込む継ぎ目。
-var removeFile = os.Remove
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+)
 
 // PruneDir は dir 直下の通常ファイルのうち mtime が cutoff 以前のものを消し、消した数を返す。
 // dir が空文字列 (ゼロ値の Store) または存在しない場合は何もしない。サブディレクトリは触らない。
@@ -21,11 +22,11 @@ var removeFile = os.Remove
 //
 // 走査のあとに別プロセスが消したファイル (ErrNotExist) は数えずに飛ばす。それ以外の失敗では
 // そこで止め、それまでに消した数を返す。
-func PruneDir(dir string, cutoff time.Time) (int, error) {
+func PruneDir(fsys statefs.FS, dir string, cutoff time.Time) (int, error) {
 	if dir == "" {
 		return 0, nil
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := afero.ReadDir(fsys, dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil
@@ -33,25 +34,15 @@ func PruneDir(dir string, cutoff time.Time) (int, error) {
 		return 0, fmt.Errorf("%s の走査に失敗: %w", dir, err)
 	}
 	removed := 0
-	for _, entry := range entries {
-		if entry.IsDir() {
+	for _, info := range entries {
+		if info.IsDir() || info.ModTime().After(cutoff) {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
+		if err := fsys.Remove(filepath.Join(dir, info.Name())); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			return removed, fmt.Errorf("%s の情報を取得できません: %w", entry.Name(), err)
-		}
-		if info.ModTime().After(cutoff) {
-			continue
-		}
-		if err := removeFile(filepath.Join(dir, entry.Name())); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return removed, fmt.Errorf("%s の削除に失敗: %w", entry.Name(), err)
+			return removed, fmt.Errorf("%s の削除に失敗: %w", info.Name(), err)
 		}
 		removed++
 	}

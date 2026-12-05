@@ -21,7 +21,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
@@ -148,7 +151,7 @@ func TestHandoff_不変条件を乱択の交錯で破らない(t *testing.T) {
 	}()
 	for seed := range handoffTraces {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		memos := make([]string, 1+r.IntN(3))
 		for i := range memos {
 			memos[i] = mustAdd(t, s, testRepo, aside("メモ "+strconv.Itoa(i)), source("s1", "")).ID
@@ -179,7 +182,7 @@ func TestHandoff_不変条件を乱択の交錯で破らない(t *testing.T) {
 			t.Fatalf("seed %d: %s", seed, msg)
 		}
 		for _, id := range memos {
-			item, ok := readItem(filepath.Join(s.Dir, id+".json"))
+			item, ok := s.readItem(filepath.Join(s.Dir, id+".json"))
 			if !ok {
 				t.Fatalf("seed %d: メモ %s を読めない", seed, id)
 			}
@@ -197,7 +200,7 @@ func TestAdd_置き直した組はどれもsourcesに残る(t *testing.T) {
 	titles := []string{"同じ メモ", "同じメモ", " 同じ  メモ ", "同じ メモ"}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		type placement struct{ session, task, detail string }
 		var placed []placement
 		for range 1 + r.IntN(8) {
@@ -207,7 +210,7 @@ func TestAdd_置き直した組はどれもsourcesに残る(t *testing.T) {
 			mustAdd(t, s, testRepo, e, source(p.session, p.task))
 			placed = append(placed, p)
 		}
-		items := readDir(s.Dir)
+		items := s.readDir(s.Dir)
 		if len(items) != 1 {
 			t.Fatalf("seed %d: 同じ題の置き直し %v でメモが %d 個になった", seed, placed, len(items))
 		}
@@ -232,7 +235,7 @@ func TestSet_handedへ移るのはopenのメモだけ(t *testing.T) {
 	statuses := []string{StatusOpen, StatusHanded, StatusDiscarded}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 14)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		id := mustAdd(t, s, testRepo, aside("メモ"), source("s1", "")).ID
 		var calls []string
 		// 渡した後のメモへ from を付けずに別の宛先で打つ形を、乱択の列とは別に必ず通す。
@@ -266,10 +269,10 @@ func TestAdopt_終了の確認の後に書かれた記録を消さない(t *test
 	const sessionID = "S"
 	at := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 	t.Run("Adopt", func(t *testing.T) {
-		state := t.TempDir()
-		tasks := tasklog.New(state)
+		fsys := statefsmem.New()
+		tasks := tasklog.NewFS(fsys, "/state")
 		task := record.Task{ID: "1", SessionID: sessionID, Subject: "残ったタスク", Status: "pending", CWD: "/w", Repo: "/w", UpdatedAt: at}
-		if err := statefile.WriteJSONAtomic(filepath.Join(tasks.Dir, sessionID, "1.json"), ".task.*", task); err != nil {
+		if err := statefile.WriteJSONAtomic(fsys, filepath.Join(tasks.Dir, sessionID, "1.json"), ".task.*", task); err != nil {
 			t.Fatal(err)
 		}
 		resumed := `{"session_id":"S","cwd":"/w","hook_event_name":"PostToolUse","tool_name":"TaskUpdate","tool_input":{"taskId":"1","status":"in_progress"},"tool_response":{"success":true}}`
@@ -277,7 +280,7 @@ func TestAdopt_終了の確認の後に書かれた記録を消さない(t *test
 			_, err := tasks.Ingest([]byte(resumed), at.Add(time.Minute))
 			return err
 		}
-		if _, err := New(state).Adopt(sessionID, "1", tasks, exited, at.Add(time.Minute)); err != nil {
+		if _, err := memStoreOn(fsys).Adopt(sessionID, "1", tasks, exited, at.Add(time.Minute)); err != nil {
 			t.Fatalf("Adopt() error = %v", err)
 		}
 		if got, ok := tasks.Get(sessionID, "1"); !ok || got.Status != "in_progress" {
@@ -285,10 +288,10 @@ func TestAdopt_終了の確認の後に書かれた記録を消さない(t *test
 		}
 	})
 	t.Run("AdoptWork", func(t *testing.T) {
-		state := t.TempDir()
-		works := worklog.New(state)
+		fsys := statefsmem.New()
+		works := worklog.NewFS(fsys, "/state")
 		rec := worklog.Record{SessionID: sessionID, CWD: "/w", Repo: "/w", Subject: "作業", Origin: worklog.OriginPrompt, Turns: 1, StartedAt: at, UpdatedAt: at}
-		if err := statefile.WriteJSONAtomic(filepath.Join(works.Dir, sessionID+".json"), ".work.*", rec); err != nil {
+		if err := statefile.WriteJSONAtomic(fsys, filepath.Join(works.Dir, sessionID+".json"), ".work.*", rec); err != nil {
 			t.Fatal(err)
 		}
 		resumed := `{"session_id":"S","cwd":"/w","hook_event_name":"UserPromptSubmit","prompt":"続き"}`
@@ -296,7 +299,7 @@ func TestAdopt_終了の確認の後に書かれた記録を消さない(t *test
 			_, err := works.Ingest([]byte(resumed), at.Add(time.Minute))
 			return err
 		}
-		if _, err := New(state).AdoptWork(sessionID, works, exited, at.Add(time.Minute)); err != nil {
+		if _, err := memStoreOn(fsys).AdoptWork(sessionID, works, exited, at.Add(time.Minute)); err != nil {
 			t.Fatalf("AdoptWork() error = %v", err)
 		}
 		if got, ok := works.Get(sessionID); !ok || got.Turns != 2 {
@@ -327,7 +330,7 @@ func TestAdd_並行に置いても同じ鍵のopenのメモは1つ(t *testing.T)
 	titles := []string{"同じ メモ", " 同じ  メモ ", "別のメモ"}
 	repos := []string{testRepo, "/src/other"}
 	for seed := range 40 {
-		s := New(t.TempDir())
+		s := memStore()
 		failures := make(chan string, 64)
 		var wg sync.WaitGroup
 		start := make(chan struct{})
@@ -379,7 +382,7 @@ func TestAdd_並行に置いても同じ鍵のopenのメモは1つ(t *testing.T)
 					return
 				default:
 				}
-				if msg := openKeysUnique(readDir(s.Dir)); msg != "" {
+				if msg := openKeysUnique(s.readDir(s.Dir)); msg != "" {
 					failures <- "途中の読み: " + msg
 					return
 				}
@@ -393,7 +396,7 @@ func TestAdd_並行に置いても同じ鍵のopenのメモは1つ(t *testing.T)
 		for msg := range failures {
 			t.Fatalf("seed %d: %s", seed, msg)
 		}
-		if msg := openKeysUnique(readDir(s.Dir)); msg != "" {
+		if msg := openKeysUnique(s.readDir(s.Dir)); msg != "" {
 			t.Fatalf("seed %d: %s", seed, msg)
 		}
 	}
@@ -412,7 +415,7 @@ func TestWithdraw_通るのは呼び手だけが置いたopenのメモだけ(t *
 	}()
 	for seed := range 150 {
 		r := rand.New(rand.NewPCG(uint64(seed), 18)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		var placers []string
 		var id string
 		for range 1 + r.IntN(3) {
@@ -467,7 +470,7 @@ func TestDiscardBefore_取ったメモを捨てない(t *testing.T) {
 	}()
 	for seed := range 100 {
 		r := rand.New(rand.NewPCG(uint64(seed), 19)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		initial := map[string]string{}
 		var ids []string
 		for i := range 2 + r.IntN(4) {
@@ -550,7 +553,7 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけ(t *test
 	}
 	for seed := range 60 {
 		r := rand.New(rand.NewPCG(uint64(seed), 20)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		now := time.Now()
 		var files []file
 		for i := range 1 + r.IntN(5) {
@@ -567,19 +570,19 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけ(t *test
 		}
 		if r.IntN(2) == 0 {
 			files = append(files, file{"broken.json", "broken", ages[r.IntN(len(ages))]})
-			if err := os.WriteFile(filepath.Join(s.Dir, "broken.json"), []byte("{"), 0o600); err != nil {
+			if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, "broken.json"), []byte("{"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if r.IntN(2) == 0 {
 			files = append(files, file{".item.123", "temp", ages[r.IntN(len(ages))]})
-			if err := os.WriteFile(filepath.Join(s.Dir, ".item.123"), []byte("{"), 0o600); err != nil {
+			if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, ".item.123"), []byte("{"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
 		files = append(files, file{lockFile, "lock", ages[r.IntN(len(ages))]})
 		for _, f := range files {
-			setMtime(t, filepath.Join(s.Dir, f.name), now.Add(-f.age))
+			setMtime(t, s, filepath.Join(s.Dir, f.name), now.Add(-f.age))
 		}
 		removed, err := s.Prune(now)
 		if err != nil {
@@ -587,7 +590,7 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけ(t *test
 		}
 		gone := 0
 		for _, f := range files {
-			_, statErr := os.Stat(filepath.Join(s.Dir, f.name))
+			_, statErr := s.FS.Stat(filepath.Join(s.Dir, f.name))
 			isGone := errors.Is(statErr, os.ErrNotExist)
 			var want bool
 			switch {

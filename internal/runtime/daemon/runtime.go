@@ -32,6 +32,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
 	"github.com/usadamasa/agents-daemon/internal/spawnedsession"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 	"github.com/usadamasa/agents-daemon/internal/turnfailure"
@@ -77,6 +78,11 @@ type daemonRuntime struct {
 	// backend は client の多重化ツールの種類。status.json に書くだけで判定には使わない。
 	backend string
 	log     *applog.Logger
+	// fs は attachStateDir と attachClaudeConfigDir が組むストアと、housekeeping が消すログの FS。
+	// newDaemonRuntime は OS の FS を置き、テストはメモリ上の FS に差し替えてから attach する。
+	fs statefs.FS
+	// repoKey は attachStateDir が辺と台帳に置く repo の鍵の求め方。nil ならストアの既定 (git で求める)。
+	repoKey func(cwd string) string
 	// statusPath と store はプロセスの生存期間で固定なのでここに置く。
 	statusPath string
 	store      sessionstate.Store
@@ -147,6 +153,7 @@ func (r *daemonRuntime) workSessions() refpoll.WorkSessions {
 func newDaemonRuntime(client multiplexerClient, log *applog.Logger, statusPath string, store sessionstate.Store, sleep func(time.Duration), startedAt time.Time) *daemonRuntime {
 	return &daemonRuntime{
 		client:     client,
+		fs:         statefs.OS(),
 		store:      store,
 		log:        log,
 		statusPath: statusPath,
@@ -162,7 +169,7 @@ func newDaemonRuntime(client multiplexerClient, log *applog.Logger, statusPath s
 // 返り値の cfg は呼び出し元がポーリング間隔の更新に使う。shutdown=true は
 // 呼び出し元がループを終了すべきことを表す。
 func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time) (shutdown bool, cfg config.Config, err error) {
-	cfg, cfgErr := config.Load(cfgPath)
+	cfg, cfgErr := config.LoadFS(r.fs, cfgPath)
 	if cfgErr != nil {
 		r.log.Logf("設定の読み込みでエラー、デフォルト値で継続します: %v", cfgErr)
 	}
@@ -198,7 +205,7 @@ func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time)
 	r.forgetUnseen(seen)
 	r.forgetAttempts(now)
 
-	if err := daemonstate.WriteStatusSnapshot(r.statusPath, os.Getpid(), r.backend, r.startedAt, now, statusPanes); err != nil {
+	if err := daemonstate.WriteStatusSnapshot(r.fs, r.statusPath, os.Getpid(), r.backend, r.startedAt, now, statusPanes); err != nil {
 		r.log.Logf("status snapshot の書き込みに失敗: %v", err)
 	}
 	r.observeSessions(statusPanes, now)
@@ -597,7 +604,7 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 	}
 	defer backend.Close(client)
 
-	if err := daemonstate.WritePIDFile(p.PIDFile(), os.Getpid()); err != nil {
+	if err := daemonstate.WritePIDFile(statefs.OS(), p.PIDFile(), os.Getpid()); err != nil {
 		return err
 	}
 
@@ -625,7 +632,7 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 	defer startWatch(loopCtx, runtime.client, log)()
 
 	cleanup := func(reason string) {
-		if err := daemonstate.RemoveOwnPIDFile(p.PIDFile(), os.Getpid()); err != nil {
+		if err := daemonstate.RemoveOwnPIDFile(statefs.OS(), p.PIDFile(), os.Getpid()); err != nil {
 			log.Logf("PID ファイルの削除に失敗: %v", err)
 		}
 		log.Logf("daemon 終了 (pid %d): %s", os.Getpid(), reason)

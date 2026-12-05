@@ -22,12 +22,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Store は登録簿の置き場所を持つ。ゼロ値は Dir が空で、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 	// Alive は process の生存の確かめ。nil なら processAlive。テストが差し替える。
 	Alive func(pid int) bool
@@ -37,7 +41,12 @@ type Store struct {
 
 // New は Claude Code の設定ディレクトリ (apppath.ClaudeConfigDir) から置き場所を導出する。
 func New(configDir string) Store {
-	return Store{Dir: filepath.Join(configDir, "sessions")}
+	return NewFS(statefs.OS(), configDir)
+}
+
+// NewFS は fsys の上の configDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, configDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(configDir, "sessions")}
 }
 
 // EntrypointDesktop は Claude Code Desktop が起こしたセッションの entrypoint。端末から起動したものは cli。
@@ -241,7 +250,7 @@ func (s Store) readAll() ([]fileEntry, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	files, err := os.ReadDir(s.Dir)
+	files, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -255,11 +264,11 @@ func (s Store) readAll() ([]fileEntry, error) {
 		}
 		path := filepath.Join(s.Dir, e.Name())
 		// mtime は中身より先に読む。間で書き直されると古い mtime と新しい中身の組になり、補うのが 1 tick 遅れるだけで済む。
-		info, err := os.Stat(path)
+		info, err := s.FS.Stat(path)
 		if err != nil {
 			continue
 		}
-		data, err := os.ReadFile(path) // #nosec G304 -- 登録簿のディレクトリ直下の名前
+		data, err := afero.ReadFile(s.FS, path)
 		if err != nil {
 			continue
 		}

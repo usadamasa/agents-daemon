@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -32,10 +31,10 @@ func TestStartup_長く止まった後の起動で生きているセッション
 		"タスク":   filepath.Join(r.tasks.Dir, "s-live", "1.json"),
 		"辺":     filepath.Join(r.edges.Dir, "e1.json"),
 	}
-	writeAged(t, files["作業の記録"], `{"session_id":"s-live","cwd":"/w","repo":"/w"}`, stopped, now)
-	writeAged(t, files["タスク"], `{"id":"1","session_id":"s-live","status":"pending","cwd":"/w","repo":"/w"}`, stopped, now)
+	writeAged(t, r.fs, files["作業の記録"], `{"session_id":"s-live","cwd":"/w","repo":"/w"}`, stopped, now)
+	writeAged(t, r.fs, files["タスク"], `{"id":"1","session_id":"s-live","status":"pending","cwd":"/w","repo":"/w"}`, stopped, now)
 	ep := func(ref string) string { return `{"ref":"` + ref + `","cwd":"/w","repo":"/w"}` }
-	writeAged(t, files["辺"], `{"id":"e1","before":`+ep("sid:s-live")+`,"after":`+ep("issue:o/r#1")+`,"created_at":"2026-08-01T00:00:00Z"}`, stopped, now)
+	writeAged(t, r.fs, files["辺"], `{"id":"e1","before":`+ep("sid:s-live")+`,"after":`+ep("issue:o/r#1")+`,"created_at":"2026-08-01T00:00:00Z"}`, stopped, now)
 
 	// RunForeground は起動直後に掃除し、最初の tick はその後に回る。
 	r.housekeep(filepath.Join(dir, "logs", "daemon.log"), now)
@@ -43,7 +42,7 @@ func TestStartup_長く止まった後の起動で生きているセッション
 		t.Fatalf("tick() error = %v", err)
 	}
 	for label, path := range files {
-		if _, err := os.Stat(path); err != nil {
+		if _, err := r.fs.Stat(path); err != nil {
 			t.Errorf("生きているセッションの%sが起動の掃除で消えた: %v", label, err)
 		}
 	}

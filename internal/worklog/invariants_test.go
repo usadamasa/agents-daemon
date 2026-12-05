@@ -71,7 +71,7 @@ func TestSubjectOf_貼り付けを並べたpromptの題は包みのタグにな�
 
 // 終了の確認を通った後に、同じ session ID のセッション (resume) が記録を書いたら、Dismiss はその記録を消さない。
 func TestDismiss_終了の確認の後に書かれた記録を消さない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "最初"`), now)
 	exited := func(string, time.Time) error {
 		_, err := s.Ingest(hook("UserPromptSubmit", `"prompt": "続き"`), now.Add(time.Minute))
@@ -92,7 +92,7 @@ func TestIngest_PRを作ったコマンドの出力からはそのPRだけを足
 	seps := []string{"; ", " && ", "\n"}
 	for seed := range 60 {
 		r := rand.New(rand.NewPCG(uint64(seed), 36)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "PR を出す"`), now)
 		created := fmt.Sprintf("https://github.com/o/r/pull/%d", 100+r.IntN(100))
 		command := "gh pr create --fill" + seps[r.IntN(len(seps))] + others[r.IntN(len(others))]
@@ -111,7 +111,7 @@ func TestIngest_updated_atは書き込みの順に戻らない(t *testing.T) {
 	events := []string{"UserPromptSubmit", "Stop"}
 	for seed := range 100 {
 		r := rand.New(rand.NewPCG(uint64(seed), 38)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "最初"`), now)
 		latest := now
 		var order []string
@@ -133,7 +133,7 @@ func TestIngest_updated_atは書き込みの順に戻らない(t *testing.T) {
 func TestIngest_不変条件を乱択の交錯で破らない(t *testing.T) {
 	for seed := range workTraces {
 		r := rand.New(rand.NewPCG(uint64(seed), 7)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "最初"`), now)
 
 		// 交錯させる書き込み: prompt の hook、Stop の hook、companion の work set、人の work set、SessionEnd。

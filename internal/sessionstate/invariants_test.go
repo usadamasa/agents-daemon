@@ -2,6 +2,7 @@ package sessionstate
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
 )
 
 func noEnv(string) string { return "" }
@@ -44,7 +47,7 @@ func TestIngestStatusline_値の無いウィンドウは直前の値を失わな
 	kinds := []windowKind{windowAbsent, windowNull, windowValid}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		path := mustPath(t, s, "sess-1")
 		now := ingestNow
 		var log [][2]windowKind
@@ -58,13 +61,13 @@ func TestIngestStatusline_値の無いウィンドウは直前の値を失わな
 				}
 			}
 			log = append(log, [2]windowKind{fh, sd})
-			before, _ := os.ReadFile(path) // #nosec G304 -- t.TempDir の下
+			before, _ := afero.ReadFile(s.RateLimits.FS, path)
 			prev, _ := s.RateLimits.Load("sess-1")
 			now = now.Add(time.Minute)
 			if err := s.ingestStatuslineWithEnv(statuslineWith(fh, sd, float64(now.Add(time.Hour).Unix())), noEnv, now); err != nil {
 				t.Fatal(err)
 			}
-			after, _ := os.ReadFile(path) // #nosec G304 -- t.TempDir の下
+			after, _ := afero.ReadFile(s.RateLimits.FS, path)
 			cur, _ := s.RateLimits.Load("sess-1")
 			if fh == windowNull && string(before) != string(after) {
 				t.Fatalf("seed %d: 5 時間が null の描画で rate-limits を書き換えた。入力の列 %v", seed, log)
@@ -89,7 +92,7 @@ func TestIngestStatusline_resets_atを別の時刻にしない(t *testing.T) {
 		if seed == 0 {
 			v = 1e30
 		}
-		s := New(t.TempDir())
+		s := memStore()
 		if err := s.ingestStatuslineWithEnv(statuslineWith(windowValid, windowAbsent, v), noEnv, ingestNow); err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +116,8 @@ func TestPrune_保持期間を過ぎたファイルだけを消す(t *testing.T)
 	now := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
 	for seed := range 100 {
 		r := rand.New(rand.NewPCG(uint64(seed), 73)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
+		fsys := s.Context.FS
 		type placed struct {
 			path      string
 			dir       bool
@@ -139,11 +143,11 @@ func TestPrune_保持期間を過ぎたファイルだけを消す(t *testing.T)
 			}
 			p := placed{path: filepath.Join(dir, fmt.Sprintf("f%d.json", i)), dir: r.IntN(5) == 0, retention: retention, age: age}
 			if p.dir {
-				if err := os.MkdirAll(p.path, 0o750); err != nil {
+				if err := fsys.MkdirAll(p.path, 0o750); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				writeFile(t, p.path, "{}")
+				writeFile(t, fsys, p.path, "{}")
 				p.wantGone = age >= retention
 				if p.wantGone && inRate {
 					wantRate++
@@ -151,7 +155,7 @@ func TestPrune_保持期間を過ぎたファイルだけを消す(t *testing.T)
 					wantContext++
 				}
 			}
-			ageFile(t, p.path, age, now)
+			ageFile(t, fsys, p.path, age, now)
 			all = append(all, p)
 		}
 
@@ -160,8 +164,8 @@ func TestPrune_保持期間を過ぎたファイルだけを消す(t *testing.T)
 			t.Fatalf("seed %d: Prune error = %v", seed, err)
 		}
 		for _, p := range all {
-			_, statErr := os.Stat(p.path)
-			gone := os.IsNotExist(statErr)
+			_, statErr := fsys.Stat(p.path)
+			gone := errors.Is(statErr, os.ErrNotExist)
 			if gone != p.wantGone {
 				t.Fatalf("seed %d: %s (dir=%v 経過 %s、保持 %s) の消えた=%v, want %v", seed, p.path, p.dir, p.age, p.retention, gone, p.wantGone)
 			}

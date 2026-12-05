@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,24 +18,29 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/limitlog"
 	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/turnfailure"
 )
 
-// newTestRuntime は daemonRuntime を t.TempDir() の下だけで完結させて組み立てる。
-// statusPath はログディレクトリと同じ一時ディレクトリ内に置く。
+// newTestRuntime は daemonRuntime の state、ログ、status.json、設定をメモリ上の FS (r.fs) に置いて組み立てる。
+// テストはそれらを r.fs で読み書きする (os で見ると、どのファイルも「無い」になる)。
+// repo の鍵は git を起こさずに cwd とする。テストの cwd は git の repo ではないので、git で求めても cwd になる。
 func newTestRuntime(t *testing.T, client multiplexerClient, startedAt time.Time) (*daemonRuntime, string) {
 	t.Helper()
-	dir := t.TempDir()
-	log := applog.NewLogger(filepath.Join(dir, "daemon.log"), time.Now)
+	dir := "/state"
+	fsys := statefsmem.New()
+	log := applog.NewLoggerFS(fsys, filepath.Join(dir, "daemon.log"), time.Now)
 	t.Cleanup(func() { _ = log.Close() })
 	statusPath := filepath.Join(dir, "status.json")
-	// sidecar file のディレクトリは一時ディレクトリ配下を指すだけで作らない。
+	// sidecar file のディレクトリは置き場を指すだけで作らない。
 	// 存在しないディレクトリは「state 無し」として扱われる。
 	// 利用上限 state が要るテストは r.store.RateLimits.Dir へ書く。
-	r := newDaemonRuntime(client, log, statusPath, sessionstate.New(dir), func(time.Duration) {}, startedAt)
-	r.limits = limitlog.New(dir)
-	r.turnFailures = turnfailure.New(dir)
-	r.resumeNotices = quotaresume.New(dir)
+	r := newDaemonRuntime(client, log, statusPath, sessionstate.NewFS(fsys, dir), func(time.Duration) {}, startedAt)
+	r.fs = fsys
+	r.repoKey = func(cwd string) string { return cwd }
+	r.limits = limitlog.NewFS(fsys, dir)
+	r.turnFailures = turnfailure.NewFS(fsys, dir)
+	r.resumeNotices = quotaresume.NewFS(fsys, dir)
 	// Claude Code の設定ディレクトリ (登録簿と transcript) も一時ディレクトリの下に置く。
 	r.attachClaudeConfigDir(filepath.Join(dir, "claude"))
 	return r, statusPath
@@ -57,10 +61,10 @@ var transcriptResetsAt = time.Unix(1791117000, 0)
 func writeTranscript(t *testing.T, r *daemonRuntime, sessionID string, lines ...string) {
 	t.Helper()
 	dir := filepath.Join(r.transcripts.Dir, "-work-project")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := r.fs.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, sessionID+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := statefsmem.WriteFile(r.fs, filepath.Join(dir, sessionID+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -68,19 +72,20 @@ func writeTranscript(t *testing.T, r *daemonRuntime, sessionID string, lines ...
 // writeSessionRegistry は Claude Code の登録簿 (sessions/<pid>.json) を置く。
 func writeSessionRegistry(t *testing.T, r *daemonRuntime, pid int, sessionID string) {
 	t.Helper()
-	if err := os.MkdirAll(r.claudeSessions.Dir, 0o755); err != nil {
+	if err := r.fs.MkdirAll(r.claudeSessions.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf(`{"pid":%d,"sessionId":%q,"name":"peer"}`, pid, sessionID)
-	if err := os.WriteFile(filepath.Join(r.claudeSessions.Dir, fmt.Sprintf("%d.json", pid)), []byte(body), 0o600); err != nil {
+	if err := statefsmem.WriteFile(r.fs, filepath.Join(r.claudeSessions.Dir, fmt.Sprintf("%d.json", pid)), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// writeContextSidecar は statusline が書く生の形で context/<sid>.json を置く。
-func writeContextSidecar(t *testing.T, dir, sessionID string, fields map[string]any) {
+// writeContextSidecar は statusline が書く生の形で context/<sid>.json を r.fs に置く。
+func writeContextSidecar(t *testing.T, r *daemonRuntime, sessionID string, fields map[string]any) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir := r.store.Context.Dir
+	if err := r.fs.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("context ディレクトリの作成に失敗: %v", err)
 	}
 	fields["session_id"] = sessionID
@@ -88,14 +93,15 @@ func writeContextSidecar(t *testing.T, dir, sessionID string, fields map[string]
 	if err != nil {
 		t.Fatalf("context の JSON 化に失敗: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, sessionID+".json"), raw, 0o644); err != nil {
+	if err := statefsmem.WriteFile(r.fs, filepath.Join(dir, sessionID+".json"), raw, 0o644); err != nil {
 		t.Fatalf("context sidecar の書き込みに失敗: %v", err)
 	}
 }
 
-func readLog(t *testing.T, statusPath string) string {
+// readLog は daemon.log を r.fs から読む。
+func readLog(t *testing.T, r *daemonRuntime, statusPath string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(statusPath), "daemon.log"))
+	data, err := statefsmem.ReadFile(r.fs, filepath.Join(filepath.Dir(statusPath), "daemon.log"))
 	if err != nil {
 		t.Fatalf("ログの読み込みに失敗: %v", err)
 	}
@@ -117,6 +123,19 @@ func nonClaudePane(paneID string) multiplexer.Pane {
 		AgentStatus: multiplexer.AgentStatusIdle,
 		PaneID:      paneID,
 	}
+}
+
+// writeConfig は設定ファイルを r.fs の state の置き場の隣に書き、そのパスを返す。
+func writeConfig(t *testing.T, r *daemonRuntime, statusPath, body string) string {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(statusPath), "config.json")
+	if err := r.fs.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := statefsmem.WriteFile(r.fs, path, []byte(body), 0o600); err != nil {
+		t.Fatalf("設定ファイルの書き込みに失敗: %v", err)
+	}
+	return path
 }
 
 // missingConfigPath は「まだファイルが無い」正常系を意図的に使う場合の共通パス。
@@ -263,7 +282,7 @@ func TestDaemonRuntimeTick_SessionIDFromRegistryPID(t *testing.T) {
 	if got := r.panes["pane-a"].state.Status; got != monitor.StatusWaiting {
 		t.Errorf("pane-a の state.Status = %v, want Waiting (登録簿の pid で session を引いて transcript を読む)", got)
 	}
-	snap, err := daemonstate.ReadStatusSnapshot(statusPath)
+	snap, err := daemonstate.ReadStatusSnapshot(r.fs, statusPath)
 	if err != nil || snap == nil || len(snap.Panes) != 2 {
 		t.Fatalf("ReadStatusSnapshot() = %+v, %v", snap, err)
 	}
@@ -277,7 +296,7 @@ func TestDaemonRuntimeTick_SessionIDFromRegistryPID(t *testing.T) {
 	if got := byPane["pane-b"]; got.SessionID != "" || got.LastOutcome != "no-session" || !strings.Contains(got.DetectReason, "session_id") {
 		t.Errorf("pane-b の status = %+v, want no-session と理由", got)
 	}
-	log := readLog(t, statusPath)
+	log := readLog(t, r, statusPath)
 	if !strings.Contains(log, "pane pane-b") || !strings.Contains(log, "session_id を引けない") {
 		t.Errorf("判定できない理由がログに無い:\n%s", log)
 	}
@@ -285,7 +304,7 @@ func TestDaemonRuntimeTick_SessionIDFromRegistryPID(t *testing.T) {
 	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now.Add(5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(readLog(t, statusPath), "session_id を引けない"); n != 1 {
+	if n := strings.Count(readLog(t, r, statusPath), "session_id を引けない"); n != 1 {
 		t.Errorf("理由のログが %d 回 (want 1)", n)
 	}
 }
@@ -309,7 +328,7 @@ func TestDaemonRuntimeTick_LogsMismatchWithTurnFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	log := readLog(t, statusPath)
+	log := readLog(t, r, statusPath)
 	if n := strings.Count(log, "transcript の形が変わった疑い"); n != 1 {
 		t.Errorf("食い違いのログが %d 回 (want 1):\n%s", n, log)
 	}
@@ -334,31 +353,27 @@ func TestDaemonRuntimeTick_RecordInStatusAndLog(t *testing.T) {
 		t.Fatalf("tick() error = %v", err)
 	}
 
-	snap, err := daemonstate.ReadStatusSnapshot(statusPath)
+	snap, err := daemonstate.ReadStatusSnapshot(r.fs, statusPath)
 	if err != nil || snap == nil || len(snap.Panes) != 1 {
 		t.Fatalf("ReadStatusSnapshot() = %+v, %v; want pane 1 件", snap, err)
 	}
 	if got := snap.Panes[0]; got.AgentKind != "permission" || got.AgentMessage != pane.AgentMessage {
 		t.Errorf("status.json の record = kind %q, message %q; want permission, %q", got.AgentKind, got.AgentMessage, pane.AgentMessage)
 	}
-	log := readLog(t, statusPath)
+	log := readLog(t, r, statusPath)
 	if !strings.Contains(log, "待機に入りました") || !strings.Contains(log, "kind=permission") || !strings.Contains(log, pane.AgentMessage) {
 		t.Errorf("待機のログに record が無い:\n%s", log)
 	}
 }
 
 func TestDaemonRuntimeTick_IdleShutdown(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"idleShutdownMinutes": 10}`), 0o644); err != nil {
-		t.Fatalf("設定ファイルの書き込みに失敗: %v", err)
-	}
-
 	var panesNow []multiplexer.Pane
 	client := &multiplexerfake.Client{
 		PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) { return panesNow, nil },
 	}
 	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	r, _ := newTestRuntime(t, client, t0)
+	r, statusPath := newTestRuntime(t, client, t0)
+	cfgPath := writeConfig(t, r, statusPath, `{"idleShutdownMinutes": 10}`)
 	ctx := context.Background()
 
 	// 1回目: Claude pane 0件 → idleSince が t0 にセットされる。

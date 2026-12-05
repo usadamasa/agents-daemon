@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 )
 
@@ -39,7 +41,7 @@ func TestIngest_TaskCreateの記録は乱択の交錯で失われない(t *testi
 	}()
 	for seed := range taskLogTraces {
 		r := rand.New(rand.NewPCG(uint64(seed), 4)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := quietStore()
 		var created []string
 		var calls []string
 		var hooks [][]byte
@@ -98,9 +100,11 @@ func TestIngest_TaskCreateの記録は乱択の交錯で失われない(t *testi
 	}
 }
 
-// quietStore は git を起こさずに鍵を返す Store。
-func quietStore(dir string) Store {
-	return Store{Dir: filepath.Join(dir, "tasks"), repoKey: func(string) string { return "/r" }}
+// quietStore は git を起こさずに鍵を返す、メモリ上の Store。
+func quietStore() Store {
+	s := memStore()
+	s.repoKey = func(string) string { return "/r" }
+	return s
 }
 
 // createHook と updateHook と listHook は Task 系の hook の入力。cwd は fixture のまま。
@@ -150,7 +154,7 @@ func checkStaleList(t *testing.T, statuses []string) {
 	base := fixture(t, "task-create-alpha")
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 27)) // #nosec G115 -- seed は非負
-		s := quietStore(t.TempDir())
+		s := quietStore()
 		cc := map[string]string{} // Claude Code が持つタスクの status
 		for i := range 1 + r.IntN(4) {
 			id := strconv.Itoa(i + 1)
@@ -193,13 +197,12 @@ func checkStaleList(t *testing.T, statuses []string) {
 // 記録に残る。
 func TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る(t *testing.T) {
 	base := fixture(t, "task-create-alpha")
-	dir := t.TempDir()
 	other := t.TempDir() // cwd を移した先 (鍵を求め直す)
-	plain := quietStore(dir)
+	plain := quietStore()
 	mustIngestAt(t, plain, createHook(t, base, "1"), t0)
 	second := updateHook(t, withCWD(t, base, other), map[string]any{"taskId": "1", "addBlockedBy": []string{"b"}})
 	interleaved := false
-	racing := Store{Dir: plain.Dir, repoKey: func(string) string {
+	racing := Store{FS: plain.FS, Dir: plain.Dir, repoKey: func(string) string {
 		// 1 つ目の hook が記録を読んだ後、書く前に 2 つ目の hook が走りきる。
 		if !interleaved {
 			interleaved = true
@@ -229,7 +232,7 @@ func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消�
 	}()
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 29)) // #nosec G115 -- seed は非負
-		s := quietStore(t.TempDir())
+		s := quietStore()
 		listed := map[string]string{}
 		for i := range 1 + r.IntN(5) {
 			id := strconv.Itoa(i + 1)
@@ -255,10 +258,10 @@ func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *
 	base := fixture(t, "task-create-alpha")
 	const rounds = 3000
 	for round := range rounds {
-		s := quietStore(t.TempDir())
+		s := quietStore()
 		sessionID := "s" + strconv.Itoa(round)
 		input := withSession(t, base, sessionID)
-		if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+		if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		stop, finished := make(chan struct{}), make(chan struct{})
@@ -295,7 +298,7 @@ func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *
 // 終了の確認を通った後に、同じ session ID のセッション (resume) がタスクの記録を書いたら、Dismiss はその記録を消さない。
 func TestDismiss_終了の確認の後に書かれた記録を消さない(t *testing.T) {
 	base := fixture(t, "task-create-alpha")
-	s := quietStore(t.TempDir())
+	s := quietStore()
 	mustIngestAt(t, s, createHook(t, base, "1"), t0)
 	exited := func(string, time.Time) error {
 		_, err := s.Ingest(updateHook(t, base, map[string]any{"taskId": "1", "status": "in_progress"}), t0.Add(time.Minute))
@@ -328,13 +331,12 @@ func TestIngest_session_IDの記録はtasksの下のセッションのディレ�
 			}
 			sessionID = string(b)
 		}
-		state := filepath.Join(t.TempDir(), "state")
-		s := quietStore(state)
+		s := quietStore()
 		if _, err := s.Ingest(withSession(t, base, sessionID), t0); err != nil {
 			continue
 		}
-		err := filepath.WalkDir(state, func(path string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+		err := afero.Walk(s.FS, "/", func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
 				return err
 			}
 			rel, _ := filepath.Rel(s.Dir, path)
@@ -370,7 +372,7 @@ func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(
 	now := t0.Add(30 * 24 * time.Hour)
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 30)) // #nosec G115 -- seed は非負
-		s := quietStore(t.TempDir())
+		s := quietStore()
 		useKeep, useEndpoint := r.IntN(4) != 0, r.IntN(4) != 0
 		keep := map[string]bool{}
 		var files []prunedFile
@@ -379,7 +381,7 @@ func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(
 			session := "s" + strconv.Itoa(si)
 			sessions = append(sessions, session)
 			keep[session] = useKeep && r.IntN(2) == 0
-			if err := os.MkdirAll(filepath.Join(s.Dir, session), 0o750); err != nil {
+			if err := s.FS.MkdirAll(filepath.Join(s.Dir, session), 0o750); err != nil {
 				t.Fatal(err)
 			}
 			for ti := range r.IntN(5) {
@@ -395,10 +397,10 @@ func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(
 			if f.status == "" {
 				data = fmt.Sprintf(`{"session_id":%q,"todos":[]}`, f.session)
 			}
-			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			if err := afero.WriteFile(s.FS, path, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			setMtime(t, path, now.Add(-f.age))
+			setMtime(t, s, path, now.Add(-f.age))
 		}
 		var keepFn func(string) bool
 		if useKeep {
@@ -429,7 +431,7 @@ func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(
 			default:
 				want = f.age < CompletedRetention
 			}
-			_, statErr := os.Stat(filepath.Join(s.Dir, f.session, f.id+".json"))
+			_, statErr := s.FS.Stat(filepath.Join(s.Dir, f.session, f.id+".json"))
 			if got := statErr == nil; got != want {
 				t.Fatalf("seed %d (%v, keep=%v): %v が残ったか = %v, want %v", seed, files, keep, f, got, want)
 			}
@@ -443,7 +445,7 @@ func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(
 			t.Fatalf("seed %d (%v, keep=%v): Prune() = %d, want 消えたファイルの数 %d", seed, files, keep, removed, wantRemoved)
 		}
 		for _, session := range sessions {
-			_, statErr := os.Stat(filepath.Join(s.Dir, session))
+			_, statErr := s.FS.Stat(filepath.Join(s.Dir, session))
 			if exists := statErr == nil; exists != alive[session] {
 				t.Fatalf("seed %d (%v, keep=%v): セッション %s のディレクトリが残ったか = %v, want %v", seed, files, keep, session, exists, alive[session])
 			}
@@ -459,8 +461,8 @@ func TestIngest_タスクの記録のファイル名は中のidと一致する(t
 	statuses := []string{"pending", "in_progress", "completed", "deleted"}
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 33)) // #nosec G115 -- seed は非負
-		s := quietStore(t.TempDir())
-		if err := os.MkdirAll(s.Dir, 0o750); err != nil { // 何も書かない列でも走査できるよう、tasks/ を先に作る
+		s := quietStore()
+		if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil { // 何も書かない列でも走査できるよう、tasks/ を先に作る
 			t.Fatal(err)
 		}
 		var calls []string
@@ -496,15 +498,15 @@ func TestIngest_タスクの記録のファイル名は中のidと一致する(t
 				t.Fatalf("seed %d (%v): Ingest() error = %v", seed, calls, err)
 			}
 		}
-		err := filepath.WalkDir(s.Dir, func(path string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+		err := afero.Walk(s.FS, s.Dir, func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
 				return err
 			}
-			name := d.Name()
+			name := info.Name()
 			if name == todosFile || name[0] == '.' || filepath.Ext(name) != ".json" {
 				return nil
 			}
-			data, err := os.ReadFile(path) // #nosec G304 -- t.TempDir() の下
+			data, err := afero.ReadFile(s.FS, path)
 			if err != nil {
 				return err
 			}

@@ -59,7 +59,7 @@ func TestWriteFileAtomic_並行に書いても読み手は書きかけを見な�
 		for i := range writers {
 			ws.Go(func() {
 				for range 5 {
-					if err := WriteFileAtomic(path, ".state.*.tmp", payloads[i]); err != nil {
+					if err := WriteFileAtomic(osFS, path, ".state.*.tmp", payloads[i]); err != nil {
 						t.Errorf("seed=%d WriteFileAtomic: %v", seed, err)
 					}
 				}
@@ -127,7 +127,7 @@ func TestPruneDir_cutoff以前の直下の通常ファイルだけを消し消�
 			}
 		}
 
-		removed, err := PruneDir(dir, cutoff)
+		removed, err := PruneDir(osFS, dir, cutoff)
 		if err != nil {
 			t.Fatalf("seed=%d %v: %v", seed, spec, err)
 		}
@@ -166,7 +166,7 @@ func TestReadJSON_無ければ触らず壊れていればエラー(t *testing.T)
 
 		if i%10 == 0 {
 			v := orig
-			ok, err := ReadJSON(path, &v)
+			ok, err := ReadJSON(osFS, path, &v)
 			if ok || err != nil || !reflect.DeepEqual(v, orig) {
 				t.Fatalf("無いファイルで ok=%v err=%v v=%+v", ok, err, v)
 			}
@@ -182,7 +182,7 @@ func TestReadJSON_無ければ触らず壊れていればエラー(t *testing.T)
 			t.Fatal(err)
 		}
 		v := orig
-		ok, err := ReadJSON(path, &v)
+		ok, err := ReadJSON(osFS, path, &v)
 		if !json.Valid(data) {
 			if err == nil || ok {
 				t.Fatalf("壊れた JSON %q で ok=%v err=%v", data, ok, err)
@@ -210,7 +210,7 @@ func TestReadJSON_エラーのときvに触らない(t *testing.T) {
 		v := orig
 		v.Tags = slices.Clone(orig.Tags)
 		v.M = map[string]string{"k": "v"}
-		_, err := ReadJSON(path, &v)
+		_, err := ReadJSON(osFS, path, &v)
 		if err == nil {
 			t.Fatalf("%s でエラーにならない", data)
 		}

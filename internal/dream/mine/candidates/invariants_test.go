@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // candidateSet は ID の接頭辞 prefix で n 件の Candidate を作る。
@@ -58,11 +60,12 @@ func TestWriteRead_書いた候補の列がそのまま読み戻せる(t *testin
 				Confidence: randomText(r), CoverageRatio: ratio,
 			}
 		}
-		path := filepath.Join(t.TempDir(), "candidates", "p-2026-01-01.jsonl")
-		if err := Write(path, cands); err != nil {
+		fsys := statefsmem.New()
+		path := filepath.Join("/state", "candidates", "p-2026-01-01.jsonl")
+		if err := Write(fsys, path, cands); err != nil {
 			t.Fatalf("seed=%d: %v", seed, err)
 		}
-		got, err := Read(path)
+		got, err := Read(fsys, path)
 		if err != nil {
 			t.Fatalf("seed=%d: %v", seed, err)
 		}
@@ -84,9 +87,10 @@ func TestWriteRead_書いた候補の列がそのまま読み戻せる(t *testin
 // mine が candidates.jsonl を書き直している間に読んでも、書き直す前か後のどちらかの全件が見える。
 func TestRead_書き直しの途中の候補の列を見せない(t *testing.T) {
 	const n = 300
-	path := filepath.Join(t.TempDir(), "candidates", "p-2026-01-01.jsonl")
+	fsys := statefsmem.New()
+	path := filepath.Join("/state", "candidates", "p-2026-01-01.jsonl")
 	sets := [][]Candidate{candidateSet("old", n), candidateSet("new", n)}
-	if err := Write(path, sets[0]); err != nil {
+	if err := Write(fsys, path, sets[0]); err != nil {
 		t.Fatal(err)
 	}
 	stop := make(chan struct{})
@@ -98,7 +102,7 @@ func TestRead_書き直しの途中の候補の列を見せない(t *testing.T) 
 				return
 			default:
 			}
-			if err := Write(path, sets[i%2]); err != nil {
+			if err := Write(fsys, path, sets[i%2]); err != nil {
 				t.Error(err)
 				return
 			}
@@ -109,7 +113,7 @@ func TestRead_書き直しの途中の候補の列を見せない(t *testing.T) 
 		wg.Wait()
 	}()
 	for i := range 2000 {
-		got, err := Read(path)
+		got, err := Read(fsys, path)
 		if err != nil {
 			t.Fatalf("read %d: %v", i, err)
 		}

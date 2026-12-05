@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 const projectSeeds = 300
@@ -47,15 +49,17 @@ func escapingPath(r *rand.Rand, ups int) string {
 func TestRun_projectとdateが何でもレポートをtmp_dreamの外へ書かない(t *testing.T) {
 	check := func(t *testing.T, project, date string) {
 		t.Helper()
-		root := t.TempDir()
+		// FS の根から全体を見るので、root の外 (FS の根まで) にできたものも拾う。
+		fsys := statefsmem.New()
+		root := "/root"
 		cwd := filepath.Join(root, "l1", "l2", "l3", "l4", "cwd")
-		if err := os.MkdirAll(cwd, 0o750); err != nil {
+		if err := fsys.MkdirAll(cwd, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		before := map[string]bool{}
 		walk := func() map[string]bool {
 			out := map[string]bool{}
-			if err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+			if err := afero.Walk(fsys, "/", func(p string, _ fs.FileInfo, err error) error {
 				out[p] = true
 				return err
 			}); err != nil {
@@ -66,7 +70,7 @@ func TestRun_projectとdateが何でもレポートをtmp_dreamの外へ書か�
 		for p := range walk() {
 			before[p] = true
 		}
-		_, _ = Run(Opts{Project: project, Date: date, CandidatesFile: filepath.Join(root, "none.jsonl"), Cwd: cwd})
+		_, _ = Run(Opts{FS: fsys, Project: project, Date: date, CandidatesFile: filepath.Join(root, "none.jsonl"), Cwd: cwd})
 		tmp := filepath.Join(cwd, "tmp")
 		dreamDir := filepath.Join(tmp, "dream")
 		for p := range walk() {
@@ -105,19 +109,20 @@ func TestRun_絶対パスとcanonical_nameの_projectで同じcandidatesを引�
 		if err != nil {
 			t.Fatalf("seed %d abs=%q: %v", seed, abs, err)
 		}
-		stateDir := t.TempDir()
+		fsys := statefsmem.New()
+		stateDir := "/state"
 		n := 1 + r.IntN(4)
 		cands := make([]candidates.Candidate, n)
 		for i := range cands {
 			cands[i] = candidates.Candidate{ID: fmt.Sprintf("dream-candidate-%d", i), Kind: candidates.KindSkillBody}
 		}
-		if err := candidates.Write(candidates.Path(stateDir, mined, date), cands); err != nil {
+		if err := candidates.Write(fsys, candidates.Path(stateDir, mined, date), cands); err != nil {
 			t.Fatal(err)
 		}
 		var got []Summary
-		for _, project := range []string{abs, mined} {
-			cwd := t.TempDir()
-			sum, err := Run(Opts{Project: project, Date: date, StateDir: stateDir, Cwd: cwd})
+		for i, project := range []string{abs, mined} {
+			cwd := fmt.Sprintf("/cwd%d", i)
+			sum, err := Run(Opts{FS: fsys, Project: project, Date: date, StateDir: stateDir, Cwd: cwd})
 			if err != nil {
 				t.Fatalf("seed %d project=%q: %v", seed, project, err)
 			}

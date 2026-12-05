@@ -18,11 +18,14 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // 置ける種類。進めるのに要る判断と危ない操作の確認は置かずに聞く (#89)。
@@ -109,12 +112,20 @@ func itemOf(id, repo string, e Entry, origin string, src Source) Item {
 
 // Store は parking/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
+	// repoKey は cwd の repo の鍵を求める (テストが git を起こさずに差し替える継ぎ目)。
+	repoKey func(cwd string) string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "parking")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "parking"), repoKey: gitrepo.RepoKey}
 }
 
 // Added は Park と Adopt の結果。置いた側が「既に置かれていたメモ」と伝えられるよう、新しく作ったかを持つ。
@@ -140,7 +151,7 @@ func (s Store) add(repo string, e Entry, origin string, src Source) (Added, erro
 	var added Added
 	err := s.locked(func(dir string) error {
 		key := normalize(e.Title)
-		for _, existing := range readDir(dir) {
+		for _, existing := range s.readDir(dir) {
 			if existing.Status == StatusOpen && existing.Repo == repo && normalize(existing.Title) == key {
 				if e.Detail != existing.Detail {
 					src.Detail = e.Detail
@@ -149,7 +160,7 @@ func (s Store) add(repo string, e Entry, origin string, src Source) (Added, erro
 					existing.Sources = append(existing.Sources, src)
 				}
 				added = Added{Item: existing}
-				return write(dir, existing)
+				return s.write(dir, existing)
 			}
 		}
 		id, err := newID(src.At)
@@ -157,7 +168,7 @@ func (s Store) add(repo string, e Entry, origin string, src Source) (Added, erro
 			return err
 		}
 		added = Added{Created: true, Item: itemOf(id, repo, e, origin, src)}
-		return write(dir, added.Item)
+		return s.write(dir, added.Item)
 	})
 	return added, err
 }
@@ -190,7 +201,7 @@ func (s Store) Set(id, status, from, to string) (Item, string, error) {
 	var before string
 	err := s.locked(func(dir string) error {
 		var ok bool
-		item, ok = readItem(filepath.Join(dir, id+".json"))
+		item, ok = s.readItem(filepath.Join(dir, id+".json"))
 		if !ok {
 			return fmt.Errorf("メモ %s が無い", id)
 		}
@@ -201,7 +212,7 @@ func (s Store) Set(id, status, from, to string) (Item, string, error) {
 			return fmt.Errorf("メモ %s の status は %s なので渡さない (渡せるのは open のメモだけ)", id, item.Status)
 		}
 		before, item.Status, item.HandedTo = item.Status, status, to
-		return write(dir, item)
+		return s.write(dir, item)
 	})
 	return item, before, err
 }
@@ -223,7 +234,7 @@ func (s Store) Withdraw(id, sessionID string) (Item, error) {
 	var item Item
 	err := s.locked(func(dir string) error {
 		var ok bool
-		item, ok = readItem(filepath.Join(dir, id+".json"))
+		item, ok = s.readItem(filepath.Join(dir, id+".json"))
 		if !ok {
 			return fmt.Errorf("メモ %s が無い", id)
 		}
@@ -241,7 +252,7 @@ func (s Store) Withdraw(id, sessionID string) (Item, error) {
 			}
 		}
 		item.Status = StatusDiscarded
-		return write(dir, item)
+		return s.write(dir, item)
 	})
 	return item, err
 }
@@ -255,12 +266,12 @@ func (s Store) DiscardBefore(before time.Time) ([]Item, error) {
 	}
 	discarded := []Item{}
 	err := s.locked(func(dir string) error {
-		for _, item := range readDir(dir) {
+		for _, item := range s.readDir(dir) {
 			if item.Status != StatusOpen || !lastPlacedAt(item).Before(before) {
 				continue
 			}
 			item.Status = StatusDiscarded
-			if err := write(dir, item); err != nil {
+			if err := s.write(dir, item); err != nil {
 				return err
 			}
 			discarded = append(discarded, item)
@@ -286,7 +297,7 @@ func (s Store) list() ([]Item, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	return readDir(s.Dir), nil
+	return s.readDir(s.Dir), nil
 }
 
 // Get はメモ id の記録を返す。無ければエラー。
@@ -297,7 +308,7 @@ func (s Store) Get(id string) (Item, error) {
 	if !statefile.ValidSessionID(id) {
 		return Item{}, fmt.Errorf("id %q はファイル名に使えない", id)
 	}
-	item, ok := readItem(filepath.Join(s.Dir, id+".json"))
+	item, ok := s.readItem(filepath.Join(s.Dir, id+".json"))
 	if !ok {
 		return Item{}, fmt.Errorf("メモ %s が無い", id)
 	}
@@ -325,7 +336,7 @@ func (s Store) Handed(now time.Time) ([]Item, error) {
 	if s.Dir == "" {
 		return items, nil
 	}
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return items, nil
@@ -333,14 +344,10 @@ func (s Store) Handed(now time.Time) ([]Item, error) {
 		return nil, err
 	}
 	for _, e := range entries {
-		if !isItemFile(e) {
+		if !isItemFile(e) || now.Sub(e.ModTime()) >= ClosedRetention {
 			continue
 		}
-		info, err := e.Info()
-		if err != nil || now.Sub(info.ModTime()) >= ClosedRetention {
-			continue
-		}
-		if item, ok := readItem(filepath.Join(s.Dir, e.Name())); ok && item.Status == StatusHanded {
+		if item, ok := s.readItem(filepath.Join(s.Dir, e.Name())); ok && item.Status == StatusHanded {
 			items = append(items, item)
 		}
 	}
@@ -434,18 +441,14 @@ func validDestination(status, to string) error {
 // locked は parking/ を作り、ロックを取って fn を呼ぶ。
 func (s Store) locked(fn func(dir string) error) error {
 	dir := s.Dir
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := s.FS.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("parking の作成に失敗: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, lockFile), os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- parking/ 配下の固定のパス
+	held, err := s.FS.Lock(filepath.Join(dir, lockFile), statefs.Exclusive)
 	if err != nil {
-		return fmt.Errorf("ロックを開けない: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return fmt.Errorf("ロックを取れない: %w", err)
 	}
-	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+	defer func() { _ = held.Unlock() }()
 	return fn(dir)
 }
 
@@ -494,13 +497,13 @@ func mentionedIDs(text string) []string {
 	return ids
 }
 
-func write(dir string, item Item) error {
-	return statefile.WriteJSONAtomic(filepath.Join(dir, item.ID+".json"), ".item.*", item)
+func (s Store) write(dir string, item Item) error {
+	return statefile.WriteJSONAtomic(s.FS, filepath.Join(dir, item.ID+".json"), ".item.*", item)
 }
 
 // readDir は dir のメモを id の順に返す。ロックと書きかけの一時ファイル (先頭が .) は読まない。
-func readDir(dir string) []Item {
-	entries, err := os.ReadDir(dir)
+func (s Store) readDir(dir string) []Item {
+	entries, err := afero.ReadDir(s.FS, dir)
 	if err != nil {
 		return nil
 	}
@@ -509,7 +512,7 @@ func readDir(dir string) []Item {
 		if !isItemFile(e) {
 			continue
 		}
-		if item, ok := readItem(filepath.Join(dir, e.Name())); ok {
+		if item, ok := s.readItem(filepath.Join(dir, e.Name())); ok {
 			items = append(items, item)
 		}
 	}
@@ -517,13 +520,13 @@ func readDir(dir string) []Item {
 	return items
 }
 
-func isItemFile(e os.DirEntry) bool {
+func isItemFile(e os.FileInfo) bool {
 	name := e.Name()
 	return !e.IsDir() && name[0] != '.' && filepath.Ext(name) == ".json"
 }
 
-func readItem(path string) (Item, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- parking/ 配下の検証済みのパス
+func (s Store) readItem(path string) (Item, bool) {
+	data, err := afero.ReadFile(s.FS, path)
 	if err != nil {
 		return Item{}, false
 	}

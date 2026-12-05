@@ -17,6 +17,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/ref"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
@@ -32,9 +33,9 @@ func newTaskCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return statecmd.Run(cmd, statecmd.Decoded("TaskDismissRequest", func(p apppath.Paths, req protocol.TaskDismissRequest) (any, error) {
 				exited := func(sessionID string, after time.Time) error {
-					return daemonstate.SessionExited(p, sessionID, after)
+					return daemonstate.SessionExited(statefs.OS(), p, sessionID, after)
 				}
-				return struct{}{}, dismiss(p.StateDir(), tasklog.New(p.StateDir()), worklog.New(p.StateDir()), edge.New(p.StateDir()), req.SessionID, req.Ref, exited, time.Now())
+				return struct{}{}, dismiss(eventlog.NewFS(statefs.OS(), p.StateDir()), tasklog.New(p.StateDir()), worklog.New(p.StateDir()), edge.New(p.StateDir()), refstate.New(p.StateDir()), req.SessionID, req.Ref, exited, time.Now())
 			}))
 		},
 	}
@@ -44,27 +45,27 @@ func newTaskCmd() *cobra.Command {
 
 // dismiss は参照のタスク (task:) か作業 (sid:) の記録を消し、結果を出来事のログに書く。viewer は操作したセッション。
 // sid: はそのセッションを端点に持つ辺も消す (#484)。済んだ issue / PR は、それを端点に持つ辺を消す。
-func dismiss(stateDir string, tasks tasklog.Store, works worklog.Store, edges edge.Store, viewer, r string, exited func(string, time.Time) error, now time.Time) error {
+func dismiss(events eventlog.Log, tasks tasklog.Store, works worklog.Store, edges edge.Store, refs refstate.Store, viewer, r string, exited func(string, time.Time) error, now time.Time) error {
 	if _, ok := ref.ParseItem(r); ok {
-		removed, err := dismissRef(refstate.New(stateDir), works, edges, r)
+		removed, err := dismissRef(refs, works, edges, r)
 		if err != nil {
-			_ = eventlog.Record(stateDir, viewer, "ref.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
+			_ = events.Record(viewer, "ref.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
 			return err
 		}
-		_ = eventlog.Record(stateDir, viewer, "ref.dismiss", []string{kv("ref", r), kv("edges", removed)}, now)
+		_ = events.Record(viewer, "ref.dismiss", []string{kv("ref", r), kv("edges", removed)}, now)
 		return nil
 	}
 	if sessionID, ok := ref.ParseSessionID(r); ok {
 		removed, err := dismissSession(works, edges, sessionID, r, exited)
 		if errors.Is(err, errDismissKept) {
-			_ = eventlog.Record(stateDir, viewer, "work.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
+			_ = events.Record(viewer, "work.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
 			return nil
 		}
 		if err != nil {
-			_ = eventlog.Record(stateDir, viewer, "work.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
+			_ = events.Record(viewer, "work.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
 			return err
 		}
-		_ = eventlog.Record(stateDir, viewer, "work.dismiss", []string{kv("from_session", sessionID), kv("edges", removed)}, now)
+		_ = events.Record(viewer, "work.dismiss", []string{kv("from_session", sessionID), kv("edges", removed)}, now)
 		return nil
 	}
 	sessionID, taskID, ok := ref.ParseTask(r)
@@ -73,14 +74,14 @@ func dismiss(stateDir string, tasks tasklog.Store, works worklog.Store, edges ed
 		err = tasks.Dismiss(sessionID, taskID, exited)
 	}
 	if err != nil {
-		_ = eventlog.Record(stateDir, viewer, "task.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
+		_ = events.Record(viewer, "task.dismiss.failed", []string{kv("ref", r), kv("reason", err)}, now)
 		return err
 	}
 	if _, kept := tasks.Get(sessionID, taskID); kept {
-		_ = eventlog.Record(stateDir, viewer, "task.dismiss.failed", []string{kv("ref", r), kv("reason", errDismissKept)}, now)
+		_ = events.Record(viewer, "task.dismiss.failed", []string{kv("ref", r), kv("reason", errDismissKept)}, now)
 		return nil
 	}
-	_ = eventlog.Record(stateDir, viewer, "task.dismiss", []string{kv("from_session", sessionID), kv("task", taskID)}, now)
+	_ = events.Record(viewer, "task.dismiss", []string{kv("from_session", sessionID), kv("task", taskID)}, now)
 	return nil
 }
 

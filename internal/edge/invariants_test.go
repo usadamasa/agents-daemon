@@ -15,10 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
 
-// Add は端点ごとに git を起こす (gitrepo.RepoKey) ので、回数は monitor や parking より少なめにする。
 const (
 	edgeTraces  = 20
 	edgeWriters = 3
@@ -36,7 +37,7 @@ func TestStore_交錯しても参照の組ごとに1つの辺になる(t *testin
 		}
 	}()
 	for seed := range edgeTraces {
-		s := New(t.TempDir())
+		s := memStore()
 		var mu sync.Mutex
 		written := map[string]Edge{} // id ごとに、書いた辺の候補のうち最後に見たもの (note で書いた側が分かる)
 		var ready, done sync.WaitGroup
@@ -117,7 +118,7 @@ func TestAnchor_導かないの記録は綴りの変種のどれからも導き�
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(seed))) // #nosec G115 -- seed は非負
 		repo, number := word(r)+"/"+word(r), fmt.Sprint(1+r.IntN(999))
 		recorded, derived := "pr:"+variant(r, repo)+"#"+number, "pr:"+variant(r, repo)+"#"+number
-		s := New(t.TempDir())
+		s := memStore()
 		if _, err := s.DismissPR(recorded, []string{"A"}); err != nil {
 			t.Fatalf("seed %d: DismissPR(%s) error = %v", seed, recorded, err)
 		}
@@ -146,7 +147,7 @@ func pick(r *rand.Rand) (Endpoint, Endpoint) {
 
 // checkEdges は全 writer が止まった後の置き場を見て、破れていればその説明を返す。
 func checkEdges(s Store, written map[string]Edge) string {
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Sprintf("ReadDir() error = %v", err)
 	}
@@ -232,7 +233,7 @@ func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) 
 	}()
 	for seed := range 40 {
 		r := rand.New(rand.NewPCG(uint64(seed), 21)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		var ops []string
 		for step := range 4 + r.IntN(8) {
 			ref := func() Endpoint {
@@ -267,7 +268,7 @@ func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) 
 				}
 			}
 		}
-		entries, err := os.ReadDir(s.Dir)
+		entries, err := afero.ReadDir(s.FS, s.Dir)
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
@@ -276,7 +277,7 @@ func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) 
 			if !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".") {
 				continue
 			}
-			e, ok := readEdge(filepath.Join(s.Dir, name))
+			e, ok := s.readEdge(filepath.Join(s.Dir, name))
 			if !ok {
 				t.Fatalf("seed %d (%v): 辺のファイル %s を読めない", seed, ops, name)
 			}
@@ -306,9 +307,9 @@ func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) 
 // Remove がエラー無しで返った参照の組の辺は、ファイル名と中身の id が食い違っていても、その後の Find に出ない。
 func TestRemove_成功で返った組の辺はFindに残らない(t *testing.T) {
 	before, after := "issue:usadamasa/agents-daemon#1", "sid:s2"
-	s := New(t.TempDir())
+	s := memStore()
 	e := Edge{ID: edgeID(before, after), Before: Endpoint{Ref: before, CWD: "/w", Repo: "/w"}, After: Endpoint{Ref: after, CWD: "/w", Repo: "/w"}, CreatedAt: testNow}
-	if err := statefile.WriteJSONAtomic(filepath.Join(s.Dir, "x.json"), ".edge.*", e); err != nil {
+	if err := statefile.WriteJSONAtomic(s.FS, filepath.Join(s.Dir, "x.json"), ".edge.*", e); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Remove(Endpoint{Ref: before, CWD: "/w"}, Endpoint{Ref: after, CWD: "/w"}); err != nil {
@@ -333,7 +334,7 @@ func TestUnanchor_人が書いた辺は消さない(t *testing.T) {
 	}()
 	for seed := range 25 {
 		r := rand.New(rand.NewPCG(uint64(seed), 7)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		var ops []string
 		for step := range 3 + r.IntN(6) {
 			now := testNow.Add(time.Duration(step) * time.Minute)
@@ -404,7 +405,7 @@ func TestAnchor_導く条件は綴りに依らない(t *testing.T) {
 	}()
 	for seed := range 40 {
 		r := rand.New(rand.NewPCG(uint64(seed), 6)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
+		s := memStore()
 		var ops []string
 		for step := range 3 + r.IntN(6) {
 			now := testNow.Add(time.Duration(step) * time.Minute)
@@ -477,8 +478,8 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけでTouch
 	}()
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 11)) // #nosec G115 -- seed は非負
-		s := New(t.TempDir())
-		if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+		s := memStore()
+		if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		now := testNow
@@ -486,18 +487,18 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけでTouch
 		place := func(name string, e *Edge, content []byte) {
 			path := filepath.Join(s.Dir, name)
 			if e != nil {
-				if err := write(s.Dir, *e); err != nil {
+				if err := s.write(s.Dir, *e); err != nil {
 					t.Fatal(err)
 				}
-			} else if err := os.WriteFile(path, content, 0o600); err != nil {
+			} else if err := afero.WriteFile(s.FS, path, content, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			data, err := os.ReadFile(path) // #nosec G304 -- テストの一時ディレクトリ配下
+			data, err := afero.ReadFile(s.FS, path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			mtime := now.Add(-ages[r.IntN(len(ages))])
-			if err := os.Chtimes(path, mtime, mtime); err != nil {
+			if err := s.FS.Chtimes(path, mtime, mtime); err != nil {
 				t.Fatal(err)
 			}
 			files[name] = &file{name: name, edge: e, content: data, mtime: mtime}
@@ -563,7 +564,7 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけでTouch
 				}
 			}
 		}
-		entries, err := os.ReadDir(s.Dir)
+		entries, err := afero.ReadDir(s.FS, s.Dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -579,14 +580,14 @@ func TestPrune_消えるのは保持期間を過ぎたファイルだけでTouch
 				t.Fatalf("seed %d (%v): 保持期間内の %s が消えた", seed, ops, name)
 			}
 			path := filepath.Join(s.Dir, name)
-			data, err := os.ReadFile(path) // #nosec G304 -- テストの一時ディレクトリ配下
+			data, err := afero.ReadFile(s.FS, path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if string(data) != string(f.content) {
 				t.Fatalf("seed %d (%v): %s の中身が変わった", seed, ops, name)
 			}
-			info, err := os.Stat(path)
+			info, err := s.FS.Stat(path)
 			if err != nil {
 				t.Fatal(err)
 			}

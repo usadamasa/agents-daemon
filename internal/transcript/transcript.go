@@ -15,22 +15,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Store は transcript の置き場 (projects ディレクトリ) を持つ。ゼロ値は何も見つけない。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
 // New は Claude Code の設定ディレクトリ (apppath.ClaudeConfigDir) から置き場を導出する。
 func New(claudeConfigDir string) Store {
-	return Store{Dir: filepath.Join(claudeConfigDir, "projects")}
+	return NewFS(statefs.OS(), claudeConfigDir)
+}
+
+// NewFS は fsys の上の claudeConfigDir から置き場を導出する。
+func NewFS(fsys statefs.FS, claudeConfigDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(claudeConfigDir, "projects")}
 }
 
 // Entry は transcript の会話の entry (type が user / assistant) のうち読む欄。
@@ -80,14 +88,14 @@ func (s Store) locate(sessionID string) (string, error) {
 	if !statefile.ValidSessionID(sessionID) {
 		return "", fmt.Errorf("session ID %q はファイル名に使えない文字を含む", sessionID)
 	}
-	matches, err := filepath.Glob(filepath.Join(s.Dir, "*", sessionID+".jsonl"))
+	matches, err := afero.Glob(s.FS, filepath.Join(s.Dir, "*", sessionID+".jsonl"))
 	if err != nil {
 		return "", fmt.Errorf("transcript の走査に失敗: %w", err)
 	}
 	var best string
 	var bestMod time.Time
 	for _, m := range matches {
-		info, err := os.Stat(m)
+		info, err := s.FS.Stat(m)
 		if err != nil || info.IsDir() {
 			continue
 		}
@@ -110,7 +118,7 @@ func (s Store) Tail(sessionID string) Tail {
 	if path == "" {
 		return Tail{Reason: fmt.Sprintf("transcript が見つからない (%s)", filepath.Join(s.Dir, "*", sessionID+".jsonl"))}
 	}
-	e, ok, err := ReadTail(path)
+	e, ok, err := readTail(s.FS, path)
 	if err != nil {
 		return Tail{Path: path, Reason: fmt.Sprintf("transcript の読み取りに失敗: %v", err)}
 	}
@@ -155,7 +163,11 @@ type rawEntry struct {
 // isMeta の user の entry (hook の context、system-reminder) は turn の始まりに本体が足すもので、利用者の再開ではない。
 // これを会話に数えると、上限で止まった後に hook の挿入だけがあった pane を「再開した」と読んで監視へ戻し、二度と拾えない。
 func ReadTail(path string) (Entry, bool, error) {
-	f, err := os.Open(path) // #nosec G304 -- 呼び出し元が projects 配下の検証済みのパスを渡す
+	return readTail(statefs.OS(), path)
+}
+
+func readTail(fsys statefs.FS, path string) (Entry, bool, error) {
+	f, err := fsys.Open(path)
 	if err != nil {
 		return Entry{}, false, err
 	}
@@ -282,7 +294,7 @@ func (s Store) Cwd(sessionID string) (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
-	f, err := os.Open(path) // #nosec G304 -- locate が projects 配下の検証済みの名前で引いたパス
+	f, err := s.FS.Open(path)
 	if err != nil {
 		return "", err
 	}

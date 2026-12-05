@@ -10,6 +10,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/jsonflag"
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/statusline"
 )
 
@@ -45,7 +46,7 @@ func newStatuslineCmd() *cobra.Command {
 			}
 			// 設定ディレクトリが決まらなければ ListAgents の名前を出さないだけで、描画は続ける。
 			claudeDir, _ := apppath.ClaudeConfigDir()
-			out, err := statusline.Run(cmd.InOrStdin(), p, claudeDir, os.Getenv, time.Now())
+			out, err := statusline.Run(cmd.InOrStdin(), statefs.OS(), p, claudeDir, os.Getenv, time.Now())
 			if err != nil {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "statusline:", err)
 			}

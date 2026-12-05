@@ -1,14 +1,22 @@
 package quotaresume
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
+
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
+}
 
 var now = time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)
 
@@ -20,7 +28,7 @@ func notification(sessionID, notificationType string) []byte {
 }
 
 func TestIngest_writesAndLoads(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Ingest(notification("s1", TypeStale), now); err != nil {
 		t.Fatalf("Ingest() error = %v", err)
 	}
@@ -42,7 +50,7 @@ func TestIngest_writesAndLoads(t *testing.T) {
 func TestIngest_lastNoticeWins(t *testing.T) {
 	for _, next := range []string{TypeFired, TypeDisabled} {
 		t.Run(next, func(t *testing.T) {
-			s := New(t.TempDir())
+			s := memStore()
 			if err := s.Ingest(notification("s1", TypeStale), now); err != nil {
 				t.Fatal(err)
 			}
@@ -69,11 +77,11 @@ func TestIngest_rejects(t *testing.T) {
 	}
 	for name, input := range tests {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := New(dir).Ingest(input, now); err == nil {
+			s := memStore()
+			if err := s.Ingest(input, now); err == nil {
 				t.Error("Ingest() error = nil, want error")
 			}
-			if entries, _ := os.ReadDir(filepath.Join(dir, "quota-resume")); len(entries) != 0 {
+			if entries, _ := afero.ReadDir(s.FS, s.Dir); len(entries) != 0 {
 				t.Errorf("書かれたファイル = %v, want なし", entries)
 			}
 		})
@@ -82,18 +90,18 @@ func TestIngest_rejects(t *testing.T) {
 
 // session_id が無ければ何も書かず、エラーにもしない。
 func TestIngest_noSessionID(t *testing.T) {
-	dir := t.TempDir()
+	s := memStore()
 	input := []byte(`{"hook_event_name": "Notification", "notification_type": "quota_auto_resume_stale"}`)
-	if err := New(dir).Ingest(input, now); err != nil {
+	if err := s.Ingest(input, now); err != nil {
 		t.Fatalf("Ingest() error = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "quota-resume")); !os.IsNotExist(err) {
+	if _, err := s.FS.Stat(s.Dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("quota-resume が作られた: %v", err)
 	}
 }
 
 func TestLoad_absent(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	for _, id := range []string{"", "missing"} {
 		if got, err := s.Load(id); got != nil || err != nil {
 			t.Errorf("Load(%q) = %v, %v, want nil, nil", id, got, err)
@@ -105,11 +113,11 @@ func TestLoad_absent(t *testing.T) {
 }
 
 func TestLoad_broken(t *testing.T) {
-	s := New(t.TempDir())
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+	s := memStore()
+	if err := s.FS.MkdirAll(s.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Dir, "s1.json"), []byte("{"), 0o600); err != nil {
+	if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, "s1.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Load("s1"); err == nil || !strings.Contains(err.Error(), "s1.json") {
@@ -118,12 +126,12 @@ func TestLoad_broken(t *testing.T) {
 }
 
 func TestPrune(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Ingest(notification("s1", TypeStale), now); err != nil {
 		t.Fatal(err)
 	}
 	old := now.Add(-Retention - time.Hour)
-	if err := os.Chtimes(filepath.Join(s.Dir, "s1.json"), old, old); err != nil {
+	if err := s.FS.Chtimes(filepath.Join(s.Dir, "s1.json"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.Prune(now); err != nil || n != 1 {

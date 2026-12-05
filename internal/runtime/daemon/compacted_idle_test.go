@@ -39,7 +39,7 @@ func TestDaemonRuntimeTick_CompactedIdleSendsNothing(t *testing.T) {
 		t.Errorf("outcome = %q, want monitoring", got)
 	}
 	// 静かな tick はログファイルも作らない。
-	if _, err := os.Stat(filepath.Join(filepath.Dir(statusPath), "daemon.log")); !os.IsNotExist(err) {
-		t.Errorf("何も送っていないのにログが書かれた (err=%v):\n%s", err, readLog(t, statusPath))
+	if _, err := r.fs.Stat(filepath.Join(filepath.Dir(statusPath), "daemon.log")); !os.IsNotExist(err) {
+		t.Errorf("何も送っていないのにログが書かれた (err=%v):\n%s", err, readLog(t, r, statusPath))
 	}
 }

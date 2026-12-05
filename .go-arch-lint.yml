@@ -24,6 +24,8 @@ components:
   shared:
     in:
       - "internal/apppath"
+      - "internal/statefs"
+      - "internal/statefs/statefsmem"
       - "internal/statefile"
       - "internal/applog"
       - "internal/gitrepo"
@@ -81,6 +83,12 @@ vendors:
   # protocol が mod と受け渡す JSON を schema で確かめるのに使う。
   jsonschema:
     in: github.com/google/jsonschema-go/jsonschema
+  # statefs が state のファイル操作の差し込み口に使う。ほかのパッケージは statefs.FS を受け、読み書きの
+  # helper (afero.ReadDir、afero.ReadFile) だけを直に呼ぶ。
+  afero:
+    in:
+      - github.com/spf13/afero
+      - github.com/spf13/afero/mem
 
 deps:
   cmd:
@@ -98,6 +106,7 @@ deps:
       - shared
     canUse:
       - jsonschema
+      - afero
   handoff:
     mayDependOn:
       - shared
@@ -113,10 +122,14 @@ deps:
     mayDependOn:
       - shared
       - dream
+    canUse:
+      - afero
   statusline:
     mayDependOn:
       - shared
       - statusline
+    canUse:
+      - afero
   tools:
     mayDependOn:
       - tools

@@ -9,7 +9,10 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 )
 
@@ -18,7 +21,7 @@ func (s Store) ListTodos() ([]record.TodoList, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	sessions, err := os.ReadDir(s.Dir)
+	sessions, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -30,7 +33,7 @@ func (s Store) ListTodos() ([]record.TodoList, error) {
 		if !session.IsDir() {
 			continue
 		}
-		if list := readTodos(filepath.Join(s.Dir, session.Name(), todosFile)); list.SessionID != "" {
+		if list := readTodos(s.FS, filepath.Join(s.Dir, session.Name(), todosFile)); list.SessionID != "" {
 			lists = append(lists, list)
 		}
 	}
@@ -38,8 +41,8 @@ func (s Store) ListTodos() ([]record.TodoList, error) {
 }
 
 // readTodos は todos.json を読む。無い、壊れていればゼロ値。
-func readTodos(path string) record.TodoList {
-	data, err := os.ReadFile(path) // #nosec G304 -- tasks/ 配下の固定の名前
+func readTodos(fsys statefs.FS, path string) record.TodoList {
+	data, err := afero.ReadFile(fsys, path)
 	if err != nil {
 		return record.TodoList{}
 	}
@@ -57,8 +60,8 @@ func (s Store) ActiveTaskID(sessionID string) string {
 	}
 	dir := filepath.Join(s.Dir, sessionID)
 	var active record.Task
-	for _, name := range taskFiles(dir) {
-		t, ok := readTask(filepath.Join(dir, name))
+	for _, name := range taskFiles(s.FS, dir) {
+		t, ok := readTask(s.FS, filepath.Join(dir, name))
 		if ok && t.Status == "in_progress" && (active.ID == "" || t.UpdatedAt.After(active.UpdatedAt)) {
 			active = t
 		}
@@ -72,7 +75,7 @@ func (s Store) Get(sessionID, taskID string) (record.Task, bool) {
 	if !ok {
 		return record.Task{}, false
 	}
-	return readTask(path)
+	return readTask(s.FS, path)
 }
 
 // RemoveIfUnchanged はセッションのロックの中でタスク 1 つの記録を読み直し、seen と同じときだけ消して true を返す。
@@ -86,7 +89,7 @@ func (s Store) RemoveIfUnchanged(sessionID, taskID string, seen record.Task, bef
 	}
 	removed := false
 	err := s.lockedSession(sessionID, func() error {
-		cur, ok := readTask(path)
+		cur, ok := readTask(s.FS, path)
 		if !ok || !reflect.DeepEqual(cur, seen) {
 			return nil
 		}
@@ -95,7 +98,7 @@ func (s Store) RemoveIfUnchanged(sessionID, taskID string, seen record.Task, bef
 				return err
 			}
 		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.FS.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("タスクの記録を消せない: %w", err)
 		}
 		removed = true

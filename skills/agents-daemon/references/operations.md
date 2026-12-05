@@ -23,7 +23,6 @@ agents-daemon ingest-statusline < in.json      # statusline の stdin から sta
 agents-daemon dream harvest --incremental      # 直近の transcript を集める (Stop hook が --detach 付きで呼ぶ)
 agents-daemon dream mine|stage|adopt|forget    # 記憶階層の consolidation の実行系 (agents-daemon:dream skill)
 agents-daemon dream policy                     # config.json の dream.policy が指す規約のファイルを読み、合わせた結果を JSON で出す
-agents-daemon prune-worktrees [--dry-run]      # 放置された Claude Code の worktree を回収する (SessionStart hook が --hook 付きで呼ぶ)
 agents-daemon edge add|rm|list                 # セッションをまたぐ作業の依存を書く・消す・一覧する (下の「セッションをまたぐ辺を書く」)
 agents-daemon park list|set                    # パーキングのメモを一覧する・書き換える (stdin の JSON で受ける)
 agents-daemon park hand < request.json         # メモを取って渡し、届かなければ戻す (アプリが呼ぶ)
@@ -91,30 +90,6 @@ Claude Code の sandbox は `~/.cache/agents-daemon` に書けないので、`!`
 
 `<plugin の置き場>` はメッセージに出るパスを使う。建てられたら失敗の印は消え、`build-daemon.sh` は daemon も起こす。
 動いている daemon は差し替えを次の tick で検知して入れ替わる。
-
-### 放置された worktree を回収する
-
-普段は SessionStart hook が `prune-worktrees --hook` で、今開いたリポジトリの `.claude/worktrees/` 配下を回収する
-(回収したときだけ systemMessage が出る)。今すぐ回収したい、しきい値を変えたい、未コミットの変更ごと消したいときは
-リポジトリの中で直に叩く。
-
-```sh
-~/.cache/agents-daemon/bin/agents-daemon prune-worktrees --dry-run          # 対象を表示するだけ
-~/.cache/agents-daemon/bin/agents-daemon prune-worktrees                    # 7 日以上触っていないものを回収
-~/.cache/agents-daemon/bin/agents-daemon prune-worktrees --min-age-days 0   # 作りたてでも回収
-~/.cache/agents-daemon/bin/agents-daemon prune-worktrees --force            # 未コミットの変更や届かない HEAD があっても回収
-```
-
-回収するのは、lock が無いか foreground セッションの lock の PID が不在で、最終更新 (ルートの mtime・HEAD の
-コミット日時・管理 index の mtime の最大) が `--min-age-days` より古く、未コミットの変更が無く、HEAD がどれかの ref から
-届くもの。ブランチは残す。detached HEAD でコミットしたままの worktree は、消すとそのコミットを辿れなくなるので残す。
-自分が中にいる worktree、人手の lock (理由が `claude <session|agent> <name> (pid N[ start …])` の書式から外れるものを含む)、
-subagent の lock (`claude agent`。本体の sweep の担当) には触らない。
-
-Claude Code の sandbox の中で叩くと、`git worktree remove` は main worktree の `.git/worktrees/` と兄弟の worktree
-ディレクトリに書く。worktree の中から叩くと cwd の外への書き込みになるので、sandbox の書き込み許可
-(`sandbox.filesystem.allowWrite`) にリポジトリの親ディレクトリが入っていないリポジトリでは `operation not permitted`
-になる。その場合は利用者が `!` で打つか、main worktree を cwd にして叩く。
 
 ### Desktop のセッションを rex で続ける
 
@@ -271,7 +246,7 @@ root のグローバルオプション。付けると、人が読む形の代わ
 元から JSON を出す `deps`、`park`、`edge`、`task`、`work`、`spawn` は付けても変わらない。
 stdout を Claude Code や mod が読む hook 用のコマンド (`statusline`、`ingest-statusline`、`ingest-task`、`ingest-work`、`ingest-turn-failure`、`ingest-quota-resume`、`event-log`) と、
 子プロセスの出力を流すだけの `update` は対応しない。付けると、文字の出力を JSON と思い込んで読む事故を避けるため
-error で止まる。flag の組み合わせで JSON にできないもの (`daemon --foreground`、`prune-worktrees --hook`、
+error で止まる。flag の組み合わせで JSON にできないもの (`daemon --foreground`、
 `dream harvest --detach`) も同じ。
 
 | コマンド | JSON の中身 |
@@ -283,7 +258,6 @@ error で止まる。flag の組み合わせで JSON にできないもの (`dae
 | `simulate` | 作った pane、観測した agent、各 Tick の outcome と送るはずだったもの (`ticks`)、後始末 |
 | `stop` | 止めた daemon (`was_running`、`pid`) |
 | `daemon --ensure` | 何をしたか (`action`: `started` / `already_running` / `outside_rex`) |
-| `prune-worktrees` | worktree ごとの判定 (`removed` / `would_remove` / `kept` と理由) |
 | `dream harvest` / `mine` / `stage` | `--verbose` と同じ処理のサマリ |
 | `dream adopt` | 候補と作業ブランチ、branch を作ったか |
 | `dream forget` | 消した (dry-run なら消すはずだった) パス |

@@ -10,7 +10,6 @@ import (
 	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/jsonflag"
 	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/parkcli"
 	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/statuslinecli"
-	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/worktreecli"
 )
 
 // version は建てた元の plugin の version。hooks/build-daemon.sh が -ldflags -X main.version=<version> で埋め込む。
@@ -51,7 +50,7 @@ func newRootCmd() *cobra.Command {
 	jsonflag.Add(root)
 	// コマンドの組み立ては機能ごとの <family>cli が持ち、ここは登録だけにする。
 	for _, family := range [][]*cobra.Command{
-		daemoncli.Commands(), statuslinecli.Commands(), depscli.Commands(), parkcli.Commands(), dreamcli.Commands(), worktreecli.Commands(), desktopcli.Commands(),
+		daemoncli.Commands(), statuslinecli.Commands(), depscli.Commands(), parkcli.Commands(), dreamcli.Commands(), desktopcli.Commands(),
 	} {
 		root.AddCommand(family...)
 	}

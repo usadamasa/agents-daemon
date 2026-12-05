@@ -18,7 +18,7 @@ func TestRootCmd_registersAllCommands(t *testing.T) {
 	}
 	want := []string{
 		"daemon", "deps", "desktop", "doctor", "dream", "edge", "event-log", "focus", "ingest-quota-resume", "ingest-statusline", "ingest-task", "ingest-turn-failure", "ingest-work",
-		"inspect", "logs", "park", "prune-worktrees", "simulate", "spawn", "spawned-session", "status", "statusline", "stop", "tab-label", "task", "tell", "update",
+		"inspect", "logs", "park", "simulate", "spawn", "spawned-session", "status", "statusline", "stop", "tab-label", "task", "tell", "update",
 		"version", "work",
 	}
 	slices.Sort(names)
@@ -109,7 +109,6 @@ func TestRootCmd_jsonFlag(t *testing.T) {
 		"agents-daemon park list":             true,
 		"agents-daemon park set":              true,
 		"agents-daemon park withdraw":         true,
-		"agents-daemon prune-worktrees":       true,
 		"agents-daemon simulate":              true,
 		"agents-daemon spawn":                 true,
 		"agents-daemon spawned-session close": true,

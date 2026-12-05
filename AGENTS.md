@@ -13,7 +13,7 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 `cmd/` は `internal/` の本体を組み立てる層で、この上下は崩さない。`internal/` のパッケージは、`internal/` の中の
 非テストの呼び手が 1 つならその呼び手の下に入れ子にする。呼び手が `cmd/` の cli だけなら `internal/` 直下に置く。
 複数の読み手がいる書式は、書き手の下に読み書きを置く (`internal/dream/harvest/record`)。
-パッケージは依存のクラスタから読み直した家族 (handoff、runtime、dream、statusline、worktree) か、どの家族からも
+パッケージは依存のクラスタから読み直した家族 (handoff、runtime、dream、statusline) か、どの家族からも
 使われる共有層のどれかに属し、`.go-arch-lint.yml` の component がその境界を守る (#300)。runtime の家族は
 `internal/runtime/` の下に集め、ほかの家族と共有層は `internal/` 直下に並ぶ。新しいパッケージは
 どの家族か共有層かを決めて component の `in` に足さないと、`task lint` の `analyze-arch-lint` が uncovered で落ちる。
@@ -41,7 +41,6 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 | `models/resumesend/` | 上限で止まった pane への再開の送信の回数と、pane の一覧からの欠落の TLA+ のモデル |
 | `models/harvest/` | 並行の dream harvest が同じ日付の記録のファイルを書き直す交錯の TLA+ のモデル |
 | `models/logrotate/` | 並行の書き手がログを日付の境目で退避する交錯の TLA+ のモデル |
-| `models/worktreeprune/` | worktree の回収と、同じ名前の worktree に入る新しいセッションの交錯の TLA+ のモデル |
 | `models/buildlock/` | daemon の build の mkdir の lock と stamp の置き換えの交錯の TLA+ のモデル |
 | `models/noterepo/` | 依存図の辺の note の `#N` を補う repo を、端点の参照の番号で決める TLA+ のモデル |
 | `models/prlink/` | PR からそれを出したセッションへの辺を daemon が導く TLA+ のモデル |

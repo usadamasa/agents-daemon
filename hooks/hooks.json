@@ -13,11 +13,6 @@
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/prune-worktrees.sh\"",
-            "timeout": 15
-          },
-          {
-            "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/ingest-work.sh\"",
             "timeout": 5
           },

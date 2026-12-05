@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026.1205.1](https://github.com/usadamasa/agents-daemon/compare/2026.1205.0...2026.1205.1) - 2026-12-05
+
+### Dependencies
+- go.mod の afero を direct の require へ移す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/830
+
 ## [2026.1205.0](https://github.com/usadamasa/agents-daemon/compare/2026.1204.1...2026.1205.0) - 2026-12-05
 
 ### Features

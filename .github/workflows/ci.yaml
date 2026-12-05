@@ -66,8 +66,12 @@ jobs:
             go list ./... | grep -vxF -f "$RUNNER_TEMP/shard1.txt" > "$RUNNER_TEMP/packages.txt"
           fi
 
+      # テスト結果の cache は、テストが読んだ環境変数の値を鍵に含める。nix の devshell は TMPDIR を実行ごとに
+      # 違う /tmp/nix-shell.* にするので、t.TempDir を使うパッケージが cache に当たるよう固定の置き場へ替える
       - name: go test
         shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
           mapfile -t pkgs < "$RUNNER_TEMP/packages.txt"
           go test -race -coverprofile=coverage.out "${pkgs[@]}"

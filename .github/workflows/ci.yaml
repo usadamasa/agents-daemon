@@ -22,9 +22,16 @@ permissions:
 # go-arch-metrics は binary cache に無くジョブごとにビルドされるので、それを呼ぶ go lint だけが default を使い、
 # ほかのジョブは除いた devShells.base を使う
 jobs:
+  # -race のテストは 4 コアの runner で CPU が飽和するので、パッケージを 2 つの shard に分けて別の runner で回す。
+  # shard 1 をパスで決め、残りを shard 2 に入れる (2 つの和は常に ./... になる)。長いテストを持つ dream/mine/candidates
+  # (shard 1) と runtime/daemon (shard 2) を分け、パッケージのテスト時間の和が揃うよう shard 1 のパスを選ぶ
   go-test:
-    name: go test
+    name: go test (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -33,16 +40,43 @@ jobs:
           cache: false
           devshell: base
 
+      # build の cache だけを持つ。テスト結果の cache は -count=1 で使わず、毎回すべてのテストを回す。
+      # shard ごとに build するパッケージが違うので、key を分ける
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('flake.lock', 'go.sum') }}
+          restore-keys: go-test-${{ matrix.shard }}-${{ runner.os }}-
+
+      - name: List packages
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          go list ./internal/dream/... ./internal/deps/... ./tools/... ./internal/protocol/... ./internal/tasklog/... \
+            ./internal/parking/... ./internal/edge/... > "$RUNNER_TEMP/shard1.txt"
+          if [ "$SHARD" = 1 ]; then
+            cp "$RUNNER_TEMP/shard1.txt" "$RUNNER_TEMP/packages.txt"
+          else
+            go list ./... | grep -vxF -f "$RUNNER_TEMP/shard1.txt" > "$RUNNER_TEMP/packages.txt"
+          fi
+
       - name: go vet
+        if: matrix.shard == 1
         run: go vet ./...
 
       - name: go test
-        run: go test -race -coverprofile=coverage.out ./...
+        shell: bash
+        run: |
+          mapfile -t pkgs < "$RUNNER_TEMP/packages.txt"
+          go test -race -count=1 -coverprofile=coverage.out "${pkgs[@]}"
 
       - name: Upload coverage
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: coverage
+          name: coverage-${{ matrix.shard }}
           path: coverage.out
 
   go-lint:

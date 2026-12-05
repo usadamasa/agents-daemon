@@ -9,9 +9,21 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 var now = time.Date(2026, 11, 7, 13, 0, 0, 0, time.UTC)
+
+// memStore はメモリ上の FS に置き、git を起こさない Store。テストの cwd はどれも git の外なので、鍵は
+// gitrepo.RepoKey と同じく cwd そのもの。
+func memStore() Store {
+	s := NewFS(statefsmem.New(), "/state")
+	s.repoKey = func(cwd string) string { return cwd }
+	return s
+}
 
 // cc-premise: 2.1.319 hooks UserPromptSubmit / Stop / SessionStart / SessionEnd の入力の欄 (probe plugin の実測)
 func hook(event string, fields ...string) []byte {
@@ -38,7 +50,7 @@ func mustGet(t *testing.T, s Store, id string) Record {
 }
 
 func TestIngest_UserPromptSubmitが記録を作り最初のpromptを題にする(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	res := mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "README の表を直して\n2 行目は無視"`), now)
 	if !res.Created || res.SessionID != "s1" || res.Event != "UserPromptSubmit" {
 		t.Errorf("Result = %+v, want Created", res)
@@ -65,7 +77,7 @@ func TestIngest_UserPromptSubmitが記録を作り最初のpromptを題にする
 // peer の delivery は cross-session-message の包みごと prompt に入る (実測)。題は包みを剥いた本文の 1 行目。
 // cc-premise: 2.1.319 peer-messaging delivery の prompt は <cross-session-message …>\n本文\n</cross-session-message>
 func TestIngest_peerのdeliveryは包みを剥いて題にする(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	prompt := `<cross-session-message from=\"uds:/tmp/cc-socks/1.sock\" from-name=\"workspace-fb\" from-mode=\"prompting\">\n` +
 		`usadamasa/agents-daemon の issue #368 を設計から進めてほしい。\n- まず測る\n</cross-session-message>`
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "`+prompt+`"`), now)
@@ -77,7 +89,7 @@ func TestIngest_peerのdeliveryは包みを剥いて題にする(t *testing.T) {
 // 貼り付けた文面は pasted_content の包みごと prompt に入る (spawn の prompt_file で実測)。題は包みを剥いた中身の 1 行目。
 // cc-premise: 2.1.329 input-line 貼り付けは \n<pasted_content id="hex4">\n中身\n</pasted_content id="hex4">\n で包まれ、中身の <pasted_content は <\pasted_content になる
 func TestIngest_貼り付けの包みを剥いて題にする(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	prompt := `\n<pasted_content id=\"10e7\">\n# 依頼: 今日マージした修正を確かめる\n\n本文\n</pasted_content id=\"10e7\">\n`
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "`+prompt+`"`), now)
 	if got := mustGet(t, s, "s1").Subject; got != "# 依頼: 今日マージした修正を確かめる" {
@@ -147,7 +159,7 @@ func TestSubjectOf_貼り付けの包み(t *testing.T) {
 }
 
 func TestIngest_題は空行を飛ばして120字で切る(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	long := strings.Repeat("あ", 130)
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "\n\n  `+long+`"`), now)
 	got := mustGet(t, s, "s1").Subject
@@ -158,7 +170,7 @@ func TestIngest_題は空行を飛ばして120字で切る(t *testing.T) {
 
 // 空の prompt (包みだけ、空白だけ) では題を書かず、次の prompt が題になる。
 func TestIngest_空のpromptは題にしない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "   "`), now)
 	got := mustGet(t, s, "s1")
 	if got.Subject != "" || got.Origin != "" || got.Turns != 1 {
@@ -171,7 +183,7 @@ func TestIngest_空のpromptは題にしない(t *testing.T) {
 }
 
 func TestIngest_Stopはsummaryを書き記録が無ければ作る(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	res := mustIngest(t, s, hook("Stop", `"last_assistant_message": "直したのん。\n次は lint。"`), now)
 	if !res.Created {
 		t.Errorf("Result = %+v, want Created", res)
@@ -188,7 +200,7 @@ func TestIngest_Stopはsummaryを書き記録が無ければ作る(t *testing.T)
 
 // 最後の prompt と最後の Stop の時刻を残す。依存図が pane の写しより新しい prompt を見分けるのに使う (#469)。
 func TestIngest_最後のpromptとStopの時刻を残す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	got := mustGet(t, s, "s1")
 	if got.PromptedAt == nil || !got.PromptedAt.Equal(now) || got.StoppedAt != nil {
@@ -216,7 +228,7 @@ func bash(command, stdout string) []byte {
 // gh pr create が出した PR の URL を、出したセッションの記録に参照として残す (#575)。daemon はこの記録で、セッションが
 // 終了していても別の branch へ移っていても、PR からそのセッションへの辺を導く (models/prlink の PRAuthor)。
 func TestIngest_ghprcreateが出したPRを記録に残す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	created := "https://github.com/usadamasa/agents-daemon/pull/601\n"
 	res := mustIngest(t, s, bash("gh pr create --draft --title t --body-file ./tmp/body.md", created), now.Add(time.Minute))
@@ -266,7 +278,7 @@ const (
 // gh stack submit が作った PR も、gh pr create と同じく出したセッションの記録に残す (#605)。submit は既存の PR の
 // 行にも URL を出すが、それは別のセッションが出した PR でありうるので、Created の行の PR だけを残す。
 func TestIngest_ghstacksubmitが作ったPRだけを記録に残す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	res := mustIngest(t, s, bash("gh stack submit --auto", stackSubmitFirst), now.Add(time.Minute))
 	if !res.Written {
@@ -278,7 +290,7 @@ func TestIngest_ghstacksubmitが作ったPRだけを記録に残す(t *testing.T
 	}
 
 	// 既存の PR を submit し直しただけのセッションには、その PR を残さない。前置きのある打ち方も拾う。
-	other := New(t.TempDir())
+	other := memStore()
 	mustIngest(t, other, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	mustIngest(t, other, bash("git push && gh stack submit --auto", stackSubmitAdded), now.Add(2*time.Minute))
 	if got, want := mustGet(t, other, "s1").Prs, []string{"pr:usadamasa/gh-stack-output-probe#4"}; !reflect.DeepEqual(got, want) {
@@ -286,7 +298,7 @@ func TestIngest_ghstacksubmitが作ったPRだけを記録に残す(t *testing.T
 	}
 
 	// --open で ready にした既存の PR の行 (Marked) も拾わない。
-	opened := New(t.TempDir())
+	opened := memStore()
 	mustIngest(t, opened, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	mustIngest(t, opened, bash("gh stack submit --auto --open", stackSubmitOpened), now.Add(2*time.Minute))
 	if got, want := mustGet(t, opened, "s1").Prs, []string{"pr:usadamasa/gh-stack-output-probe#5"}; !reflect.DeepEqual(got, want) {
@@ -319,7 +331,7 @@ const (
 // gh stack link が PR の無い branch に作った PR も、出したセッションの記録に残す (#717)。既存の PR を結んだだけの行
 // (Found、Marked) は別のセッションが出した PR でありうるので拾わない。
 func TestIngest_ghstacklinkが作ったPRだけを記録に残す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	res := mustIngest(t, s, bash("gh stack link probe-717-link probe-717-link2", stackLinkFirst), now.Add(time.Minute))
 	if !res.Written {
@@ -331,7 +343,7 @@ func TestIngest_ghstacklinkが作ったPRだけを記録に残す(t *testing.T) 
 	}
 
 	// 既存の PR を結び直しただけのセッションには、その PR を残さない。前置きのある打ち方も拾う。
-	other := New(t.TempDir())
+	other := memStore()
 	mustIngest(t, other, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	mustIngest(t, other, bash("git push && gh stack link probe-717-link probe-717-link2 probe-717-link3", stackLinkAdded),
 		now.Add(2*time.Minute))
@@ -340,7 +352,7 @@ func TestIngest_ghstacklinkが作ったPRだけを記録に残す(t *testing.T) 
 	}
 
 	// --open で ready にした既存の PR の行 (Marked) も拾わない。
-	opened := New(t.TempDir())
+	opened := memStore()
 	mustIngest(t, opened, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	mustIngest(t, opened, bash("gh stack link 8 9 11 --open", stackLinkOpened), now.Add(2*time.Minute))
 	if got := mustGet(t, opened, "s1").Prs; len(got) != 0 {
@@ -398,7 +410,7 @@ func worktreeStore(t *testing.T) (Store, string, string, *[]string) {
 	if err := os.MkdirAll(worktree, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	s := New(t.TempDir())
+	s := memStore()
 	asked := &[]string{}
 	s.repoKey = func(cwd string) string {
 		*asked = append(*asked, cwd)
@@ -425,7 +437,7 @@ func removeDir(t *testing.T, dir string) {
 // PR を作らないコマンドの出力に出た URL (gh pr view、gh pr list、echo) は、出した事実ではないので残さない。
 // 記録の無いセッション、Bash でないツールの入力も書かない。
 func TestIngest_ghprcreateでなければPRを残さない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	url := "https://github.com/o/r/pull/7\n"
 	if res := mustIngest(t, s, bash("gh pr create --fill", url), now); res.Written || res.Created {
 		t.Errorf("記録の無いセッションで Result = %+v, want 書かない", res)
@@ -455,8 +467,7 @@ func TestIngest_ghprcreateでなければPRを残さない(t *testing.T) {
 
 // SessionStart と SessionEnd は記録があるときだけ書く (prompt を打たずに終わったセッションの記録を残さない)。
 func TestIngest_SessionStartとSessionEndは記録が無ければ何もしない(t *testing.T) {
-	dir := t.TempDir()
-	s := New(dir)
+	s := memStore()
 	for _, in := range [][]byte{hook("SessionStart", `"source": "startup"`), hook("SessionEnd", `"reason": "prompt_input_exit"`)} {
 		if res := mustIngest(t, s, in, now); res.Created || res.Written {
 			t.Errorf("Result = %+v, want 書かない", res)
@@ -468,7 +479,7 @@ func TestIngest_SessionStartとSessionEndは記録が無ければ何もしない
 }
 
 func TestIngest_SessionEndはendedを書きresumeのSessionStartが消す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)
 	res := mustIngest(t, s, hook("SessionEnd", `"reason": "prompt_input_exit"`), now.Add(time.Hour))
 	if !res.Written || !res.Ended {
@@ -495,7 +506,7 @@ func TestIngest_SessionEndはendedを書きresumeのSessionStartが消す(t *tes
 }
 
 func TestSet_人の題とcompanionの題(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if _, err := s.Set("s1", Change{Subject: new("x")}, now); err == nil {
 		t.Error("記録の無いセッションの Set が通った")
 	}
@@ -544,7 +555,7 @@ func TestTitle_無ければ空(t *testing.T) {
 
 // Dismiss は終了したと確かめられた記録だけを消す。
 func TestDismiss(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	exited := func(string, time.Time) error { return nil }
 	if err := s.Dismiss("s1", exited); err == nil {
 		t.Error("無い記録の Dismiss が通った")
@@ -575,11 +586,11 @@ func TestIngest_rejects(t *testing.T) {
 	}
 	for name, input := range tests {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			if _, err := New(dir).Ingest(input, now); err == nil {
+			s := memStore()
+			if _, err := s.Ingest(input, now); err == nil {
 				t.Error("Ingest() error = nil, want error")
 			}
-			entries, _ := os.ReadDir(filepath.Join(dir, "work"))
+			entries, _ := afero.ReadDir(s.FS, s.Dir)
 			for _, e := range entries {
 				if e.Name() != lockFile {
 					t.Errorf("書かれたファイル = %v, want なし", e.Name())
@@ -593,10 +604,10 @@ func TestIngest_rejects(t *testing.T) {
 }
 
 func TestList_Remove_Prune(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "a"`), now)
 	mustIngest(t, s, []byte(`{"session_id": "s2", "cwd": "/w", "hook_event_name": "Stop", "last_assistant_message": "b"}`), now)
-	if err := os.WriteFile(filepath.Join(s.Dir, "broken.json"), []byte("{"), 0o600); err != nil {
+	if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, "broken.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List()
@@ -616,7 +627,7 @@ func TestList_Remove_Prune(t *testing.T) {
 
 	old := now.Add(-Retention - time.Hour)
 	for _, name := range []string{"s1.json", "broken.json", lockFile} {
-		if err := os.Chtimes(filepath.Join(s.Dir, name), old, old); err != nil {
+		if err := s.FS.Chtimes(filepath.Join(s.Dir, name), old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -624,7 +635,7 @@ func TestList_Remove_Prune(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Errorf("Prune() = %d, %v, want 2 (記録と壊れたファイル。lock は消さない)", n, err)
 	}
-	if _, err := os.Stat(filepath.Join(s.Dir, lockFile)); err != nil {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, lockFile)); err != nil {
 		t.Errorf("lock が消えた: %v", err)
 	}
 	if n, err := (Store{}).Prune(now); err != nil || n != 0 {
@@ -637,21 +648,21 @@ func TestList_Remove_Prune(t *testing.T) {
 
 // Touch した記録は Prune で消えず、中身も変わらない。触っていない記録は消え、無い記録は作らない。
 func TestTouch_keepsRecordFromPrune(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "a"`), now)
 	mustIngest(t, s, []byte(`{"session_id": "s2", "cwd": "/w", "hook_event_name": "Stop", "last_assistant_message": "b"}`), now)
 	before := mustGet(t, s, "s1")
 
 	old := now.Add(-Retention - time.Hour)
 	for _, name := range []string{"s1.json", "s2.json"} {
-		if err := os.Chtimes(filepath.Join(s.Dir, name), old, old); err != nil {
+		if err := s.FS.Chtimes(filepath.Join(s.Dir, name), old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := s.Touch([]string{"s1", "absent"}, now); err != nil {
 		t.Fatalf("Touch() = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(s.Dir, "absent.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, "absent.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("無い記録を作った (err=%v)", err)
 	}
 	if after := mustGet(t, s, "s1"); !reflect.DeepEqual(before, after) {
@@ -671,16 +682,16 @@ func TestTouch_keepsRecordFromPrune(t *testing.T) {
 }
 
 func TestTouch_rejectsInvalidIDAndContinues(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "a"`), now)
 	old := now.Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(s.Dir, "s1.json"), old, old); err != nil {
+	if err := s.FS.Chtimes(filepath.Join(s.Dir, "s1.json"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Touch([]string{"../escape", "s1"}, now); err == nil {
 		t.Error("ファイル名に使えない ID の Touch が通った")
 	}
-	info, err := os.Stat(filepath.Join(s.Dir, "s1.json"))
+	info, err := s.FS.Stat(filepath.Join(s.Dir, "s1.json"))
 	if err != nil || !info.ModTime().Equal(now) {
 		t.Errorf("後ろの ID を触っていない: %v, %v", info, err)
 	}

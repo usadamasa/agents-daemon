@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // harvestState は --incremental モードのための永続状態。
@@ -17,9 +18,9 @@ const stateFileName = "harvest-state.json"
 
 // loadState は out ディレクトリの harvest-state.json を読む。
 // ファイルが無い場合は空 state を返す (エラーではない)。
-func loadState(outDir string) (*harvestState, error) {
+func loadState(fsys statefs.FS, outDir string) (*harvestState, error) {
 	var s harvestState
-	if _, err := statefile.ReadJSON(filepath.Join(outDir, stateFileName), &s); err != nil {
+	if _, err := statefile.ReadJSON(fsys, filepath.Join(outDir, stateFileName), &s); err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -27,12 +28,12 @@ func loadState(outDir string) (*harvestState, error) {
 
 // saveState は out ディレクトリに harvest-state.json を原子的に書く (statefile)。
 // out ディレクトリが無ければ作る (初回実行時に備える)。
-func saveState(outDir string, s *harvestState) error {
+func saveState(fsys statefs.FS, outDir string, s *harvestState) error {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	return statefile.WriteFileAtomic(filepath.Join(outDir, stateFileName), "."+stateFileName+".*", data)
+	return statefile.WriteFileAtomic(fsys, filepath.Join(outDir, stateFileName), "."+stateFileName+".*", data)
 }
 
 // parseLastRun は state の LastRunTS を time.Time にする。未設定・パース失敗時は

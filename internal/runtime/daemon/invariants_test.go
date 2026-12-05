@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -89,14 +88,14 @@ func TestHousekeep_生きているセッションのcontextを消さない(t *te
 		rt, statusPath := newTestRuntime(t, client, base)
 		dir := filepath.Dir(statusPath)
 		rt.attachStateDir(dir)
-		writeContextSidecar(t, rt.store.Context.Dir, "s-live", map[string]any{
+		writeContextSidecar(t, rt, "s-live", map[string]any{
 			"observed_at": base.Add(-age).Unix(), "multiplexer": map[string]any{"kind": "rex", "block": "block:1"},
 		})
 		contextFile := filepath.Join(rt.store.Context.Dir, "s-live.json")
 		workFile := filepath.Join(rt.works.Dir, "s-live.json")
-		touchAged(t, workFile, age, base)
+		touchAged(t, rt.fs, workFile, age, base)
 		mtime := base.Add(-age)
-		if err := os.Chtimes(contextFile, mtime, mtime); err != nil {
+		if err := rt.fs.Chtimes(contextFile, mtime, mtime); err != nil {
 			t.Fatal(err)
 		}
 
@@ -105,10 +104,10 @@ func TestHousekeep_生きているセッションのcontextを消さない(t *te
 		}
 		rt.housekeep(filepath.Join(dir, "logs", "daemon.log"), base)
 
-		if _, err := os.Stat(workFile); err != nil {
+		if _, err := rt.fs.Stat(workFile); err != nil {
 			t.Fatalf("seed %d: 生きているセッションの作業の記録が消えた (入力の生成を見直す): %v", seed, err)
 		}
-		if _, err := os.Stat(contextFile); err != nil {
+		if _, err := rt.fs.Stat(contextFile); err != nil {
 			t.Fatalf("seed %d: statusline の描画が %v 止まった生きているセッションの context が消えた: %v", seed, age, err)
 		}
 	}
@@ -141,7 +140,7 @@ func TestHousekeep_turnの失敗の記録は待機が明けるまで残る(t *te
 		dir := filepath.Dir(statusPath)
 		rt.attachStateDir(dir)
 		rec, _ := json.Marshal(turnfailure.Record{SessionID: "sid-1", Error: "rate_limit", ObservedAt: entryAt})
-		writeAged(t, filepath.Join(rt.turnFailures.Dir, "sid-1.json"), string(rec), 0, entryAt)
+		writeAged(t, rt.fs, filepath.Join(rt.turnFailures.Dir, "sid-1.json"), string(rec), 0, entryAt)
 		if got, err := rt.turnFailures.Load("sid-1"); err != nil || got == nil {
 			t.Fatalf("seed %d: turn の失敗の記録を読めない (入力の生成を見直す): %v %v", seed, got, err)
 		}
@@ -174,17 +173,14 @@ func TestDaemonRuntimeTick_Claudeのpaneが無い時間が続いたときだけ�
 	for seed := range 100 {
 		r := rand.New(rand.NewPCG(uint64(seed), 3)) // #nosec G115 -- seed は非負
 		idle := time.Duration(1+r.IntN(15)) * time.Minute
-		cfgPath := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(cfgPath, fmt.Appendf(nil, `{"idleShutdownMinutes": %d}`, int(idle/time.Minute)), 0o600); err != nil {
-			t.Fatal(err)
-		}
 		var panes []multiplexer.Pane
 		var listErr error
 		client := &multiplexerfake.Client{
 			PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) { return panes, listErr },
 		}
 		now := base
-		rt, _ := newTestRuntime(t, client, now)
+		rt, statusPath := newTestRuntime(t, client, now)
+		cfgPath := writeConfig(t, rt, statusPath, fmt.Sprintf(`{"idleShutdownMinutes": %d}`, int(idle/time.Minute)))
 		advances := []time.Duration{0, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, idle}
 		var runStart time.Time // ゼロ値は 0 件の続きの外
 		var trace []string
@@ -288,7 +284,7 @@ func TestDaemonRuntimeTick_上限の出来事は切り替わったtickでだけ�
 			if _, _, err := rt.tick(context.Background(), cfgPath, now); err != nil {
 				t.Fatalf("seed %d tick %d: %v", seed, tick, err)
 			}
-			snap, err := daemonstate.ReadStatusSnapshot(statusPath)
+			snap, err := daemonstate.ReadStatusSnapshot(rt.fs, statusPath)
 			if err != nil || snap == nil || len(snap.Panes) != 1 {
 				t.Fatalf("seed %d tick %d: status.json を読めない: %v %+v", seed, tick, err, snap)
 			}

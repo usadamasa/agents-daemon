@@ -8,6 +8,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 const projectSeeds = 300
@@ -39,13 +40,14 @@ func TestRun_絶対パスとcanonical_nameの_projectで同じ候補を引く(t 
 		if err != nil {
 			t.Fatalf("seed %d abs=%q: %v", seed, abs, err)
 		}
-		stateDir := t.TempDir()
+		fsys := statefsmem.New()
+		stateDir := "/state"
 		cand := candidates.Candidate{ID: fmt.Sprintf("dream-candidate-x-%03d", seed), Kind: candidates.KindUnhomed, MemoryPath: "/mem/x.md"}
-		if err := candidates.Write(candidates.Path(stateDir, mined, date), []candidates.Candidate{cand}); err != nil {
+		if err := candidates.Write(fsys, candidates.Path(stateDir, mined, date), []candidates.Candidate{cand}); err != nil {
 			t.Fatal(err)
 		}
 		for _, project := range []string{abs, mined} {
-			_, err := Run(Opts{CandidateID: cand.ID, Project: project, Date: date, StateDir: stateDir, DryRun: true})
+			_, err := Run(Opts{FS: fsys, CandidateID: cand.ID, Project: project, Date: date, StateDir: stateDir, DryRun: true})
 			if err == nil || !strings.Contains(err.Error(), cand.ID) || !strings.Contains(err.Error(), "行き先未定") {
 				t.Fatalf("seed %d project=%q (mine の名前 %q): 候補を引けていない: %v", seed, project, mined, err)
 			}

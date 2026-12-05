@@ -100,8 +100,8 @@ func TestDismiss_消えるのは済んだ参照か終了したセッションの
 	}()
 	for seed := range 30 {
 		r := rand.New(rand.NewPCG(uint64(seed), 90)) // #nosec G115 -- seed は非負
-		dir := t.TempDir()
-		edges := edge.New(dir)
+		m := newMemState(t)
+		edges := m.edges
 		for range 1 + r.IntN(5) {
 			before, after := dismissEndpoints[r.IntN(len(dismissEndpoints))], dismissEndpoints[r.IntN(len(dismissEndpoints))]
 			if before != after {
@@ -110,15 +110,14 @@ func TestDismiss_消えるのは済んだ参照か終了したセッションの
 		}
 		withWork := r.IntN(2) == 0
 		if withWork {
-			writeFile(t, filepath.Join(dir, "work", "A.json"), `{"session_id":"A","cwd":"/w","repo":"/w","subject":"s","turns":1,"prs":["pr:o/r#1"],"started_at":"2026-10-18T09:00:00Z","updated_at":"2026-10-18T09:00:00Z"}`)
+			m.write(t, "work/A.json", `{"session_id":"A","cwd":"/w","repo":"/w","subject":"s","turns":1,"prs":["pr:o/r#1"],"started_at":"2026-10-18T09:00:00Z","updated_at":"2026-10-18T09:00:00Z"}`)
 		}
 		states := map[string]string{}
-		refs := refstate.New(dir)
 		for _, it := range targets[1:] {
 			st := refStates[r.IntN(len(refStates))]
 			states[it] = st
 			if st != "" {
-				if err := refs.Put(refstate.Record{Ref: it, State: st, CheckedAt: testEdgeTime}); err != nil {
+				if err := m.refs.Put(refstate.Record{Ref: it, State: st, CheckedAt: testEdgeTime}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -135,7 +134,7 @@ func TestDismiss_消えるのは済んだ参照か終了したセッションの
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = dismiss(dir, tasklog.New(dir), worklog.New(dir), edges, "viewer", target, exited, time.Now())
+		_ = m.dismiss("viewer", target, exited, time.Now())
 		var allowed bool
 		if target == "sid:A" {
 			allowed = !alive
@@ -168,7 +167,7 @@ func TestDismiss_消えるのは済んだ参照か終了したセッションの
 				removedSome++
 			}
 		}
-		if _, ok := worklog.New(dir).Get("A"); withWork && !ok && (target != "sid:A" || alive) {
+		if _, ok := m.works.Get("A"); withWork && !ok && (target != "sid:A" || alive) {
 			t.Fatalf("seed %d: 対象 %s (生きているか %v) で A の作業の記録が消えた", seed, target, alive)
 		}
 	}
@@ -184,17 +183,16 @@ func TestDismiss_外したPRからの辺をtickが導き直さない(t *testing.
 	)
 	live := []refpoll.Session{{ID: sessionID, CWD: "/w", Repo: "/w"}}
 	for round := range rounds {
-		dir := t.TempDir()
-		edges := edge.New(dir)
+		m := newMemState(t)
+		edges, refs := m.edges, m.refs
 		if _, ok, err := edges.AnchorAlone(sessionID, "/w", "/w", pr, testEdgeTime); err != nil || !ok {
 			t.Fatalf("round %d: 外す前の辺を導けない: %v, %v", round, ok, err)
 		}
-		writeFile(t, filepath.Join(dir, "work", sessionID+".json"), `{"session_id":"A","cwd":"/w","repo":"/w","subject":"s","turns":1,"prs":["pr:o/r#1"],"started_at":"2026-10-18T09:00:00Z","updated_at":"2026-10-18T09:00:00Z"}`)
-		refs := refstate.New(dir)
+		m.write(t, "work/"+sessionID+".json", `{"session_id":"A","cwd":"/w","repo":"/w","subject":"s","turns":1,"prs":["pr:o/r#1"],"started_at":"2026-10-18T09:00:00Z","updated_at":"2026-10-18T09:00:00Z"}`)
 		if err := refs.Put(refstate.Record{Ref: pr, State: refstate.StateMerged, CheckedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
-		log := applog.NewLogger(filepath.Join(dir, "daemon.log"), time.Now)
+		log := applog.NewLoggerFS(m.fs, "/state/logs/daemon.log", time.Now)
 		fetch := func(context.Context, ref.Item) (refpoll.Remote, error) {
 			return refpoll.Remote{}, errors.New("引かない")
 		}
@@ -213,7 +211,7 @@ func TestDismiss_外したPRからの辺をtickが導き直さない(t *testing.
 			}
 		}()
 		exited := func(string, time.Time) error { return errors.New("呼ばない") }
-		err := dismiss(dir, tasklog.New(dir), worklog.New(dir), edges, "viewer", pr, exited, time.Now())
+		err := m.dismiss("viewer", pr, exited, time.Now())
 		close(stop)
 		<-finished
 		_ = log.Close()

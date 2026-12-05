@@ -4,10 +4,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 func TestRead_missingFile(t *testing.T) {
-	got, err := Read(filepath.Join(t.TempDir(), "nope.jsonl"))
+	got, err := Read(statefsmem.New(), filepath.Join("/state", "nope.jsonl"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -17,8 +19,8 @@ func TestRead_missingFile(t *testing.T) {
 }
 
 func TestWriteThenRead_roundtrip(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "candidates.jsonl")
+	fsys := statefsmem.New()
+	path := filepath.Join("/state", "candidates.jsonl")
 
 	want := []Candidate{
 		{
@@ -44,10 +46,10 @@ func TestWriteThenRead_roundtrip(t *testing.T) {
 			CoverageRatio:   0.95,
 		},
 	}
-	if err := Write(path, want); err != nil {
+	if err := Write(fsys, path, want); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	got, err := Read(path)
+	got, err := Read(fsys, path)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -57,17 +59,17 @@ func TestWriteThenRead_roundtrip(t *testing.T) {
 }
 
 func TestFindByID(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "candidates.jsonl")
+	fsys := statefsmem.New()
+	path := filepath.Join("/state", "candidates.jsonl")
 	cands := []Candidate{
 		{ID: "a", Kind: "skill_body"},
 		{ID: "b", Kind: "memory_dedup"},
 	}
-	if err := Write(path, cands); err != nil {
+	if err := Write(fsys, path, cands); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 
-	got, err := FindByID(path, "b")
+	got, err := FindByID(fsys, path, "b")
 	if err != nil {
 		t.Fatalf("FindByID: %v", err)
 	}
@@ -75,7 +77,7 @@ func TestFindByID(t *testing.T) {
 		t.Fatalf("got=%+v", got)
 	}
 
-	if _, err := FindByID(path, "missing"); err == nil {
+	if _, err := FindByID(fsys, path, "missing"); err == nil {
 		t.Fatal("expected error for missing id")
 	}
 }

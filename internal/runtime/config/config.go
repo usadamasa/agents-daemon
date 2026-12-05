@@ -7,10 +7,12 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // defaultRetryMessage は上限解除後の再開で pane へ送る文面。上限の検知語 (limit / rate 等) を
@@ -99,9 +101,14 @@ type rawConfig struct {
 // 無い状態でも動く必要がある)。JSON の構文が壊れている場合や個々のキーの型/値が
 // 不正な場合も、そのキーだけデフォルトへ落として起動を継続する。
 func Load(path string) (Config, error) {
+	return LoadFS(statefs.OS(), path)
+}
+
+// LoadFS は fsys の path から設定を読み込む。読み方は Load と同じ。
+func LoadFS(fsys statefs.FS, path string) (Config, error) {
 	cfg := Default()
 
-	data, err := os.ReadFile(path) // #nosec G304 -- 呼び出し元が固定パスを渡す想定
+	data, err := readFile(fsys, path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return cfg, nil
@@ -117,6 +124,16 @@ func Load(path string) (Config, error) {
 
 	applyRaw(&cfg, &raw)
 	return cfg, nil
+}
+
+// readFile は fsys の path の中身を返す。runtime の component は afero を import しないので、Open と ReadAll で読む。
+func readFile(fsys statefs.FS, path string) ([]byte, error) {
+	f, err := fsys.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
 }
 
 // applyRaw は raw の各キーを検証し、妥当なものだけ cfg へ反映する。

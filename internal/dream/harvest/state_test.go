@@ -1,15 +1,17 @@
 package harvest
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 func TestLoadState_MissingFile(t *testing.T) {
-	dir := t.TempDir()
-	s, err := loadState(dir)
+	s, err := loadState(statefsmem.New(), "/state")
 	if err != nil {
 		t.Fatalf("loadState should return no error for missing file: %v", err)
 	}
@@ -19,17 +21,18 @@ func TestLoadState_MissingFile(t *testing.T) {
 }
 
 func TestSaveAndLoadState_Roundtrip(t *testing.T) {
-	dir := t.TempDir()
+	fsys := statefsmem.New()
+	dir := "/state"
 	in := &harvestState{LastRunTS: "2026-07-19T10:00:00+09:00"}
-	if err := saveState(dir, in); err != nil {
+	if err := saveState(fsys, dir, in); err != nil {
 		t.Fatalf("saveState: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, stateFileName)); err != nil {
+	if _, err := fsys.Stat(filepath.Join(dir, stateFileName)); err != nil {
 		t.Fatalf("state file should exist: %v", err)
 	}
 
-	out, err := loadState(dir)
+	out, err := loadState(fsys, dir)
 	if err != nil {
 		t.Fatalf("loadState: %v", err)
 	}
@@ -39,21 +42,22 @@ func TestSaveAndLoadState_Roundtrip(t *testing.T) {
 }
 
 func TestSaveState_CreatesDirectory(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "nonexistent")
-	if err := saveState(dir, &harvestState{LastRunTS: "2026-07-19T10:00:00+09:00"}); err != nil {
+	dir := filepath.Join("/state", "nonexistent")
+	if err := saveState(statefsmem.New(), dir, &harvestState{LastRunTS: "2026-07-19T10:00:00+09:00"}); err != nil {
 		t.Fatalf("saveState should create the dir: %v", err)
 	}
 }
 
 // 書き直しは一時ファイル経由なので、終わった後に state file 以外が残らないことを見る。
 func TestSaveState_LeavesOnlyStateFile(t *testing.T) {
-	dir := t.TempDir()
+	fsys := statefsmem.New()
+	dir := "/state"
 	for range 2 {
-		if err := saveState(dir, &harvestState{LastRunTS: "2026-07-19T10:00:00+09:00"}); err != nil {
+		if err := saveState(fsys, dir, &harvestState{LastRunTS: "2026-07-19T10:00:00+09:00"}); err != nil {
 			t.Fatalf("saveState: %v", err)
 		}
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := afero.ReadDir(fsys, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

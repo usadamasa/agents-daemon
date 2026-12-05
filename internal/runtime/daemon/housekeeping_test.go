@@ -19,23 +19,17 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/refstate"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/limitlog"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/turnfailure"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
 
-func touchAged(t *testing.T, path string, age time.Duration, now time.Time) {
+// touchAged は fsys の path に空の JSON を書き、mtime を age だけ前にする。
+func touchAged(t *testing.T, fsys statefs.FS, path string, age time.Duration, now time.Time) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	mtime := now.Add(-age)
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
+	writeAged(t, fsys, path, "{}\n", age, now)
 }
 
 // pane が見えているセッションの作業の記録は、何週間書かれていなくても housekeeping で消えない。見えなくなってから
@@ -53,40 +47,42 @@ func TestHousekeep_keepsWorkOfLiveSession(t *testing.T) {
 	logPath := filepath.Join(dir, "logs", "daemon.log")
 	liveFile := filepath.Join(r.works.Dir, "s-live.json")
 	deadFile := filepath.Join(r.works.Dir, "s-dead.json")
-	touchAged(t, liveFile, 8*24*time.Hour, now)
-	touchAged(t, deadFile, 8*24*time.Hour, now)
+	touchAged(t, r.fs, liveFile, 8*24*time.Hour, now)
+	touchAged(t, r.fs, deadFile, 8*24*time.Hour, now)
 
 	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	r.housekeep(logPath, now)
 
-	if _, err := os.Stat(liveFile); err != nil {
+	if _, err := r.fs.Stat(liveFile); err != nil {
 		t.Errorf("生きているセッションの作業の記録は残るべき: %v", err)
 	}
-	if _, err := os.Stat(deadFile); !os.IsNotExist(err) {
+	if _, err := r.fs.Stat(deadFile); !os.IsNotExist(err) {
 		t.Errorf("終了したセッションの作業の記録は消えるべき (err=%v)", err)
 	}
 
 	r.housekeep(logPath, now.Add(worklog.Retention-time.Hour))
-	if _, err := os.Stat(liveFile); err != nil {
+	if _, err := r.fs.Stat(liveFile); err != nil {
 		t.Errorf("見えなくなってから Retention 未満の記録は残るべき: %v", err)
 	}
 	r.housekeep(logPath, now.Add(worklog.Retention+time.Hour))
-	if _, err := os.Stat(liveFile); !os.IsNotExist(err) {
+	if _, err := r.fs.Stat(liveFile); !os.IsNotExist(err) {
 		t.Errorf("見えなくなってから Retention を過ぎた記録は消えるべき (err=%v)", err)
 	}
 }
 
-// writeAged は content を path に書き、mtime を age だけ前にする。
-func writeAged(t *testing.T, path, content string, age time.Duration, now time.Time) {
+// writeAged は content を fsys の path に書き、mtime を age だけ前にする。
+func writeAged(t *testing.T, fsys statefs.FS, path, content string, age time.Duration, now time.Time) {
 	t.Helper()
-	touchAged(t, path, age, now)
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := fsys.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := statefsmem.WriteFile(fsys, path, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 	mtime := now.Add(-age)
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
+	if err := fsys.Chtimes(path, mtime, mtime); err != nil {
 		t.Fatalf("Chtimes: %v", err)
 	}
 }
@@ -108,12 +104,12 @@ func TestHousekeep_keepsCompletedTasksOfExitedSession(t *testing.T) {
 
 	completed := func(session string) string {
 		path := filepath.Join(r.tasks.Dir, session, "1.json")
-		writeAged(t, path, `{"id":"1","session_id":"`+session+`","status":"completed"}`, 25*time.Hour, now)
+		writeAged(t, r.fs, path, `{"id":"1","session_id":"`+session+`","status":"completed"}`, 25*time.Hour, now)
 		return path
 	}
 	work := func(session string) string {
 		path := filepath.Join(r.works.Dir, session+".json")
-		writeAged(t, path, `{"session_id":"`+session+`"}`, time.Hour, now)
+		writeAged(t, r.fs, path, `{"session_id":"`+session+`"}`, time.Hour, now)
 		return path
 	}
 	liveTask := completed("s-live")
@@ -127,27 +123,27 @@ func TestHousekeep_keepsCompletedTasksOfExitedSession(t *testing.T) {
 	}
 	r.housekeep(logPath, now)
 
-	if _, err := os.Stat(exitedTask); err != nil {
+	if _, err := r.fs.Stat(exitedTask); err != nil {
 		t.Errorf("作業の記録が残っている終了したセッションの完了タスクは残るべき: %v", err)
 	}
-	if _, err := os.Stat(liveTask); !os.IsNotExist(err) {
+	if _, err := r.fs.Stat(liveTask); !os.IsNotExist(err) {
 		t.Errorf("生きているセッションの完了タスクは消えるべき (err=%v)", err)
 	}
-	if _, err := os.Stat(noWorkTask); !os.IsNotExist(err) {
+	if _, err := r.fs.Stat(noWorkTask); !os.IsNotExist(err) {
 		t.Errorf("作業の記録の無いセッションの完了タスクは消えるべき (err=%v)", err)
 	}
 
 	// 作業の記録が保持期間で消える回に、残した完了タスクも一緒に消える。次の回まで残すと、その間に resume した
 	// セッションの活動の置き場が無くなる (models/card の LivePlace)。
 	expiredAt := now.Add(worklog.Retention + time.Hour)
-	if err := os.Chtimes(exitedWork, now, now); err != nil {
+	if err := r.fs.Chtimes(exitedWork, now, now); err != nil {
 		t.Fatalf("Chtimes: %v", err)
 	}
 	r.housekeep(logPath, expiredAt)
-	if _, err := os.Stat(exitedWork); !os.IsNotExist(err) {
+	if _, err := r.fs.Stat(exitedWork); !os.IsNotExist(err) {
 		t.Errorf("保持期間を過ぎた作業の記録は消えるべき (err=%v)", err)
 	}
-	if _, err := os.Stat(exitedTask); !os.IsNotExist(err) {
+	if _, err := r.fs.Stat(exitedTask); !os.IsNotExist(err) {
 		t.Errorf("作業の記録が消える回に完了タスクも消えるべき (err=%v)", err)
 	}
 }
@@ -168,7 +164,7 @@ func TestHousekeep_keepsCompletedTaskOfEdgeEndpoint(t *testing.T) {
 
 	completed := func(id string) string {
 		path := filepath.Join(r.tasks.Dir, "s-live", id+".json")
-		writeAged(t, path, `{"id":"`+id+`","session_id":"s-live","status":"completed"}`, 25*time.Hour, now)
+		writeAged(t, r.fs, path, `{"id":"`+id+`","session_id":"s-live","status":"completed"}`, 25*time.Hour, now)
 		return path
 	}
 	endpointTask, plainTask := completed("1"), completed("2")
@@ -179,14 +175,14 @@ func TestHousekeep_keepsCompletedTaskOfEdgeEndpoint(t *testing.T) {
 	edgePath := filepath.Join(r.edges.Dir, added.Edge.ID+".json")
 	// 同じ回の掃除で保持期間を過ぎて消える辺は、端点の完了タスクを残す理由にならない。
 	goneTask := filepath.Join(r.tasks.Dir, "s-gone", "1.json")
-	writeAged(t, goneTask, `{"id":"1","session_id":"s-gone","status":"completed"}`, 25*time.Hour, now)
+	writeAged(t, r.fs, goneTask, `{"id":"1","session_id":"s-gone","status":"completed"}`, 25*time.Hour, now)
 	gone, err := r.edges.Add(edge.Endpoint{Ref: "sid:s-up", CWD: "/w"}, edge.Endpoint{Ref: "task:s-gone/1", CWD: "/w"}, "", now)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	goneEdge := filepath.Join(r.edges.Dir, gone.Edge.ID+".json")
 	expiredEdge := now.Add(-edge.Retention - time.Hour)
-	if err := os.Chtimes(goneEdge, expiredEdge, expiredEdge); err != nil {
+	if err := r.fs.Chtimes(goneEdge, expiredEdge, expiredEdge); err != nil {
 		t.Fatalf("Chtimes: %v", err)
 	}
 
@@ -196,23 +192,23 @@ func TestHousekeep_keepsCompletedTaskOfEdgeEndpoint(t *testing.T) {
 	r.housekeep(logPath, now)
 
 	for _, path := range []string{endpointTask, edgePath} {
-		if _, err := os.Stat(path); err != nil {
+		if _, err := r.fs.Stat(path); err != nil {
 			t.Errorf("辺と、その端点の完了タスクは残るべき: %v", err)
 		}
 	}
 	for _, path := range []string{plainTask, goneEdge, goneTask} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("端点でない完了タスクと、同じ回に消える辺の端点は消えるべき: %s (err=%v)", path, err)
 		}
 	}
 
 	// 端点でも、タスクの記録が Retention を過ぎれば消える。
 	old := now.Add(-tasklog.Retention - time.Hour)
-	if err := os.Chtimes(endpointTask, old, old); err != nil {
+	if err := r.fs.Chtimes(endpointTask, old, old); err != nil {
 		t.Fatalf("Chtimes: %v", err)
 	}
 	r.housekeep(logPath, now)
-	if _, err := os.Stat(endpointTask); !os.IsNotExist(err) {
+	if _, err := r.fs.Stat(endpointTask); !os.IsNotExist(err) {
 		t.Errorf("Retention を過ぎた端点の完了タスクは消えるべき (err=%v)", err)
 	}
 }
@@ -234,7 +230,7 @@ func TestHousekeep_keepsTasksAndEdgesOfLiveSession(t *testing.T) {
 
 	task := func(session string) string {
 		path := filepath.Join(r.tasks.Dir, session, "1.json")
-		writeAged(t, path, `{"id":"1","session_id":"`+session+`","status":"in_progress"}`, old, now)
+		writeAged(t, r.fs, path, `{"id":"1","session_id":"`+session+`","status":"in_progress"}`, old, now)
 		return path
 	}
 	edgeOf := func(session string) string {
@@ -244,7 +240,7 @@ func TestHousekeep_keepsTasksAndEdgesOfLiveSession(t *testing.T) {
 		}
 		path := filepath.Join(r.edges.Dir, added.Edge.ID+".json")
 		mtime := now.Add(-old)
-		if err := os.Chtimes(path, mtime, mtime); err != nil {
+		if err := r.fs.Chtimes(path, mtime, mtime); err != nil {
 			t.Fatalf("Chtimes: %v", err)
 		}
 		return path
@@ -258,19 +254,19 @@ func TestHousekeep_keepsTasksAndEdgesOfLiveSession(t *testing.T) {
 	r.housekeep(logPath, now)
 
 	for _, path := range []string{liveTask, liveEdge} {
-		if _, err := os.Stat(path); err != nil {
+		if _, err := r.fs.Stat(path); err != nil {
 			t.Errorf("生きているセッションの記録は残るべき: %v", err)
 		}
 	}
 	for _, path := range []string{deadTask, deadEdge} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("終了したセッションの記録は消えるべき: %s (err=%v)", path, err)
 		}
 	}
 
 	r.housekeep(logPath, now.Add(tasklog.Retention+time.Hour))
 	for _, path := range []string{liveTask, liveEdge} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("見えなくなってから Retention を過ぎた記録は消えるべき: %s (err=%v)", path, err)
 		}
 	}
@@ -280,64 +276,66 @@ func TestHousekeep(t *testing.T) {
 	now := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
 	t.Run("古い rotated ログと state を消し、消した数をログに残す", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := "/state"
+		fsys := statefsmem.New()
 		logPath := filepath.Join(dir, "logs", "daemon.log")
-		store := sessionstate.New(dir)
+		store := sessionstate.NewFS(fsys, dir)
 		contextDir := store.Context.Dir
-		touchAged(t, applog.RotatedPath(logPath, "2026-08-01"), 20*24*time.Hour, now)
-		touchAged(t, applog.RotatedPath(logPath, "2026-08-27"), 24*time.Hour, now)
-		touchAged(t, filepath.Join(store.RateLimits.Dir, "old.json"), 30*time.Hour, now)
-		touchAged(t, filepath.Join(store.RateLimits.Dir, "fresh.json"), time.Hour, now)
+		touchAged(t, fsys, applog.RotatedPath(logPath, "2026-08-01"), 20*24*time.Hour, now)
+		touchAged(t, fsys, applog.RotatedPath(logPath, "2026-08-27"), 24*time.Hour, now)
+		touchAged(t, fsys, filepath.Join(store.RateLimits.Dir, "old.json"), 30*time.Hour, now)
+		touchAged(t, fsys, filepath.Join(store.RateLimits.Dir, "fresh.json"), time.Hour, now)
 		// context の保持期間は rate-limits より長い (上限待ちを跨いで block と session の対応を残す)。
-		touchAged(t, filepath.Join(contextDir, "old-session.json"), 8*24*time.Hour, now)
-		touchAged(t, filepath.Join(contextDir, "fresh-session.json"), 30*time.Hour, now)
+		touchAged(t, fsys, filepath.Join(contextDir, "old-session.json"), 8*24*time.Hour, now)
+		touchAged(t, fsys, filepath.Join(contextDir, "fresh-session.json"), 30*time.Hour, now)
 
-		log := applog.NewLogger(logPath, func() time.Time { return now })
+		log := applog.NewLoggerFS(fsys, logPath, func() time.Time { return now })
 		t.Cleanup(func() { _ = log.Close() })
-		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(dir, "status.json"), store, func(time.Duration) {}, now)
+		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(t.TempDir(), "status.json"), store, func(time.Duration) {}, now)
+		r.fs = fsys
 
 		// タスクの記録は 1 週間更新されなければ消える (保持期間の細部は tasklog のテスト)。
-		r.tasks = tasklog.New(dir)
+		r.tasks = tasklog.NewFS(fsys, dir)
 		taskFile := filepath.Join(r.tasks.Dir, "s1", "1.json")
-		touchAged(t, taskFile, 8*24*time.Hour, now)
+		touchAged(t, fsys, taskFile, 8*24*time.Hour, now)
 		// パーキングは 90 日更新されなければ消える (status ごとの期間は parking のテスト)。
-		r.parking = parking.New(dir)
+		r.parking = parking.NewFS(fsys, dir)
 		parkFile := filepath.Join(r.parking.Dir, "p1.json")
-		touchAged(t, parkFile, 91*24*time.Hour, now)
+		touchAged(t, fsys, parkFile, 91*24*time.Hour, now)
 		// 辺は 1 週間更新されなければ消える (edge のテスト)。
-		r.edges = edge.New(dir)
+		r.edges = edge.NewFS(fsys, dir)
 		edgeFile := filepath.Join(r.edges.Dir, "e1.json")
-		touchAged(t, edgeFile, 8*24*time.Hour, now)
+		touchAged(t, fsys, edgeFile, 8*24*time.Hour, now)
 		// 出来事のログは daemon.log と同じ 7 日で消す。
 		r.eventLog = eventlog.Path(dir)
 		eventsOld := applog.RotatedPath(r.eventLog, "2026-08-01")
 		eventsFresh := applog.RotatedPath(r.eventLog, "2026-08-27")
-		touchAged(t, eventsOld, 20*24*time.Hour, now)
-		touchAged(t, eventsFresh, 24*time.Hour, now)
+		touchAged(t, fsys, eventsOld, 20*24*time.Hour, now)
+		touchAged(t, fsys, eventsFresh, 24*time.Hour, now)
 		// 上限の出来事の記録は 30 日で消す (daemon/limitlog のテスト)。
-		r.limits = limitlog.New(dir)
+		r.limits = limitlog.NewFS(fsys, dir)
 		limitFile := filepath.Join(r.limits.Dir, "2026-07-01.jsonl")
-		touchAged(t, limitFile, 31*24*time.Hour, now)
+		touchAged(t, fsys, limitFile, 31*24*time.Hour, now)
 		// セッション台帳は 1 週間見えなければ消える (ledger のテスト)。
-		r.sessions = ledger.New(dir)
+		r.sessions = ledger.NewFS(fsys, dir)
 		sessionFile := filepath.Join(r.sessions.Dir, "s-old.json")
-		touchAged(t, sessionFile, 8*24*time.Hour, now)
+		touchAged(t, fsys, sessionFile, 8*24*time.Hour, now)
 		// turn の失敗の記録は 24 時間で消す (turnfailure のテスト)。
-		r.turnFailures = turnfailure.New(dir)
+		r.turnFailures = turnfailure.NewFS(fsys, dir)
 		turnFailureFile := filepath.Join(r.turnFailures.Dir, "s-old.json")
-		touchAged(t, turnFailureFile, 25*time.Hour, now)
+		touchAged(t, fsys, turnFailureFile, 25*time.Hour, now)
 		// quota_auto_resume の通知の記録は 24 時間で消す (quotaresume のテスト)。
-		r.resumeNotices = quotaresume.New(dir)
+		r.resumeNotices = quotaresume.NewFS(fsys, dir)
 		resumeNoticeFile := filepath.Join(r.resumeNotices.Dir, "s-old.json")
-		touchAged(t, resumeNoticeFile, 25*time.Hour, now)
+		touchAged(t, fsys, resumeNoticeFile, 25*time.Hour, now)
 		// 外部の参照の状態の写しは 1 週間引き直さなければ消える (refstate のテスト)。
-		r.refs = refstate.New(dir)
+		r.refs = refstate.NewFS(fsys, dir)
 		refFile := filepath.Join(r.refs.Dir, "r-old.json")
-		touchAged(t, refFile, 8*24*time.Hour, now)
+		touchAged(t, fsys, refFile, 8*24*time.Hour, now)
 		// 作業の記録は 1 週間更新されなければ消える (worklog のテスト)。
-		r.works = worklog.New(dir)
+		r.works = worklog.NewFS(fsys, dir)
 		workFile := filepath.Join(r.works.Dir, "s-old.json")
-		touchAged(t, workFile, 8*24*time.Hour, now)
+		touchAged(t, fsys, workFile, 8*24*time.Hour, now)
 
 		// 掃除は pane を一覧できた tick の後だけ消す。
 		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
@@ -345,70 +343,70 @@ func TestHousekeep(t *testing.T) {
 		}
 		r.housekeep(logPath, now)
 
-		if _, err := os.Stat(workFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(workFile); !os.IsNotExist(err) {
 			t.Errorf("8 日前の作業の記録は消えるべき (err=%v)", err)
 		}
 
-		if _, err := os.Stat(refFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(refFile); !os.IsNotExist(err) {
 			t.Errorf("8 日前の外部の参照の写しは消えるべき (err=%v)", err)
 		}
 
-		if _, err := os.Stat(turnFailureFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(turnFailureFile); !os.IsNotExist(err) {
 			t.Errorf("25 時間前の turn の失敗の記録は消えるべき (err=%v)", err)
 		}
-		if _, err := os.Stat(resumeNoticeFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(resumeNoticeFile); !os.IsNotExist(err) {
 			t.Errorf("25 時間前の quota_auto_resume の通知の記録は消えるべき (err=%v)", err)
 		}
 
-		if _, err := os.Stat(sessionFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(sessionFile); !os.IsNotExist(err) {
 			t.Errorf("8 日前のセッション台帳は消えるべき (err=%v)", err)
 		}
 
-		if _, err := os.Stat(limitFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(limitFile); !os.IsNotExist(err) {
 			t.Errorf("31 日前の上限の出来事の記録は消えるべき (err=%v)", err)
 		}
 
-		if _, err := os.Stat(eventsOld); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(eventsOld); !os.IsNotExist(err) {
 			t.Errorf("20 日前の出来事のログは消えるべき (err=%v)", err)
 		}
-		if _, err := os.Stat(eventsFresh); err != nil {
+		if _, err := r.fs.Stat(eventsFresh); err != nil {
 			t.Errorf("1 日前の出来事のログは残るべき: %v", err)
 		}
 
-		if _, err := os.Stat(edgeFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(edgeFile); !os.IsNotExist(err) {
 			t.Errorf("8 日前の辺は消えるべき (err=%v)", err)
 		}
 
-		if _, err := os.Stat(taskFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(taskFile); !os.IsNotExist(err) {
 			t.Errorf("8 日前のタスクの記録は消えるべき (err=%v)", err)
 		}
-		if _, err := os.Stat(parkFile); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(parkFile); !os.IsNotExist(err) {
 			t.Errorf("91 日前のパーキングのメモは消えるべき (err=%v)", err)
 		}
-		if _, err := os.Stat(filepath.Join(contextDir, "old-session.json")); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(filepath.Join(contextDir, "old-session.json")); !os.IsNotExist(err) {
 			t.Errorf("8 日前の context は消えるべき (err=%v)", err)
 		}
-		if _, err := os.Stat(filepath.Join(contextDir, "fresh-session.json")); err != nil {
+		if _, err := r.fs.Stat(filepath.Join(contextDir, "fresh-session.json")); err != nil {
 			t.Errorf("30 時間前の context は残るべき: %v", err)
 		}
 
-		if _, err := os.Stat(applog.RotatedPath(logPath, "2026-08-01")); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(applog.RotatedPath(logPath, "2026-08-01")); !os.IsNotExist(err) {
 			t.Errorf("20 日前の rotated ログは消えるべき (err=%v)", err)
 		}
-		if _, err := os.Stat(applog.RotatedPath(logPath, "2026-08-27")); err != nil {
+		if _, err := r.fs.Stat(applog.RotatedPath(logPath, "2026-08-27")); err != nil {
 			t.Errorf("1 日前の rotated ログは残るべき: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(store.RateLimits.Dir, "old.json")); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(filepath.Join(store.RateLimits.Dir, "old.json")); !os.IsNotExist(err) {
 			t.Errorf("30 時間前の state は消えるべき (err=%v)", err)
 		}
-		if _, err := os.Stat(filepath.Join(store.RateLimits.Dir, "fresh.json")); err != nil {
+		if _, err := r.fs.Stat(filepath.Join(store.RateLimits.Dir, "fresh.json")); err != nil {
 			t.Errorf("1 時間前の state は残るべき: %v", err)
 		}
 
 		if err := log.Close(); err != nil {
 			t.Fatalf("log.Close: %v", err)
 		}
-		data, err := os.ReadFile(logPath) // #nosec G304 -- テストの一時ディレクトリ配下
+		data, err := statefsmem.ReadFile(fsys, logPath)
 		if err != nil {
 			t.Fatalf("ログが読めない: %v", err)
 		}
@@ -418,18 +416,19 @@ func TestHousekeep(t *testing.T) {
 	})
 
 	t.Run("何も消さなかったときはログに書かない", func(t *testing.T) {
-		dir := t.TempDir()
-		logPath := filepath.Join(dir, "logs", "daemon.log")
-		log := applog.NewLogger(logPath, func() time.Time { return now })
+		fsys := statefsmem.New()
+		logPath := filepath.Join("/state", "logs", "daemon.log")
+		log := applog.NewLoggerFS(fsys, logPath, func() time.Time { return now })
 		t.Cleanup(func() { _ = log.Close() })
-		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(dir, "status.json"), sessionstate.Store{}, func(time.Duration) {}, now)
+		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(t.TempDir(), "status.json"), sessionstate.Store{}, func(time.Duration) {}, now)
+		r.fs = fsys
 
 		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
 			t.Fatalf("tick() error = %v", err)
 		}
 		r.housekeep(logPath, now)
 
-		if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		if _, err := r.fs.Stat(logPath); !os.IsNotExist(err) {
 			t.Errorf("静かな housekeeping はログファイルを作らないはず (err=%v)", err)
 		}
 	})

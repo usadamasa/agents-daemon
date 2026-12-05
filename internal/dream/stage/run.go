@@ -9,20 +9,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
+
+	"github.com/spf13/afero"
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Opts は stage サブコマンドの実行パラメータ。
 type Opts struct {
-	Project        string // 必須 (canonical name か絶対パス)
-	Date           string // 空なら今日
-	CandidatesFile string // 空なら StateDir/candidates/<slug>-<date>.jsonl
-	OutFile        string // 空なら Cwd/tmp/dream/<date>-<slug>.md
-	StateDir       string // dream の state ディレクトリ (dream.Dir)。CandidatesFile 未指定時に必要
+	FS             statefs.FS // candidates を読み、レポートを書く FS
+	Project        string     // 必須 (canonical name か絶対パス)
+	Date           string     // 空なら今日
+	CandidatesFile string     // 空なら StateDir/candidates/<slug>-<date>.jsonl
+	OutFile        string     // 空なら Cwd/tmp/dream/<date>-<slug>.md
+	StateDir       string     // dream の state ディレクトリ (dream.Dir)。CandidatesFile 未指定時に必要
 	Verbose        bool
 
 	Cwd    string // os.Getwd 相当 (呼び出し側で解決)。OutFile 未指定時に必要
@@ -69,16 +72,16 @@ func Run(opts Opts) (Summary, error) {
 		outFile = reportPath(opts.Cwd, opts.Project, resolvedDate)
 	}
 
-	cands, err := candidates.Read(resolvedCandidates)
+	cands, err := candidates.Read(opts.FS, resolvedCandidates)
 	if err != nil {
 		return Summary{}, fmt.Errorf("candidates 読み込み失敗 (%s): %w", resolvedCandidates, err)
 	}
 
 	report := renderReport(opts.Project, resolvedDate, cands)
-	if err := os.MkdirAll(filepath.Dir(outFile), 0o750); err != nil {
+	if err := opts.FS.MkdirAll(filepath.Dir(outFile), 0o750); err != nil {
 		return Summary{}, fmt.Errorf("出力ディレクトリ作成失敗: %w", err)
 	}
-	if err := os.WriteFile(outFile, []byte(report), 0o600); err != nil {
+	if err := afero.WriteFile(opts.FS, outFile, []byte(report), 0o600); err != nil {
 		return Summary{}, fmt.Errorf("レポート書き込み失敗: %w", err)
 	}
 

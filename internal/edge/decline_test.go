@@ -20,7 +20,7 @@ func mustRemove(t *testing.T, s Store, before, after Endpoint) {
 // declinedOf は組 (before、after) の「導かない」の記録のファイルの情報。無ければ ok が false。
 func declinedOf(t *testing.T, s Store, before, after string) (os.FileInfo, bool) {
 	t.Helper()
-	info, err := os.Stat(declinePath(s.Dir, before, after))
+	info, err := s.FS.Stat(declinePath(s.Dir, before, after))
 	if err != nil {
 		return nil, false
 	}
@@ -31,7 +31,7 @@ func declinedOf(t *testing.T, s Store, before, after string) (os.FileInfo, bool)
 // 導いた辺でも人が書いた辺でも同じ。
 func TestAnchor_人が消した組には導き直さない(t *testing.T) {
 	for _, derived := range []bool{true, false} {
-		s := New(t.TempDir())
+		s := memStore()
 		mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 		if derived {
 			if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
@@ -53,7 +53,7 @@ func TestAnchor_人が消した組には導き直さない(t *testing.T) {
 
 // 「導かない」は組ごと。ほかのセッションやほかの PR には導く。pr → sid でない辺を消しても記録しない。
 func TestAnchor_導かないの記録は組ごと(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#2", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
@@ -77,7 +77,7 @@ func TestAnchor_導かないの記録は組ごと(t *testing.T) {
 // 「導かない」の照合は PR の owner/repo の大文字小文字を区別しない (#715)。記録は gh の URL の綴り、待つ辺は
 // 人の書いた綴りで来る。GitHub は区別しない。
 func TestAnchor_導かないの記録は大文字小文字を区別しない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:Owner/Repo#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	mustAdd(t, s, Endpoint{Ref: "pr:Owner/Repo#1", CWD: "/h"}, Endpoint{Ref: "sid:A", CWD: "/a"}, "", testNow)
 	mustRemove(t, s, Endpoint{Ref: "pr:Owner/Repo#1", CWD: "/h"}, Endpoint{Ref: "sid:A", CWD: "/a"})
@@ -99,7 +99,7 @@ func TestAnchor_導かないの記録は大文字小文字を区別しない(t *
 
 // 人が同じ組を `edge add` で書き直したら、「導かない」の記録を外す。
 func TestAdd_人が書き直したら導かないの記録を外す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
 		t.Fatal("導かなかった")
@@ -118,14 +118,14 @@ func TestAdd_人が書き直したら導かないの記録を外す(t *testing.T
 // 記録は保持期間 (Retention) で Prune が消す。導きが記録で飛ばした回に mtime を進めるので、導く条件が揃っている間は
 // 消えない (models/prlink の TouchDecline)。
 func TestPrune_導かないの記録は飛ばした回から保持期間で消える(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
 		t.Fatal("導かなかった")
 	}
 	mustRemove(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "sid:A", CWD: "/a"})
 	old := testNow.Add(-Retention - 1)
-	if err := os.Chtimes(filepath.Join(s.Dir, edgeID("pr:o/r#1", "sid:A")+".declined"), old, old); err != nil {
+	if err := s.FS.Chtimes(filepath.Join(s.Dir, edgeID("pr:o/r#1", "sid:A")+".declined"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	// 辺の側は消えないよう、今の時刻に揃える。
@@ -156,7 +156,7 @@ func TestPrune_導かないの記録は飛ばした回から保持期間で消�
 // Withdraw は取りやめた PR から導いた辺だけを消し、人の辺は消さない。「導かない」は記録しない
 // (models/prlink の NoDroppedDerived)。
 func TestWithdraw_導いた辺だけを消し記録しない(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	if _, ok := mustAnchor(t, s, "A", "/a", "pr:o/r#1"); !ok {
 		t.Fatal("導かなかった")
@@ -184,7 +184,7 @@ func TestWithdraw_導いた辺だけを消し記録しない(t *testing.T) {
 // 掃除 (Sweep) は edges/.lock の中で辺を読み直し、導いた辺は消さない。人の辺は消し、「導かない」は記録しない
 // (models/prlink の KeepDerived、SweepLocked)。
 func TestSweep_導いた辺を残し人の辺を消す(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "task:H/1", CWD: "/h"}, "", testNow)
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "sid:B", CWD: "/b"}, "", testNow)
 	mustAdd(t, s, Endpoint{Ref: "pr:o/r#1", CWD: "/h"}, Endpoint{Ref: "sid:A", CWD: "/a"}, "", testNow)

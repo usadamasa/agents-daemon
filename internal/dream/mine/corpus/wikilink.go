@@ -2,9 +2,10 @@ package corpus
 
 import (
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
+
+	"github.com/spf13/afero"
 )
 
 // WikiLink は auto memory の本文にある [[name]] の 1 箇所。Target は指す先の memory の frontmatter の name。
@@ -26,8 +27,8 @@ var (
 )
 
 // WikiLinks は path の [[name]] を行番号付きで拾う。fence と inline code の中はリンクとして読まない。
-func WikiLinks(path string) ([]WikiLink, error) {
-	lines, err := ProseLines(path)
+func WikiLinks(fsys afero.Fs, path string) ([]WikiLink, error) {
+	lines, err := ProseLines(fsys, path)
 	if err != nil {
 		return nil, err
 	}
@@ -41,8 +42,8 @@ func WikiLinks(path string) ([]WikiLink, error) {
 }
 
 // ProseLines は path の行のうち fence の外のものを、inline code を除いて返す。
-func ProseLines(path string) ([]Line, error) {
-	lines, err := ReadLines(path)
+func ProseLines(fsys afero.Fs, path string) ([]Line, error) {
+	lines, err := ReadLines(fsys, path)
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +65,8 @@ func ProseLines(path string) ([]Line, error) {
 
 // ReadLines は path の全行を行番号付きで返す。行の区切りは bufio.ScanLines と同じ (末尾の \r を落とす)。
 // 行の長さに上限は置かない。Markdown の 1 行の長さは書き手が決め、長い行で点検ごと止めないため。
-func ReadLines(path string) ([]Line, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- 呼び手が列挙した memory と skill の *.md
+func ReadLines(fsys afero.Fs, path string) ([]Line, error) {
+	data, err := afero.ReadFile(fsys, path)
 	if err != nil {
 		return nil, fmt.Errorf("%s の読み込み失敗: %w", path, err)
 	}

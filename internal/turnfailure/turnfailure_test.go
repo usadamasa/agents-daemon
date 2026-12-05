@@ -1,21 +1,38 @@
 package turnfailure
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 var now = time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
+
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
+}
+
+// noDir は s のディレクトリが作られていないことを確かめる。
+func noDir(t *testing.T, s Store) {
+	t.Helper()
+	if _, err := s.FS.Stat(s.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("turn-failures が作られた: %v", err)
+	}
+}
 
 // cc-premise: 2.1.316 hooks StopFailure の入力 (docs の例と、バイナリの組み立て)
 const rateLimitInput = `{"session_id": "s1", "transcript_path": "/x.jsonl", "cwd": "/w", "hook_event_name": "StopFailure",` +
 	` "error": "rate_limit", "error_details": "429 Too Many Requests", "last_assistant_message": "API Error: Rate limit reached"}`
 
 func TestIngest_writesAndLoads(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Ingest([]byte(rateLimitInput), now); err != nil {
 		t.Fatalf("Ingest() error = %v", err)
 	}
@@ -38,7 +55,7 @@ func TestIngest_writesAndLoads(t *testing.T) {
 
 // 同じセッションの次の失敗で上書きする (最後の失敗だけが要る)。
 func TestIngest_overwritesSameSession(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Ingest([]byte(rateLimitInput), now); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +74,7 @@ func TestIngest_overwritesSameSession(t *testing.T) {
 
 // error が無い入力は Claude Code の扱いに合わせて unknown として残す。
 func TestIngest_missingErrorIsUnknown(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Ingest([]byte(`{"session_id": "s1", "hook_event_name": "StopFailure"}`), now); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +89,7 @@ func TestIngest_missingErrorIsUnknown(t *testing.T) {
 func TestIngest_clearsOnStopAndPrompt(t *testing.T) {
 	for _, event := range []string{"Stop", "UserPromptSubmit"} {
 		t.Run(event, func(t *testing.T) {
-			s := New(t.TempDir())
+			s := memStore()
 			if err := s.Ingest([]byte(rateLimitInput), now); err != nil {
 				t.Fatal(err)
 			}
@@ -88,18 +105,16 @@ func TestIngest_clearsOnStopAndPrompt(t *testing.T) {
 
 // 記録が無いセッションの Stop は何もしない (失敗しない、ディレクトリも作らない)。
 func TestIngest_clearWithoutRecord(t *testing.T) {
-	dir := t.TempDir()
-	if err := New(dir).Ingest([]byte(`{"session_id": "s1", "hook_event_name": "Stop"}`), now); err != nil {
+	s := memStore()
+	if err := s.Ingest([]byte(`{"session_id": "s1", "hook_event_name": "Stop"}`), now); err != nil {
 		t.Fatalf("Ingest() error = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "turn-failures")); !os.IsNotExist(err) {
-		t.Errorf("turn-failures が作られた: %v", err)
-	}
+	noDir(t, s)
 }
 
 // 別のセッションの Stop は消さない。
 func TestIngest_clearIsPerSession(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Ingest([]byte(rateLimitInput), now); err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +134,11 @@ func TestIngest_rejects(t *testing.T) {
 	}
 	for name, input := range tests {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := New(dir).Ingest([]byte(input), now); err == nil {
+			s := memStore()
+			if err := s.Ingest([]byte(input), now); err == nil {
 				t.Error("Ingest() error = nil, want error")
 			}
-			if entries, _ := os.ReadDir(filepath.Join(dir, "turn-failures")); len(entries) != 0 {
+			if entries, _ := afero.ReadDir(s.FS, s.Dir); len(entries) != 0 {
 				t.Errorf("書かれたファイル = %v, want なし", entries)
 			}
 		})
@@ -132,17 +147,15 @@ func TestIngest_rejects(t *testing.T) {
 
 // session_id が無ければ判断材料が無いので何も書かず、エラーにもしない。
 func TestIngest_noSessionID(t *testing.T) {
-	dir := t.TempDir()
-	if err := New(dir).Ingest([]byte(`{"hook_event_name": "StopFailure", "error": "rate_limit"}`), now); err != nil {
+	s := memStore()
+	if err := s.Ingest([]byte(`{"hook_event_name": "StopFailure", "error": "rate_limit"}`), now); err != nil {
 		t.Fatalf("Ingest() error = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "turn-failures")); !os.IsNotExist(err) {
-		t.Errorf("turn-failures が作られた: %v", err)
-	}
+	noDir(t, s)
 }
 
 func TestLoad_absent(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	for _, id := range []string{"", "missing"} {
 		got, err := s.Load(id)
 		if got != nil || err != nil {
@@ -152,11 +165,11 @@ func TestLoad_absent(t *testing.T) {
 }
 
 func TestLoad_broken(t *testing.T) {
-	s := New(t.TempDir())
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+	s := memStore()
+	if err := s.FS.MkdirAll(s.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Dir, "s1.json"), []byte("{"), 0o600); err != nil {
+	if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, "s1.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Load("s1"); err == nil || !strings.Contains(err.Error(), "s1.json") {
@@ -165,12 +178,12 @@ func TestLoad_broken(t *testing.T) {
 }
 
 func TestPrune(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	if err := s.Ingest([]byte(rateLimitInput), now); err != nil {
 		t.Fatal(err)
 	}
 	old := now.Add(-Retention - time.Hour)
-	if err := os.Chtimes(filepath.Join(s.Dir, "s1.json"), old, old); err != nil {
+	if err := s.FS.Chtimes(filepath.Join(s.Dir, "s1.json"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	n, err := s.Prune(now)

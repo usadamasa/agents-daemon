@@ -3,6 +3,7 @@ package refpoll
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/ref"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 var t0 = time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
@@ -62,21 +64,21 @@ type fixture struct {
 	p        *Poller
 	refs     refstate.Store
 	edges    edge.Store
-	dir      string
 	logPath  string
 	log      *applog.Logger
 	sessions *fakeSessions
 }
 
-// newFixture は一時ディレクトリの辺と写しの置き場で Poller を作る。add で辺を書く。生きているセッションは
-// f.sessions に置く (既定は無し)。
+// newFixture はメモリ上の FS の辺と写しの置き場で Poller を作る。辺の repo の鍵は git を起こさず cwd そのもの。
+// add で辺を書く。生きているセッションは f.sessions に置く (既定は無し)。
 func newFixture(t *testing.T, remote *fakeRemote) (fixture, func(before, after string)) {
 	t.Helper()
-	dir := t.TempDir()
-	logPath := filepath.Join(dir, "daemon.log")
-	log := applog.NewLogger(logPath, time.Now)
+	fsys := statefsmem.New()
+	logPath := "/logs/daemon.log"
+	log := applog.NewLoggerFS(fsys, logPath, time.Now)
 	t.Cleanup(func() { _ = log.Close() })
-	edges, refs := edge.New(dir), refstate.New(dir)
+	edges, refs := edge.NewFS(fsys, "/state"), refstate.NewFS(fsys, "/state")
+	edges.RepoKey = func(cwd string) string { return cwd }
 	add := func(before, after string) {
 		t.Helper()
 		if _, err := edges.Add(edge.Endpoint{Ref: before, CWD: "/w"}, edge.Endpoint{Ref: after, CWD: "/w"}, "", t0); err != nil {
@@ -86,7 +88,9 @@ func newFixture(t *testing.T, remote *fakeRemote) (fixture, func(before, after s
 	sessions := &fakeSessions{places: map[string][2]string{}}
 	p := New(edges, refs, remote.fetch, sessions.list, sessions.issuers, log)
 	p.locate = sessions.locate
-	return fixture{p: p, refs: refs, edges: edges, dir: dir, logPath: logPath, log: log, sessions: sessions}, add
+	// fixture の cwd はどれも git の外なので、gitrepo.GitHubRepo と同じく owner/repo は空。
+	p.gitHub = func(string) string { return "" }
+	return fixture{p: p, refs: refs, edges: edges, logPath: logPath, log: log, sessions: sessions}, add
 }
 
 func (f fixture) states(t *testing.T) map[string]string {
@@ -100,8 +104,16 @@ func (f fixture) states(t *testing.T) map[string]string {
 
 func (f fixture) readLog(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(f.logPath)
-	if err != nil && !os.IsNotExist(err) {
+	r, err := f.edges.FS.Open(f.logPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	data, err := io.ReadAll(r)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return string(data)
@@ -181,9 +193,9 @@ func TestRefresh_ghの失敗(t *testing.T) {
 }
 
 // edgeKeys は残っている辺を「before>after」で返す (after は今の参照)。
-func edgeKeys(t *testing.T, dir string) []string {
+func edgeKeys(t *testing.T, s edge.Store) []string {
 	t.Helper()
-	edges, err := edge.New(dir).Find("", "")
+	edges, err := s.Find("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +220,11 @@ func TestRefresh_済んだ参照の辺を消す(t *testing.T) {
 	}
 
 	f.p.Refresh(context.Background(), t0)
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:a"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("1 回目の後の辺 = %v, want %v", got, want)
 	}
 	f.p.Refresh(context.Background(), t0.Add(time.Second))
-	if got := edgeKeys(t, f.dir); len(got) != 0 {
+	if got := edgeKeys(t, f.edges); len(got) != 0 {
 		t.Errorf("2 回目の後の辺 = %v (済んだ参照の辺は消える)", got)
 	}
 	log := f.readLog(t)
@@ -226,7 +238,7 @@ func TestRefresh_済んだ参照の辺を消す(t *testing.T) {
 	add("pr:o/r#1", "sid:c")
 	remote.calls = nil
 	f.p.Refresh(context.Background(), t0.Add(2*time.Second))
-	if got := edgeKeys(t, f.dir); len(got) != 0 {
+	if got := edgeKeys(t, f.edges); len(got) != 0 {
 		t.Errorf("済んだ後に書いた辺 = %v", got)
 	}
 	if len(remote.calls) != 0 {
@@ -257,7 +269,7 @@ func TestRefresh_済んでいない参照の辺は残す(t *testing.T) {
 		t.Fatalf("calls = %v, want %v", remote.calls, want)
 	}
 	want := []string{"pr:o/r#1>sid:a", "pr:o/r#2>sid:a", "pr:o/r#3>sid:a", "pr:o/r#9>sid:a", "sid:a>pr:o/r#4", "sid:a>sid:b"}
-	if got := edgeKeys(t, f.dir); !reflect.DeepEqual(got, want) {
+	if got := edgeKeys(t, f.edges); !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
 	}
 	// 取りやめは引き直さず、辺も残したまま。取りやめたことはログに 1 行書く。
@@ -292,7 +304,7 @@ func TestRefresh_openの参照の辺の保持期間を数え直す(t *testing.T)
 	paths := map[string]string{}
 	for _, e := range edges {
 		paths[e.Before.Ref] = filepath.Join(f.edges.Dir, e.ID+".json")
-		if err := os.Chtimes(paths[e.Before.Ref], stale, stale); err != nil {
+		if err := f.edges.FS.Chtimes(paths[e.Before.Ref], stale, stale); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -301,11 +313,11 @@ func TestRefresh_openの参照の辺の保持期間を数え直す(t *testing.T)
 	f.p.Refresh(context.Background(), t0)
 	f.p.Refresh(context.Background(), t0)
 
-	info, err := os.Stat(paths["pr:o/r#1"])
+	info, err := f.edges.FS.Stat(paths["pr:o/r#1"])
 	if err != nil || !info.ModTime().Equal(t0) {
 		t.Errorf("open の参照の辺の mtime = %v, %v, want %v", info.ModTime(), err, t0)
 	}
-	info, err = os.Stat(paths["pr:o/r#2"])
+	info, err = f.edges.FS.Stat(paths["pr:o/r#2"])
 	if err != nil || !info.ModTime().Equal(stale) {
 		t.Errorf("引けていない参照の辺の mtime = %v, %v, want %v", info.ModTime(), err, stale)
 	}
@@ -419,7 +431,7 @@ func TestRefresh_PRからPRのbranchのセッションへ辺を導く(t *testing
 	for i := range 3 {
 		f.p.Refresh(context.Background(), t0.Add(time.Duration(i)*time.Second))
 	}
-	got := edgeKeys(t, f.dir)
+	got := edgeKeys(t, f.edges)
 	want := []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1", "pr:o/r#2>task:H/1", "pr:o/r#3>task:H/1"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
@@ -462,7 +474,7 @@ func TestRefresh_PRを出した記録のセッションへ導く(t *testing.T) {
 	for i := range 5 {
 		f.p.Refresh(context.Background(), t0.Add(time.Duration(i)*time.Second))
 	}
-	got := edgeKeys(t, f.dir)
+	got := edgeKeys(t, f.edges)
 	want := []string{
 		"pr:o/r#1>sid:E", "pr:o/r#1>task:H/1", "pr:o/r#2>sid:A", "pr:o/r#2>task:H/1", "pr:o/r#3>sid:A",
 		"pr:o/r#3>task:H/1", "pr:o/r#4>sid:E", "pr:o/r#5>sid:C", "pr:o/r#5>task:H/1",
@@ -484,7 +496,7 @@ func TestRefresh_PRを出した記録はrepoの大文字小文字を区別しな
 	f.sessions.issued = map[string][]Session{"pr:o/r#1": {{ID: "E", CWD: "/e"}}}
 
 	f.p.Refresh(context.Background(), t0)
-	if got, want := edgeKeys(t, f.dir), []string{"pr:O/R#1>sid:E", "pr:O/R#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:O/R#1>sid:E", "pr:O/R#1>task:H/1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
 	}
 }
@@ -503,7 +515,7 @@ func TestRefresh_辺に無いPRも出した生きているセッションから�
 	}
 
 	f.p.Refresh(context.Background(), t0)
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("辺 = %v, want %v", got, want)
 	}
 	if log := f.readLog(t); !strings.Contains(log, "pr:o/r#1 → sid:A") {
@@ -528,7 +540,7 @@ func TestRefresh_自分の待ちを書いても導いた辺はマージ後も1�
 	f.p.Refresh(context.Background(), t0)
 	add("pr:o/r#1", "task:A/2")
 	f.p.Refresh(context.Background(), t0.Add(time.Second))
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:A/2"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:A/2"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("自分の待ちを書いた後の辺 = %v, want %v", got, want)
 	}
 
@@ -536,7 +548,7 @@ func TestRefresh_自分の待ちを書いても導いた辺はマージ後も1�
 	for i := range 3 {
 		f.p.Refresh(context.Background(), t0.Add(refstate.RefreshInterval+time.Duration(i)*time.Second))
 	}
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("マージの後の辺 = %v, want %v", got, want)
 	}
 }
@@ -555,7 +567,7 @@ func TestRefresh_記録から導いた辺を人が外したら導き直さない
 	for i := 1; i <= 3; i++ {
 		f.p.Refresh(context.Background(), t0.Add(time.Duration(i)*time.Second))
 	}
-	if got := edgeKeys(t, f.dir); len(got) != 0 {
+	if got := edgeKeys(t, f.edges); len(got) != 0 {
 		t.Errorf("辺 = %v, want なし", got)
 	}
 }
@@ -575,7 +587,7 @@ func TestRefresh_記録から導いたPRを綴り違いで待っても導き直�
 	for i := 1; i <= 3; i++ {
 		f.p.Refresh(context.Background(), t0.Add(time.Duration(i)*time.Second))
 	}
-	if got, want := edgeKeys(t, f.dir), []string{"pr:O/R#1>task:H/1", "pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:O/R#1>task:H/1", "pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
 	}
 }
@@ -590,7 +602,7 @@ func TestRefresh_PRを出した記録のrepoの鍵を辺に使う(t *testing.T) 
 	f.sessions.issued = map[string][]Session{"pr:o/r#1": {{ID: "E", CWD: gone, Repo: "/nonexistent/repo"}}}
 
 	f.p.Refresh(context.Background(), t0)
-	edges, err := edge.New(f.dir).Find("", "")
+	edges, err := f.edges.Find("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,7 +627,7 @@ func TestRefresh_マージ済みのPRも掃除の前に導く(t *testing.T) {
 	f.sessions.places["/a"] = [2]string{"o/r", "feat"}
 
 	f.p.Refresh(context.Background(), t0)
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
 	}
 }
@@ -630,7 +642,7 @@ func TestRefresh_マージ後も導いた辺は掃除しない(t *testing.T) {
 	f.sessions.places["/a"] = [2]string{"o/r", "feat"}
 
 	f.p.Refresh(context.Background(), t0)
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("マージの前の辺 = %v, want %v", got, want)
 	}
 
@@ -638,7 +650,7 @@ func TestRefresh_マージ後も導いた辺は掃除しない(t *testing.T) {
 	for i := range 3 {
 		f.p.Refresh(context.Background(), t0.Add(refstate.RefreshInterval+time.Duration(i)*time.Second))
 	}
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("マージの後の辺 = %v, want %v", got, want)
 	}
 }
@@ -683,7 +695,7 @@ func TestRefresh_branchを切り替えた直後に初めて引いたマージ済
 	f.sessions.places["/a"] = [2]string{"o/r", "feat"}
 	add("pr:o/r#2", "task:H/2")
 	f.p.Refresh(context.Background(), t0.Add(5*time.Second))
-	got := edgeKeys(t, f.dir)
+	got := edgeKeys(t, f.edges)
 	want := []string{"pr:o/r#1>task:H/1", "pr:o/r#2>sid:A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
@@ -704,7 +716,7 @@ func TestRefresh_取りやめたPRではbranchを引かない(t *testing.T) {
 	if f.sessions.locates != 0 {
 		t.Errorf("取りやめた PR の照合で branch を %d 回引いた, want 0", f.sessions.locates)
 	}
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
 	}
 }
@@ -720,7 +732,7 @@ func TestRefresh_取りやめたPRから導いた辺を消して導き直さな�
 	f.sessions.issued = map[string][]Session{"pr:o/r#1": {{ID: "A", CWD: "/a"}}}
 
 	f.p.Refresh(context.Background(), t0)
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("取りやめの前の辺 = %v, want %v", got, want)
 	}
 
@@ -728,7 +740,7 @@ func TestRefresh_取りやめたPRから導いた辺を消して導き直さな�
 	for i := range 3 {
 		f.p.Refresh(context.Background(), t0.Add(refstate.RefreshInterval+time.Duration(i)*time.Second))
 	}
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("取りやめの後の辺 = %v, want %v", got, want)
 	}
 
@@ -737,7 +749,7 @@ func TestRefresh_取りやめたPRから導いた辺を消して導き直さな�
 		t.Fatal(err)
 	}
 	f.p.Refresh(context.Background(), t0.Add(refstate.RefreshInterval+time.Minute))
-	if got := edgeKeys(t, f.dir); len(got) != 0 {
+	if got := edgeKeys(t, f.edges); len(got) != 0 {
 		t.Errorf("取りやめた PR から導き直した: %v", got)
 	}
 }
@@ -752,12 +764,12 @@ func TestRefresh_PRより前にある形になったら導いた辺を消す(t *
 	f.sessions.places["/a"] = [2]string{"o/r", "feat"}
 
 	f.p.Refresh(context.Background(), t0)
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>sid:A", "pr:o/r#1>task:H/1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("導いた後の辺 = %v, want %v", got, want)
 	}
 	add("task:A/2", "pr:o/r#1")
 	f.p.Refresh(context.Background(), t0.Add(time.Second))
-	if got, want := edgeKeys(t, f.dir), []string{"pr:o/r#1>task:H/1", "task:A/2>pr:o/r#1"}; !reflect.DeepEqual(got, want) {
+	if got, want := edgeKeys(t, f.edges), []string{"pr:o/r#1>task:H/1", "task:A/2>pr:o/r#1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("辺 = %v, want %v", got, want)
 	}
 }

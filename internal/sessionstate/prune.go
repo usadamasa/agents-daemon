@@ -16,7 +16,7 @@ import (
 // 各書式のパッケージの定数 (ratelimit.Retention、sessioncontext.Retention) を使う。
 // 中身は json / md / 拡張子なしの marker / statusline の mktemp の残骸で、名前で絞らない。
 func (s Store) Prune(now time.Time) (rateLimits, contexts int, err error) {
-	rateLimits, rateErr := statefile.PruneDir(s.RateLimits.Dir, now.Add(-ratelimit.Retention))
-	contexts, contextErr := statefile.PruneDir(s.Context.Dir, now.Add(-sessioncontext.Retention))
+	rateLimits, rateErr := statefile.PruneDir(s.RateLimits.FS, s.RateLimits.Dir, now.Add(-ratelimit.Retention))
+	contexts, contextErr := statefile.PruneDir(s.Context.FS, s.Context.Dir, now.Add(-sessioncontext.Retention))
 	return rateLimits, contexts, errors.Join(rateErr, contextErr)
 }

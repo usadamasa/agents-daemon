@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/ref"
 )
 
@@ -29,13 +31,13 @@ func declinable(before, after string) bool {
 
 // decline は組を「導かない」と記録する。中身は人が読むための組だけで、読み手は有無と mtime しか見ない。
 // 呼び出し側がロックを持つ。
-func decline(dir, before, after string) error {
-	return os.WriteFile(declinePath(dir, before, after), []byte(before+" "+after+"\n"), 0o600)
+func (s Store) decline(dir, before, after string) error {
+	return afero.WriteFile(s.FS, declinePath(dir, before, after), []byte(before+" "+after+"\n"), 0o600)
 }
 
 // undecline は組の記録を消す。呼び出し側がロックを持つ。
-func undecline(dir, before, after string) error {
-	if err := os.Remove(declinePath(dir, before, after)); err != nil && !errors.Is(err, os.ErrNotExist) {
+func (s Store) undecline(dir, before, after string) error {
+	if err := s.FS.Remove(declinePath(dir, before, after)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -43,9 +45,9 @@ func undecline(dir, before, after string) error {
 
 // declined は組の記録があれば mtime を now に進めて true を返す。導きを飛ばすたびに保持期間を数え直し、導く条件が
 // 揃っている間は Prune に消させない (models/prlink の TouchDecline)。呼び出し側がロックを持つ。
-func declined(dir, before, after string, now time.Time) (bool, error) {
+func (s Store) declined(dir, before, after string, now time.Time) (bool, error) {
 	path := declinePath(dir, before, after)
-	if err := os.Chtimes(path, now, now); err != nil {
+	if err := s.FS.Chtimes(path, now, now); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}

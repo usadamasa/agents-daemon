@@ -12,6 +12,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // sessionIDPattern はファイル名に使ってよい session ID の形。多重化ツールや入力から受け取った
@@ -42,8 +46,8 @@ func SessionPath(dir, sessionID, ext string) (string, error) {
 // 読めない・JSON として壊れている・型が合わない場合はエラーで、無いのとは区別する。エラーのときも v に触らない
 // (json.Unmarshal は型の合わない欄の前までを書いてから失敗するので、先に v と同じ型の空の値へ読んで確かめる)。
 // 壊れていても読み飛ばしたい読み手 (ディレクトリを走査して拾えるものだけ集める側) は使わない。
-func ReadJSON(path string, v any) (bool, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- 呼び出し元が state 配下の検証済みのパスを渡す
+func ReadJSON(fsys statefs.FS, path string, v any) (bool, error) {
+	data, err := afero.ReadFile(fsys, path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -62,12 +66,12 @@ func ReadJSON(path string, v any) (bool, error) {
 }
 
 // WriteJSONAtomic は v を JSON 1 行 (末尾に改行) にして path へ原子的に書く。
-func WriteJSONAtomic(path, tmpPattern string, v any) error {
+func WriteJSONAtomic(fsys statefs.FS, path, tmpPattern string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("%s の JSON 化に失敗: %w", filepath.Base(path), err)
 	}
-	return WriteFileAtomic(path, tmpPattern, append(data, '\n'))
+	return WriteFileAtomic(fsys, path, tmpPattern, append(data, '\n'))
 }
 
 // WriteFileAtomic は data を path へ原子的に書く。
@@ -75,26 +79,26 @@ func WriteJSONAtomic(path, tmpPattern string, v any) error {
 // システムだと rename が原子的でなくなり、読み手が書きかけを読むため。rename 前に
 // 失敗したら一時ファイルを消す。消し損ねたものを拾うのは置き場の掃除 (daemon の housekeeping、
 // dreamstate の Prune) で、掃除の対象外の場所に書くなら残骸は残る。
-func WriteFileAtomic(path, tmpPattern string, data []byte) error {
+func WriteFileAtomic(fsys statefs.FS, path, tmpPattern string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := fsys.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("%s の作成に失敗: %w", dir, err)
 	}
-	tmp, err := os.CreateTemp(dir, tmpPattern)
+	tmp, err := afero.TempFile(fsys, dir, tmpPattern)
 	if err != nil {
 		return fmt.Errorf("一時ファイルの作成に失敗: %w", err)
 	}
 	if err := writeAndClose(tmp, data); err != nil {
-		return errors.Join(err, os.Remove(tmp.Name()))
+		return errors.Join(err, fsys.Remove(tmp.Name()))
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return errors.Join(fmt.Errorf("%s への置き換えに失敗: %w", path, err), os.Remove(tmp.Name()))
+	if err := fsys.Rename(tmp.Name(), path); err != nil {
+		return errors.Join(fmt.Errorf("%s への置き換えに失敗: %w", path, err), fsys.Remove(tmp.Name()))
 	}
 	return nil
 }
 
 // writeAndClose は f へ data を書き切って閉じる。Close の失敗も書き込みの失敗として返す。
-func writeAndClose(f *os.File, data []byte) error {
+func writeAndClose(f afero.File, data []byte) error {
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return fmt.Errorf("一時ファイルへの書き込みに失敗: %w", err)

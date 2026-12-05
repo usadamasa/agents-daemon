@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Dir は XDG state ディレクトリ (apppath.Paths.StateDir) から dream の state の置き場を導出する。
@@ -47,11 +48,11 @@ var pruneDirs = []string{"harvest", "candidates", "replays", "verdicts"}
 // Prune は dreamDir 配下の各サブディレクトリから、mtime が retention を過ぎた通常ファイルを消し、
 // 消した数を返す。無いディレクトリは飛ばす。`dream harvest` が書き込みの前に呼ぶ
 // (daemon の housekeeping は rex の外では走らないため、書き手が消す)。
-func Prune(dreamDir string, now time.Time) (int, error) {
+func Prune(fsys statefs.FS, dreamDir string, now time.Time) (int, error) {
 	removed := 0
 	var errs []error
 	for _, name := range pruneDirs {
-		n, err := statefile.PruneDir(filepath.Join(dreamDir, name), now.Add(-retention))
+		n, err := statefile.PruneDir(fsys, filepath.Join(dreamDir, name), now.Add(-retention))
 		removed += n
 		if err != nil {
 			errs = append(errs, err)

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 var (
@@ -57,7 +58,7 @@ func checkSkillPaths(skillMd string) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines, err := corpus.ReadLines(skillMd)
+	lines, err := corpus.ReadLines(statefs.OS(), skillMd)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +89,7 @@ func checkSkillPaths(skillMd string) ([]Finding, error) {
 
 // checkRelativeDates は path の相対日付を拾う。コードの中は見ない。
 func checkRelativeDates(path string) ([]Finding, error) {
-	lines, err := corpus.ProseLines(path)
+	lines, err := corpus.ProseLines(statefs.OS(), path)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +163,7 @@ func checkSkillRefs(path string, p plugins) ([]Finding, error) {
 	if len(p) == 0 {
 		return nil, nil
 	}
-	lines, err := corpus.ReadLines(path)
+	lines, err := corpus.ReadLines(statefs.OS(), path)
 	if err != nil {
 		return nil, err
 	}

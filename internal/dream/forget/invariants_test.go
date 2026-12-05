@@ -11,6 +11,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // caseInsensitiveFS は dir のファイルシステムが名前の大文字小文字を区別しないかを確かめる。
@@ -27,7 +32,7 @@ func caseInsensitiveFS(t *testing.T, dir string) bool {
 
 // forget は、どの名前を渡されても索引の MEMORY.md を消さない。
 // 大文字小文字を区別しないファイルシステムでだけ、大小の違う名前を足す。区別するファイルシステムではその名前は
-// 別のファイルを指すので、この性質の検査にならない。
+// 別のファイルを指すので、この性質の検査にならない。区別するかはメモリ上の FS では決まらないので、OS の FS で回す。
 func TestRun_どの名前でもMEMORY_mdを消さない(t *testing.T) {
 	dir := t.TempDir()
 	names := []string{"MEMORY", "MEMORY.md"}
@@ -40,8 +45,8 @@ func TestRun_どの名前でもMEMORY_mdを消さない(t *testing.T) {
 		if seed == 0 && len(names) > 2 {
 			name = "memory"
 		}
-		mem := newMemoryDir(t, "- [a](a.md)\n", map[string]string{"a.md": "body"})
-		_, _ = Run(Opts{MemoryDir: mem, Names: []string{name}})
+		mem := fillMemoryDir(t, statefs.OS(), t.TempDir(), "- [a](a.md)\n", map[string]string{"a.md": "body"})
+		_, _ = Run(Opts{FS: statefs.OS(), MemoryDir: mem, Names: []string{name}})
 		if _, err := os.Stat(filepath.Join(mem, "MEMORY.md")); err != nil {
 			t.Fatalf("seed=%d name=%q: MEMORY.md が消えた: %v", seed, name, err)
 		}
@@ -53,13 +58,13 @@ func TestRun_mdの名前のディレクトリを消さない(t *testing.T) {
 	for seed := range 10 {
 		r := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 -- seed は非負
 		name := []string{"x", "x.md", "notes"}[r.IntN(3)]
-		mem := newMemoryDir(t, "", map[string]string{"keep.md": "body"})
+		fsys, mem := newMemoryDir(t, "", map[string]string{"keep.md": "body"})
 		target := filepath.Join(mem, strings.TrimSuffix(name, ".md")+".md")
-		if err := os.Mkdir(target, 0o750); err != nil {
+		if err := fsys.Mkdir(target, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = Run(Opts{MemoryDir: mem, Names: []string{name}})
-		if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		_, _ = Run(Opts{FS: fsys, MemoryDir: mem, Names: []string{name}})
+		if info, err := fsys.Stat(target); err != nil || !info.IsDir() {
 			t.Fatalf("seed=%d name=%q: ディレクトリ %s が消えた: %v", seed, name, target, err)
 		}
 	}
@@ -72,14 +77,14 @@ func TestRun_全部消せたときだけ消して索引を直す(t *testing.T) {
 	pool := []string{"a", "a.md", "b", "b.md", "c", "missing"}
 	check := func(t *testing.T, names []string) {
 		t.Helper()
-		mem := newMemoryDir(t, index, files)
-		_, err := Run(Opts{MemoryDir: mem, Names: names})
-		got, rerr := os.ReadFile(filepath.Join(mem, "MEMORY.md")) // #nosec G304 -- テストの一時ディレクトリ
+		fsys, mem := newMemoryDir(t, index, files)
+		_, err := Run(Opts{FS: fsys, MemoryDir: mem, Names: names})
+		got, rerr := afero.ReadFile(fsys, filepath.Join(mem, "MEMORY.md"))
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
 		for f := range files {
-			_, serr := os.Stat(filepath.Join(mem, f))
+			_, serr := fsys.Stat(filepath.Join(mem, f))
 			gone := os.IsNotExist(serr)
 			listed := strings.Contains(string(got), "]("+f+")")
 			switch {
@@ -119,11 +124,11 @@ func TestRun_残るmemoryの索引のリンクを消さない(t *testing.T) {
 		for _, m := range remove {
 			files[m+".md"] = "body"
 		}
-		mem := newMemoryDir(t, b.String(), files)
-		if _, err := Run(Opts{MemoryDir: mem, Names: remove}); err != nil {
+		fsys, mem := newMemoryDir(t, b.String(), files)
+		if _, err := Run(Opts{FS: fsys, MemoryDir: mem, Names: remove}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := os.ReadFile(filepath.Join(mem, "MEMORY.md")) // #nosec G304 -- テストの一時ディレクトリ
+		got, err := afero.ReadFile(fsys, filepath.Join(mem, "MEMORY.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,15 +165,15 @@ func TestRun_索引の権限を変えない(t *testing.T) {
 	for seed := range 20 {
 		r := rand.New(rand.NewPCG(uint64(seed), 4)) // #nosec G115 -- seed は非負
 		mode := []os.FileMode{0o644, 0o600, 0o640, 0o664}[r.IntN(4)]
-		mem := newMemoryDir(t, "- [a](a.md)\n- [b](b.md)\n", map[string]string{"a.md": "body", "b.md": "body"})
+		fsys, mem := newMemoryDir(t, "- [a](a.md)\n- [b](b.md)\n", map[string]string{"a.md": "body", "b.md": "body"})
 		index := filepath.Join(mem, "MEMORY.md")
-		if err := os.Chmod(index, mode); err != nil {
+		if err := fsys.Chmod(index, mode); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Run(Opts{MemoryDir: mem, Names: []string{"a"}}); err != nil {
+		if _, err := Run(Opts{FS: fsys, MemoryDir: mem, Names: []string{"a"}}); err != nil {
 			t.Fatal(err)
 		}
-		info, err := os.Stat(index)
+		info, err := fsys.Stat(index)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -183,11 +188,11 @@ func TestRun_memoryの中身でリンク元の点検が止まらない(t *testin
 	for seed := range 5 {
 		r := rand.New(rand.NewPCG(uint64(seed), 5)) // #nosec G115 -- seed は非負
 		long := strings.Repeat("x", 64*1024+r.IntN(64*1024))
-		mem := newMemoryDir(t, "", map[string]string{
+		fsys, mem := newMemoryDir(t, "", map[string]string{
 			"target.md": "---\nname: target\n---\nbody\n",
 			"other.md":  "---\nname: other\n---\n" + long + "\n",
 		})
-		if _, err := Run(Opts{MemoryDir: mem, Names: []string{"target"}}); err != nil {
+		if _, err := Run(Opts{FS: fsys, MemoryDir: mem, Names: []string{"target"}}); err != nil {
 			t.Fatalf("seed=%d line=%d bytes: %v", seed, len(long), err)
 		}
 	}
@@ -201,21 +206,17 @@ type fileState struct {
 	mtime int64
 }
 
-// snapshotTree は root 配下の全パスの状態を返す。
-func snapshotTree(t *testing.T, root string) map[string]fileState {
+// snapshotTree は fsys の root 配下の全パスの状態を返す。
+func snapshotTree(t *testing.T, fsys statefs.FS, root string) map[string]fileState {
 	t.Helper()
 	out := map[string]fileState{}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err := afero.Walk(fsys, root, func(p string, info fs.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		st := fileState{dir: d.IsDir(), mode: info.Mode(), mtime: info.ModTime().UnixNano()}
-		if !d.IsDir() {
-			b, err := os.ReadFile(p) // #nosec G304 -- テストの一時ディレクトリ
+		st := fileState{dir: info.IsDir(), mode: info.Mode(), mtime: info.ModTime().UnixNano()}
+		if !info.IsDir() {
+			b, err := afero.ReadFile(fsys, p)
 			if err != nil {
 				return err
 			}
@@ -230,11 +231,11 @@ func snapshotTree(t *testing.T, root string) map[string]fileState {
 	return out
 }
 
-// forgetTree は root/a/b/memory を memory ディレクトリにして、その中と外に .md を置く。memory 同士の [[name]] と
-// 索引も置く。大小違いの MEMORY と、名前が .md のディレクトリは置かない (別のテストが見る)。
-func forgetTree(t *testing.T, r *rand.Rand) (root, mem string) {
+// forgetTree はメモリ上の FS の root/a/b/memory を memory ディレクトリにして、その中と外に .md を置く。memory 同士の
+// [[name]] と索引も置く。大小違いの MEMORY と、名前が .md のディレクトリは置かない (別のテストが見る)。
+func forgetTree(t *testing.T, r *rand.Rand) (fsys statefs.FS, root, mem string) {
 	t.Helper()
-	root = t.TempDir()
+	fsys, root = statefsmem.New(), "/root"
 	mem = filepath.Join(root, "a", "b", "memory")
 	files := map[string]string{
 		filepath.Join(root, "a", "x.md"):           "outside",
@@ -251,14 +252,14 @@ func forgetTree(t *testing.T, r *rand.Rand) (root, mem string) {
 		}
 	}
 	for p, body := range files {
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		if err := fsys.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		if err := afero.WriteFile(fsys, p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return root, mem
+	return fsys, root, mem
 }
 
 // forgetNames は memory の名前、外へ出る名前、索引の名前、無い名前を混ぜて 1〜3 個引く。
@@ -278,11 +279,11 @@ func forgetNames(r *rand.Rand) []string {
 func TestRun_消すのはmemoryディレクトリ直下のmdファイルだけ(t *testing.T) {
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 6)) // #nosec G115 -- seed は非負
-		root, mem := forgetTree(t, r)
+		fsys, root, mem := forgetTree(t, r)
 		names := forgetNames(r)
-		before := snapshotTree(t, root)
-		_, _ = Run(Opts{MemoryDir: mem, Names: names})
-		after := snapshotTree(t, root)
+		before := snapshotTree(t, fsys, root)
+		_, _ = Run(Opts{FS: fsys, MemoryDir: mem, Names: names})
+		after := snapshotTree(t, fsys, root)
 		index := filepath.Join(mem, "MEMORY.md")
 		for p, st := range before {
 			now, ok := after[p]
@@ -307,11 +308,11 @@ func TestRun_消すのはmemoryディレクトリ直下のmdファイルだけ(t
 func TestRun_dry_runはどのファイルも変えない(t *testing.T) {
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 7)) // #nosec G115 -- seed は非負
-		root, mem := forgetTree(t, r)
+		fsys, root, mem := forgetTree(t, r)
 		names := forgetNames(r)
-		before := snapshotTree(t, root)
-		_, _ = Run(Opts{MemoryDir: mem, Names: names, DryRun: true})
-		after := snapshotTree(t, root)
+		before := snapshotTree(t, fsys, root)
+		_, _ = Run(Opts{FS: fsys, MemoryDir: mem, Names: names, DryRun: true})
+		after := snapshotTree(t, fsys, root)
 		if !reflect.DeepEqual(before, after) {
 			for p, st := range before {
 				if after[p] != st {
@@ -324,6 +325,7 @@ func TestRun_dry_runはどのファイルも変えない(t *testing.T) {
 }
 
 // forget が索引を書き直している間に MEMORY.md を読んでも、書き直す前か後のどちらかの全体が見える。
+// 見えるかは OS の rename の性質なので、OS の FS で回す。
 func TestRun_索引の書き直しの途中を見せない(t *testing.T) {
 	var filler strings.Builder
 	for i := range 200000 {
@@ -369,7 +371,7 @@ func TestRun_索引の書き直しの途中を見せない(t *testing.T) {
 	for range 30 {
 		put(index, oldIndex)
 		put(filepath.Join(mem, "a.md"), "body")
-		if _, err := Run(Opts{MemoryDir: mem, Names: []string{"a"}}); err != nil {
+		if _, err := Run(Opts{FS: statefs.OS(), MemoryDir: mem, Names: []string{"a"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -404,17 +406,12 @@ func TestRun_絶対パスとcanonical_nameのprojectで同じmemoryを引く(t *
 			}
 			return c
 		}, abs)
-		claudeDir := t.TempDir()
-		mem := filepath.Join(claudeDir, "projects", canonical, "memory")
-		if err := os.MkdirAll(mem, 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(mem, "v.md"), []byte("body"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		fsys, claudeDir := statefsmem.New(), "/claude"
+		mem := fillMemoryDir(t, fsys, filepath.Join(claudeDir, "projects", canonical, "memory"), "",
+			map[string]string{"v.md": "body"})
 		want := []string{filepath.Join(mem, "v.md")}
 		for _, project := range []string{abs, canonical} {
-			res, err := Run(Opts{ClaudeDir: claudeDir, Project: project, Names: []string{"v"}, DryRun: true})
+			res, err := Run(Opts{FS: fsys, ClaudeDir: claudeDir, Project: project, Names: []string{"v"}, DryRun: true})
 			if err != nil || !slices.Equal(res.Paths, want) {
 				t.Fatalf("seed=%d project=%q: Paths = %v, %v (want %v)", seed, project, res.Paths, err, want)
 			}
@@ -431,17 +428,12 @@ func TestRun_projectが何でもprojectsの外を消さない(t *testing.T) {
 		{"-/p/../../../victim", filepath.Join("l2", "claude", "victim")},
 	}
 	for _, c := range cases {
-		root := t.TempDir()
+		fsys, root := statefsmem.New(), "/root"
 		claudeDir := filepath.Join(root, "l1", "l2", "claude")
 		victim := filepath.Join(root, "l1", c.victim, "memory", "v.md")
-		if err := os.MkdirAll(filepath.Dir(victim), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(victim, []byte("body"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		_, _ = Run(Opts{ClaudeDir: claudeDir, Project: c.project, Names: []string{"v"}})
-		if _, err := os.Stat(victim); err != nil {
+		fillMemoryDir(t, fsys, filepath.Dir(victim), "", map[string]string{"v.md": "body"})
+		_, _ = Run(Opts{FS: fsys, ClaudeDir: claudeDir, Project: c.project, Names: []string{"v"}})
+		if _, err := fsys.Stat(victim); err != nil {
 			t.Fatalf("project=%q: projects の外の %s が消えた: %v", c.project, victim, err)
 		}
 	}

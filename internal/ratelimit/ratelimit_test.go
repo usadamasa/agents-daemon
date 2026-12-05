@@ -7,6 +7,10 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // TestNew_ディレクトリ名が固定されている は protocol の固定。setup skill の確認手順と
@@ -21,7 +25,7 @@ func TestWrite(t *testing.T) {
 	observedAt := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
 
 	t.Run("seven_day があれば付け、ファイルの並びは five_hour、seven_day、observed_at、session_id", func(t *testing.T) {
-		s := New(t.TempDir())
+		s := memStore()
 		err := s.Write("sess-1", observedAt,
 			&Window{UsedPercentage: 15, ResetsAt: time.Unix(1786851000, 0)},
 			&Window{UsedPercentage: 10, ResetsAt: time.Unix(1787025600, 0)})
@@ -31,55 +35,54 @@ func TestWrite(t *testing.T) {
 		want := `{"five_hour":{"used_percentage":15,"resets_at":1786851000},` +
 			`"seven_day":{"used_percentage":10,"resets_at":1787025600},` +
 			`"observed_at":` + itoa(observedAt.Unix()) + `,"session_id":"sess-1"}` + "\n"
-		if got := readFileString(t, mustPath(t, s, "sess-1")); got != want {
+		if got := readFileString(t, s, mustPath(t, s, "sess-1")); got != want {
 			t.Errorf("rate-limits file = %q, want %q", got, want)
 		}
 	})
 
 	t.Run("seven_day が nil なら付けない", func(t *testing.T) {
-		s := New(t.TempDir())
+		s := memStore()
 		if err := s.Write("sess-1", observedAt, &Window{ResetsAt: time.Unix(1786851000, 0)}, nil); err != nil {
 			t.Fatalf("Write() error = %v", err)
 		}
 		want := `{"five_hour":{"used_percentage":0,"resets_at":1786851000},` +
 			`"observed_at":` + itoa(observedAt.Unix()) + `,"session_id":"sess-1"}` + "\n"
-		if got := readFileString(t, mustPath(t, s, "sess-1")); got != want {
+		if got := readFileString(t, s, mustPath(t, s, "sess-1")); got != want {
 			t.Errorf("rate-limits file = %q, want %q", got, want)
 		}
 	})
 
 	t.Run("five_hour が nil なら付けず、seven_day だけで書ける", func(t *testing.T) {
 		// 5 時間ウィンドウの無いプラン (Ultra) では seven_day だけが届く (#338)
-		s := New(t.TempDir())
+		s := memStore()
 		if err := s.Write("sess-1", observedAt, nil, &Window{UsedPercentage: 47, ResetsAt: time.Unix(1788235200, 0)}); err != nil {
 			t.Fatalf("Write() error = %v", err)
 		}
 		want := `{"seven_day":{"used_percentage":47,"resets_at":1788235200},` +
 			`"observed_at":` + itoa(observedAt.Unix()) + `,"session_id":"sess-1"}` + "\n"
-		if got := readFileString(t, mustPath(t, s, "sess-1")); got != want {
+		if got := readFileString(t, s, mustPath(t, s, "sess-1")); got != want {
 			t.Errorf("rate-limits file = %q, want %q", got, want)
 		}
 	})
 
 	t.Run("ウィンドウが 1 つも無ければエラーで何も書かない", func(t *testing.T) {
-		s := New(t.TempDir())
+		s := memStore()
 		if err := s.Write("sess-1", observedAt, nil, nil); err == nil {
 			t.Error("Write(nil, nil) がエラーを返さなかった")
 		}
-		if _, err := os.Stat(s.Dir); !os.IsNotExist(err) {
+		if _, err := s.FS.Stat(s.Dir); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("rate-limits/ が作られている: %v", err)
 		}
 	})
 
 	t.Run("session ID が空か不正ならエラーで何も書かない", func(t *testing.T) {
-		root := t.TempDir()
-		s := New(root)
+		s := memStore()
 		for _, id := range []string{"", "../../etc/passwd"} {
 			if err := s.Write(id, observedAt, &Window{ResetsAt: time.Unix(1786851000, 0)}, nil); err == nil {
 				t.Errorf("Write(%q) がエラーを返さなかった", id)
 			}
 		}
-		if _, err := os.Stat(s.Dir); !os.IsNotExist(err) {
+		if _, err := s.FS.Stat(s.Dir); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("rate-limits/ が作られている: %v", err)
 		}
 	})
@@ -87,8 +90,8 @@ func TestWrite(t *testing.T) {
 
 func TestLoad(t *testing.T) {
 	t.Run("正常系: five_hour と observed_at を domain の型へ読む", func(t *testing.T) {
-		s := New(t.TempDir())
-		writeFile(t, mustPath(t, s, "sess-1"), `{
+		s := memStore()
+		writeFile(t, s, mustPath(t, s, "sess-1"), `{
 			"five_hour": {"used_percentage": 14.000000000000002, "resets_at": 1786851000},
 			"seven_day": {"used_percentage": 10, "resets_at": 1787025600},
 			"observed_at": 1786834771,
@@ -126,8 +129,8 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("seven_day だけの JSON は HasFiveHour() が false で seven_day を読む", func(t *testing.T) {
-		s := New(t.TempDir())
-		writeFile(t, mustPath(t, s, "sess-1"), `{
+		s := memStore()
+		writeFile(t, s, mustPath(t, s, "sess-1"), `{
 			"seven_day": {"used_percentage": 47, "resets_at": 1788235200},
 			"observed_at": 1787818203,
 			"session_id": "sess-1"
@@ -155,8 +158,8 @@ func TestLoad(t *testing.T) {
 		// 5 時間ウィンドウが切り替わる瞬間、Claude Code は five_hour を null で渡す
 		// (実機で 2026-08-27T18:10:01Z に観測)。null は Go では 0 に読まれるため、
 		// これを「使用率 0% / resets_at が epoch 0」と解釈してはいけない。
-		s := New(t.TempDir())
-		writeFile(t, mustPath(t, s, "sess-1"), `{
+		s := memStore()
+		writeFile(t, s, mustPath(t, s, "sess-1"), `{
 			"five_hour": {"used_percentage": null, "resets_at": null},
 			"seven_day": {"used_percentage": 47, "resets_at": 1788235200},
 			"observed_at": 1787818203,
@@ -173,8 +176,8 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("使用率 0%% でも resets_at があれば有効", func(t *testing.T) {
-		s := New(t.TempDir())
-		writeFile(t, mustPath(t, s, "sess-1"), `{
+		s := memStore()
+		writeFile(t, s, mustPath(t, s, "sess-1"), `{
 			"five_hour": {"used_percentage": 0, "resets_at": 1786851000},
 			"observed_at": 1786834771
 		}`)
@@ -189,7 +192,7 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("ファイルが無いのは正常系 (nil, nil)", func(t *testing.T) {
-		s := New(t.TempDir())
+		s := memStore()
 		state, err := s.Load("missing")
 		if err != nil {
 			t.Fatalf("Load() error = %v, want nil", err)
@@ -200,7 +203,7 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("session ID が空なら判断材料無しとして (nil, nil)", func(t *testing.T) {
-		s := New(t.TempDir())
+		s := memStore()
 		state, err := s.Load("")
 		if err != nil || state != nil {
 			t.Errorf("Load(\"\") = %+v, %v, want nil, nil", state, err)
@@ -208,8 +211,8 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("壊れた JSON は不在と区別してエラーにする", func(t *testing.T) {
-		s := New(t.TempDir())
-		writeFile(t, mustPath(t, s, "sess-1"), `{"five_hour": {`)
+		s := memStore()
+		writeFile(t, s, mustPath(t, s, "sess-1"), `{"five_hour": {`)
 
 		state, err := s.Load("sess-1")
 		if err == nil {
@@ -244,19 +247,24 @@ func mustPath(t *testing.T, s Store, sessionID string) string {
 	return path
 }
 
-func writeFile(t *testing.T, path, content string) {
+// memStore はメモリ上の FS の /state に置いた Store を返す。
+func memStore() Store {
+	return NewFS(statefsmem.New(), "/state")
+}
+
+func writeFile(t *testing.T, s Store, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	if err := s.FS.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := afero.WriteFile(s.FS, path, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 }
 
-func readFileString(t *testing.T, path string) string {
+func readFileString(t *testing.T, s Store, path string) string {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := afero.ReadFile(s.FS, path)
 	if err != nil {
 		t.Fatalf("ReadFile(%s) error = %v", path, err)
 	}

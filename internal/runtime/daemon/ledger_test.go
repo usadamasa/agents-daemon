@@ -3,16 +3,15 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/edge"
-	"github.com/usadamasa/agents-daemon/internal/ledger"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer/multiplexerfake"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // tick は見えたセッションを台帳に書き (名前は Claude Code のセッションの登録簿、ListAgents の名前)、同じ tick で
@@ -27,12 +26,12 @@ func TestDaemonRuntimeTick_recordsSessionsAndBinds(t *testing.T) {
 	r, statusPath := newTestRuntime(t, client, now)
 	dir := filepath.Dir(statusPath)
 	r.attachStateDir(dir)
-	config := t.TempDir()
+	config := filepath.Join(dir, "claude-config")
 	r.attachClaudeConfigDir(config)
-	writeContextSidecar(t, r.store.Context.Dir, "S1", map[string]any{"session_name": "w の題"})
-	writeClaudeSession(t, config, 4242, map[string]any{"sessionId": "S1", "name": "peer", "nameSource": "derived"})
+	writeContextSidecar(t, r, "S1", map[string]any{"session_name": "w の題"})
+	writeClaudeSession(t, r, config, 4242, map[string]any{"sessionId": "S1", "name": "peer", "nameSource": "derived"})
 
-	e := edge.New(dir)
+	e := r.edges
 	if _, err := e.Add(edge.Endpoint{Ref: "issue:o/r#1", CWD: "/w"}, edge.Endpoint{Ref: "session:peer", CWD: "/w"}, "", now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +46,7 @@ func TestDaemonRuntimeTick_recordsSessionsAndBinds(t *testing.T) {
 		t.Fatalf("tick() error = %v", err)
 	}
 
-	list, err := ledger.New(dir).List()
+	list, err := r.sessions.List()
 	if err != nil || len(list) != 1 {
 		t.Fatalf("台帳 = %+v, %v", list, err)
 	}
@@ -68,11 +67,11 @@ func TestDaemonRuntimeTick_recordsSessionsAndBinds(t *testing.T) {
 	}
 }
 
-// writeClaudeSession は Claude Code のセッションの登録簿 (<config>/sessions/<pid>.json) を 1 つ書く。
-func writeClaudeSession(t *testing.T, config string, pid int, fields map[string]any) {
+// writeClaudeSession は Claude Code のセッションの登録簿 (<config>/sessions/<pid>.json) を r.fs に 1 つ書く。
+func writeClaudeSession(t *testing.T, r *daemonRuntime, config string, pid int, fields map[string]any) {
 	t.Helper()
 	dir := filepath.Join(config, "sessions")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := r.fs.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	fields["pid"] = pid
@@ -80,7 +79,7 @@ func writeClaudeSession(t *testing.T, config string, pid int, fields map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(pid)+".json"), raw, 0o644); err != nil {
+	if err := statefsmem.WriteFile(r.fs, filepath.Join(dir, strconv.Itoa(pid)+".json"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

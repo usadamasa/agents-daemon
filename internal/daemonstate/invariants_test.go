@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 const lockSeeds = 50
@@ -78,18 +80,19 @@ func TestSessionExited_nilは今のdaemonが後に書いたstatusにpaneが無�
 	const target = "s-target"
 	for seed := range exitedSeeds {
 		r := rand.New(rand.NewPCG(uint64(seed), 40)) // #nosec G115 -- seed は非負
-		p := apppath.New(t.TempDir(), "", "")
+		fsys := statefsmem.New()
+		p := apppath.New("/home", "/state", "")
 
 		// PID ファイル: 無い、壊れている、終了した process、このテストの process (動いている daemon の役)。
 		// 境目の組み合わせを十分に引けるよう、動いている daemon と今の daemon の status.json は半分の確率で選ぶ。
 		pidKind := []int{0, 1, 2, 3, 3, 3}[r.IntN(6)]
 		switch pidKind {
 		case 1:
-			writeTestFile(t, p.PIDFile(), "not-a-pid\n")
+			writeTestFile(t, fsys, p.PIDFile(), "not-a-pid\n")
 		case 2:
-			writeTestFile(t, p.PIDFile(), strconv.Itoa(dead)+"\n")
+			writeTestFile(t, fsys, p.PIDFile(), strconv.Itoa(dead)+"\n")
 		case 3:
-			writeTestFile(t, p.PIDFile(), strconv.Itoa(me)+"\n")
+			writeTestFile(t, fsys, p.PIDFile(), strconv.Itoa(me)+"\n")
 		}
 		daemonAlive := pidKind == 3
 
@@ -107,12 +110,12 @@ func TestSessionExited_nilは今のdaemonが後に書いたstatusにpaneが無�
 		}
 		switch snapKind {
 		case 1:
-			writeSnapshotWith(t, p, me, at, panes)
+			writeSnapshotWith(t, fsys, p, me, at, panes)
 		case 2:
-			writeSnapshotWith(t, p, me+100000, at, panes)
+			writeSnapshotWith(t, fsys, p, me+100000, at, panes)
 		}
 
-		err := SessionExited(p, target, after)
+		err := SessionExited(fsys, p, target, after)
 		want := daemonAlive && snapKind == 1 && at.After(after) && !hasTarget
 		if (err == nil) != want {
 			t.Fatalf("seed %d: pid=%d snap=%d at=%s pane の session=%q: SessionExited error = %v, want nil=%v",
@@ -121,13 +124,13 @@ func TestSessionExited_nilは今のdaemonが後に書いたstatusにpaneが無�
 	}
 }
 
-func writeSnapshotWith(t *testing.T, p apppath.Paths, pid int, at time.Time, panes []PaneStatus) {
+func writeSnapshotWith(t *testing.T, fsys statefs.FS, p apppath.Paths, pid int, at time.Time, panes []PaneStatus) {
 	t.Helper()
 	data, err := json.Marshal(StatusSnapshot{PID: pid, UpdatedAt: at, Panes: panes})
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, p.StatusFile(), string(data))
+	writeTestFile(t, fsys, p.StatusFile(), string(data))
 }
 
 // Stop が SIGTERM を送るのは daemon (lock を持つ process) だけ。PID ファイルに残った pid が daemon でない別の process に
@@ -146,7 +149,7 @@ func TestStop_daemonでないprocessへsignalを送らない(t *testing.T) {
 		<-exited
 	})
 	// lock は誰も持っていない (daemon は居ない)。PID ファイルだけが別の process の pid を指す。
-	if err := WritePIDFile(p.PIDFile(), cmd.Process.Pid); err != nil {
+	if err := WritePIDFile(statefs.OS(), p.PIDFile(), cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
 

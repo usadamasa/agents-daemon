@@ -1,29 +1,39 @@
 package tasklog
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
 )
 
-func setMtime(t *testing.T, path string, mtime time.Time) {
+func setMtime(t *testing.T, s Store, path string, mtime time.Time) {
 	t.Helper()
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
+	if err := s.FS.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeFile(t *testing.T, s Store, path, data string) {
+	t.Helper()
+	if err := afero.WriteFile(s.FS, path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestPrune(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta", "task-update-in-progress", "task-update-completed")
 	dir := filepath.Join(s.Dir, fixtureSession)
 	now := time.Now()
 
 	// alpha (完了) は 1 日を過ぎ、beta (未完了) は 1 日を過ぎたが 1 週間は経っていない。
-	setMtime(t, filepath.Join(dir, "1.json"), now.Add(-25*time.Hour))
-	setMtime(t, filepath.Join(dir, "2.json"), now.Add(-25*time.Hour))
+	setMtime(t, s, filepath.Join(dir, "1.json"), now.Add(-25*time.Hour))
+	setMtime(t, s, filepath.Join(dir, "2.json"), now.Add(-25*time.Hour))
 	removed, err := s.Prune(now, nil, nil)
 	if err != nil || removed != 1 {
 		t.Fatalf("Prune() = %d, %v, want 1 件 (完了したタスクだけ)", removed, err)
@@ -33,23 +43,23 @@ func TestPrune(t *testing.T) {
 	}
 
 	// 1 週間更新されなかった未完了のタスクも消え、空になったセッションのディレクトリも消える。
-	setMtime(t, filepath.Join(dir, "2.json"), now.Add(-8*24*time.Hour))
+	setMtime(t, s, filepath.Join(dir, "2.json"), now.Add(-8*24*time.Hour))
 	if removed, err := s.Prune(now, nil, nil); err != nil || removed != 1 {
 		t.Fatalf("Prune() = %d, %v, want 1 件", removed, err)
 	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+	if _, err := s.FS.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("空のセッションのディレクトリが残っている: %v", err)
 	}
 }
 
 // keepCompleted が true のセッションの完了タスクは、Retention を過ぎても消さない。未完了のタスクは消す。
 func TestPrune_keepCompleted(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta", "task-update-in-progress", "task-update-completed")
 	dir := filepath.Join(s.Dir, fixtureSession)
 	now := time.Now()
-	setMtime(t, filepath.Join(dir, "1.json"), now.Add(-8*24*time.Hour))
-	setMtime(t, filepath.Join(dir, "2.json"), now.Add(-8*24*time.Hour))
+	setMtime(t, s, filepath.Join(dir, "1.json"), now.Add(-8*24*time.Hour))
+	setMtime(t, s, filepath.Join(dir, "2.json"), now.Add(-8*24*time.Hour))
 
 	var asked []string
 	keep := func(sessionID string) bool {
@@ -75,16 +85,14 @@ func TestPrune_keepCompleted(t *testing.T) {
 // endpoint が true を返す完了タスク (辺の端点) は CompletedRetention では消さず、Retention で消す (#502)。
 // 端点でない完了タスクは今までどおり CompletedRetention で消す。
 func TestPrune_edgeEndpoint(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta", "task-update-in-progress", "task-update-completed")
 	dir := filepath.Join(s.Dir, fixtureSession)
 	// 2 (beta) も完了にして、端点の 1 と端点でない 2 を並べる。
-	if err := os.WriteFile(filepath.Join(dir, "2.json"), []byte(`{"id":"2","session_id":"`+fixtureSession+`","status":"completed"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, s, filepath.Join(dir, "2.json"), `{"id":"2","session_id":"`+fixtureSession+`","status":"completed"}`)
 	now := time.Now()
-	setMtime(t, filepath.Join(dir, "1.json"), now.Add(-25*time.Hour))
-	setMtime(t, filepath.Join(dir, "2.json"), now.Add(-25*time.Hour))
+	setMtime(t, s, filepath.Join(dir, "1.json"), now.Add(-25*time.Hour))
+	setMtime(t, s, filepath.Join(dir, "2.json"), now.Add(-25*time.Hour))
 
 	var asked [][2]string
 	endpoint := func(sessionID, taskID string) bool {
@@ -102,7 +110,7 @@ func TestPrune_edgeEndpoint(t *testing.T) {
 	}
 
 	// 端点でも Retention を過ぎれば消える。
-	setMtime(t, filepath.Join(dir, "1.json"), now.Add(-Retention-time.Hour))
+	setMtime(t, s, filepath.Join(dir, "1.json"), now.Add(-Retention-time.Hour))
 	if removed, err := s.Prune(now, nil, endpoint); err != nil || removed != 1 {
 		t.Fatalf("Prune() = %d, %v, want 1 件 (Retention を過ぎた端点)", removed, err)
 	}
@@ -111,32 +119,28 @@ func TestPrune_edgeEndpoint(t *testing.T) {
 // Touch は生きているセッションの未完了のタスクと TodoWrite のリストの mtime を進める。完了したタスクは進めず、
 // CompletedRetention で消えるままにする。ほかのセッションは触らない。
 func TestTouch(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	ingest(t, s, "task-create-alpha", "task-create-beta", "task-update-in-progress", "task-update-completed")
 	dir := filepath.Join(s.Dir, fixtureSession)
 	other := filepath.Join(s.Dir, "other", "1.json")
-	if err := os.MkdirAll(filepath.Dir(other), 0o750); err != nil {
+	if err := s.FS.MkdirAll(filepath.Dir(other), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(other, []byte(`{"id":"1","status":"pending"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, s, other, `{"id":"1","status":"pending"}`)
 	todos := filepath.Join(dir, todosFile)
-	if err := os.WriteFile(todos, []byte(`{"session_id":"x","todos":[]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, s, todos, `{"session_id":"x","todos":[]}`)
 	now := time.Now().Truncate(time.Second)
 	old := now.Add(-8 * 24 * time.Hour)
 	completed, pending := filepath.Join(dir, "1.json"), filepath.Join(dir, "2.json")
 	for _, p := range []string{completed, pending, todos, other} {
-		setMtime(t, p, old)
+		setMtime(t, s, p, old)
 	}
 
 	if err := s.Touch([]string{fixtureSession, "no-record"}, now); err != nil {
 		t.Fatalf("Touch() = %v", err)
 	}
 	for path, want := range map[string]time.Time{pending: now, todos: now, completed: old, other: old} {
-		info, err := os.Stat(path)
+		info, err := s.FS.Stat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +151,7 @@ func TestTouch(t *testing.T) {
 }
 
 func TestTouch_invalidSessionID(t *testing.T) {
-	if err := New(t.TempDir()).Touch([]string{"../x"}, time.Now()); err == nil {
+	if err := memStore().Touch([]string{"../x"}, time.Now()); err == nil {
 		t.Error("ファイル名に使えない ID はエラーになる")
 	}
 	if err := (Store{}).Touch([]string{"a"}, time.Now()); err != nil {
@@ -156,7 +160,7 @@ func TestTouch_invalidSessionID(t *testing.T) {
 }
 
 func TestPrune_nothingYet(t *testing.T) {
-	if removed, err := New(t.TempDir()).Prune(time.Now(), nil, nil); err != nil || removed != 0 {
+	if removed, err := memStore().Prune(time.Now(), nil, nil); err != nil || removed != 0 {
 		t.Errorf("Prune() = %d, %v, want 0, nil", removed, err)
 	}
 }

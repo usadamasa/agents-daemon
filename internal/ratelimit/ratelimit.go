@@ -16,7 +16,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Retention は利用上限 state を残す期間。daemon は判定に読まず、doctor が statusline の配線の確認に
@@ -28,12 +31,18 @@ const Retention = 24 * time.Hour
 // 読み込みは「まだ何も無い」として振る舞う (state を持たない呼び出し元のテストが
 // そのまま書けるようにするため)。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "rate-limits")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "rate-limits")}
 }
 
 // windowFile は 1 つの利用上限ウィンドウの生の形。
@@ -125,7 +134,7 @@ func (s Store) Write(sessionID string, observedAt time.Time, fiveHour, sevenDay 
 		ObservedAt: observedAt.Unix(),
 		SessionID:  sessionID,
 	}
-	return statefile.WriteJSONAtomic(path, ".rate-limits.*", out)
+	return statefile.WriteJSONAtomic(s.FS, path, ".rate-limits.*", out)
 }
 
 // Load は sessionID に対応する利用上限 state を読み込む。
@@ -138,14 +147,14 @@ func (s Store) Load(sessionID string) (*State, error) {
 	if err != nil || path == "" {
 		return nil, err
 	}
-	return readState(path)
+	return readState(s.FS, path)
 }
 
 // readState は path から利用上限 state を読み込む。
 // ファイルが存在しない場合は正常系として (nil, nil)、JSON が壊れている場合は
 // それと区別してエラーを返す。
-func readState(path string) (*State, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- 呼び出し元が session ID を検証済みのパスを渡す
+func readState(fsys statefs.FS, path string) (*State, error) {
+	data, err := afero.ReadFile(fsys, path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil

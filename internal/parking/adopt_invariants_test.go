@@ -22,6 +22,8 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
@@ -54,7 +56,10 @@ var worldActionNames = map[worldAction]string{
 
 // adoptWorld はテストが持つ世界の状態。mu は世界の手と、mod が Adopt の判定の直後に live を見るのを直列にする。
 type adoptWorld struct {
-	mu    sync.Mutex
+	mu sync.Mutex
+	// fs は state (PID ファイル、status.json、記録、メモ) を置くメモリ上の FS。daemon の生死は pid で見るので、
+	// 動いている daemon の役はこのテストプロセスの pid が担う。
+	fs    statefs.FS
 	paths apppath.Paths
 	tasks tasklog.Store
 	// work なら、記録はタスクではなく作業の記録 (works) で、Adopt の代わりに AdoptWork を押す。
@@ -73,7 +78,7 @@ func (w *adoptWorld) tick() time.Time {
 }
 
 func (w *adoptWorld) writePID(pid int) error {
-	return statefile.WriteFileAtomic(w.paths.PIDFile(), ".daemon.pid.*", []byte(fmt.Sprintf("%d\n", pid)))
+	return statefile.WriteFileAtomic(w.fs, w.paths.PIDFile(), ".daemon.pid.*", []byte(fmt.Sprintf("%d\n", pid)))
 }
 
 // writeStatus は status.json を書く。withPane なら終了していないセッションの pane を載せる。
@@ -82,20 +87,20 @@ func (w *adoptWorld) writeStatus(pid int, at time.Time, withPane bool) error {
 	if withPane {
 		snap.Panes = append(snap.Panes, daemonstate.PaneStatus{PaneID: "block:b1", SessionID: deadSession, CWD: w.cwd})
 	}
-	return statefile.WriteJSONAtomic(w.paths.StatusFile(), ".status.json.*", snap)
+	return statefile.WriteJSONAtomic(w.fs, w.paths.StatusFile(), ".status.json.*", snap)
 }
 
 func (w *adoptWorld) writeRecord(at time.Time) error {
 	if w.work {
 		rec := worklog.Record{SessionID: deadSession, CWD: w.cwd, Repo: w.cwd, Subject: "README を直す", Origin: worklog.OriginPrompt, Turns: 1, StartedAt: w.t0, UpdatedAt: at}
-		return statefile.WriteJSONAtomic(filepath.Join(w.works.Dir, deadSession+".json"), ".work.*", rec)
+		return statefile.WriteJSONAtomic(w.fs, filepath.Join(w.works.Dir, deadSession+".json"), ".work.*", rec)
 	}
 	dir := filepath.Join(w.tasks.Dir, deadSession)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := w.fs.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	t := record.Task{ID: deadTask, Subject: "README を直す", Status: "in_progress", SessionID: deadSession, CWD: w.cwd, Repo: w.cwd, UpdatedAt: at}
-	return statefile.WriteJSONAtomic(filepath.Join(dir, deadTask+".json"), ".task.*", t)
+	return statefile.WriteJSONAtomic(w.fs, filepath.Join(dir, deadTask+".json"), ".task.*", t)
 }
 
 // apply は世界の 1 手を進める。
@@ -109,7 +114,7 @@ func (w *adoptWorld) apply(a worldAction) error {
 	case actTick:
 		return w.writeStatus(os.Getpid(), w.tick(), w.live)
 	case actStop:
-		err := os.Remove(w.paths.PIDFile())
+		err := w.fs.Remove(w.paths.PIDFile())
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -180,7 +185,7 @@ func runAdoptTraces(t *testing.T, work bool) {
 	for seed := range adoptTraces {
 		r := rand.New(rand.NewPCG(uint64(seed), 3)) // #nosec G115 -- seed は非負
 		w := newAdoptWorld(t, r, work)
-		store := parking.New(w.paths.StateDir())
+		store := parking.NewFS(w.fs, w.paths.StateDir())
 		actions := make([]worldAction, 4+r.IntN(8))
 		for i := range actions {
 			actions[i] = worldAction(r.IntN(int(worldActions)))
@@ -253,13 +258,10 @@ func runAdoptTraces(t *testing.T, work bool) {
 // Adopt はこれを「終了した」と読んではいけない。
 func newAdoptWorld(t *testing.T, r *rand.Rand, work bool) *adoptWorld {
 	t.Helper()
-	root := t.TempDir()
-	paths := apppath.New(root, filepath.Join(root, "state"), filepath.Join(root, "config"))
-	w := &adoptWorld{paths: paths, tasks: tasklog.New(paths.StateDir()), work: work, works: worklog.New(paths.StateDir()), cwd: filepath.Join(root, "repo"), live: true, t0: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
-	if err := os.MkdirAll(filepath.Join(paths.StateDir()), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(w.cwd, 0o750); err != nil {
+	fsys := statefsmem.New()
+	paths := apppath.New("/home", "/state", "/config")
+	w := &adoptWorld{fs: fsys, paths: paths, tasks: tasklog.NewFS(fsys, paths.StateDir()), work: work, works: worklog.NewFS(fsys, paths.StateDir()), cwd: "/repo", live: true, t0: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
+	if err := fsys.MkdirAll(paths.StateDir(), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.writePID(os.Getpid()); err != nil {
@@ -285,7 +287,7 @@ func newAdoptWorld(t *testing.T, r *rand.Rand, work bool) *adoptWorld {
 // exited は Adopt に渡す「終了したと確かめる」の中身。実物の daemonstate.SessionExited を呼び、通した直後にセッションがまだ生きていれば
 // LiveTaskKept の破れとして記録する。セッションは終了したら戻らないので、通した後に生きているなら判定の時点でも生きていた。
 func (w *adoptWorld) exited(failures chan<- string, mod int, sessionID string, after time.Time) error {
-	err := daemonstate.SessionExited(w.paths, sessionID, after)
+	err := daemonstate.SessionExited(w.fs, w.paths, sessionID, after)
 	if err != nil {
 		return err
 	}

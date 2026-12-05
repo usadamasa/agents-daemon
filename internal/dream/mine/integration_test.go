@@ -9,6 +9,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // TestIntegration_DailyStandupFixture は 5 件の feedback memory + 1 skill (daily-standup)
@@ -118,7 +119,7 @@ Slack 投稿は明確なアクション/タスクのみ｡つぶやきは除外�
 	}
 
 	// 4. Mine 実行 (main を直接叩けないので internal 関数を組み立てる)
-	sessions, err := record.LoadForProject(harvestDir, "-fixture-workspace")
+	sessions, err := record.LoadForProject(statefs.OS(), harvestDir, "-fixture-workspace")
 	if err != nil {
 		t.Fatalf("LoadForProject: %v", err)
 	}
@@ -139,7 +140,7 @@ Slack 投稿は明確なアクション/タスクのみ｡つぶやきは除外�
 		t.Fatal("daily-standup skill not loaded")
 	}
 
-	mems, err := corpus.LoadMemories(memDir)
+	mems, err := corpus.LoadMemories(statefs.OS(), memDir)
 	if err != nil {
 		t.Fatalf("LoadMemories: %v", err)
 	}
@@ -178,7 +179,7 @@ Slack 投稿は明確なアクション/タスクのみ｡つぶやきは除外�
 
 	// 6. jsonl 出力ラウンドトリップ
 	outFile := filepath.Join(fixDir, "candidates.jsonl")
-	if err := candidates.Write(outFile, cands); err != nil {
+	if err := candidates.Write(statefs.OS(), outFile, cands); err != nil {
 		t.Fatal(err)
 	}
 	stat, err := os.Stat(outFile)

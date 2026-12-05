@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // initRepo は空リポジトリを 1 コミット済みで作る (branch 検証の前提)。
@@ -95,11 +96,11 @@ func TestRun_ListAgentsの名前は登録簿の自分のsession_idから引く(t
 	me := os.Getpid()
 	run := func(t *testing.T, claudeDir, columns string) string {
 		t.Helper()
-		home := t.TempDir()
+		home := "/home"
 		p := apppath.New(home, filepath.Join(home, "state"), "")
 		env := map[string]string{"COLUMNS": columns, "HOME": home}
 		stdin := statuslineJSON(t, map[string]any{"model": map[string]any{"display_name": "Opus"}, "session_id": "sess-me"})
-		out, err := Run(strings.NewReader(string(stdin)), p, claudeDir, func(k string) string { return env[k] }, renderNow)
+		out, err := Run(strings.NewReader(string(stdin)), statefsmem.New(), p, claudeDir, func(k string) string { return env[k] }, renderNow)
 		if err != nil {
 			t.Fatal(err)
 		}

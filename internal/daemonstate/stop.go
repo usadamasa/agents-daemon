@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // StopTimeout は SIGTERM 送信後、daemon の終了を待つ最大時間。
@@ -46,7 +47,7 @@ func Stop(p apppath.Paths, timeout time.Duration) (StopResult, error) {
 	for {
 		lock, err := AcquireLock(LockFile(p))
 		if err == nil {
-			err = removePIDFile(p.PIDFile())
+			err = removePIDFile(statefs.OS(), p.PIDFile())
 			_ = lock.Close()
 			return res, err
 		}
@@ -80,7 +81,7 @@ func daemonPID(p apppath.Paths) (pid int, started time.Time, ok bool) {
 	if err != nil {
 		return 0, time.Time{}, false
 	}
-	pid, err = ReadPIDFile(p.PIDFile())
+	pid, err = ReadPIDFile(statefs.OS(), p.PIDFile())
 	if err != nil || pid == 0 || !PIDAlive(pid) {
 		return 0, time.Time{}, false
 	}

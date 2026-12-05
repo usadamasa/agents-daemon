@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // Prune が消すのは harvest、candidates、replays、verdicts の直下の通常ファイルのうち、mtime が保持期間より
@@ -20,7 +23,11 @@ func TestPrune_保持期間を過ぎた4つの置き場の直下のファイル�
 	ages := []time.Duration{time.Hour, 89 * 24 * time.Hour, 91 * 24 * time.Hour, 400 * 24 * time.Hour}
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
-		root := t.TempDir()
+		fsys := statefsmem.New()
+		root := "/dream"
+		if err := fsys.MkdirAll(root, 0o750); err != nil {
+			t.Fatal(err)
+		}
 		var wantGone []string
 		for i := range 1 + r.IntN(12) {
 			dir := dirs[r.IntN(len(dirs))]
@@ -29,7 +36,7 @@ func TestPrune_保持期間を過ぎた4つの置き場の直下のファイル�
 				name = "harvest-state.json"
 			}
 			age := ages[r.IntN(len(ages))]
-			path := writeAged(t, filepath.Join(root, dir), name, now, age)
+			path := writeAged(t, fsys, filepath.Join(root, dir), name, now, age)
 			if slices.Contains([]string{"harvest", "candidates", "replays", "verdicts"}, dir) && age > 90*24*time.Hour {
 				wantGone = append(wantGone, path)
 			}
@@ -37,18 +44,19 @@ func TestPrune_保持期間を過ぎた4つの置き場の直下のファイル�
 		// 古い空のサブディレクトリも置く。
 		if r.IntN(2) == 0 {
 			sub := filepath.Join(root, "replays", "empty")
-			if err := os.MkdirAll(sub, 0o750); err != nil {
+			if err := fsys.MkdirAll(sub, 0o750); err != nil {
 				t.Fatal(err)
 			}
 			old := now.Add(-400 * 24 * time.Hour)
-			if err := os.Chtimes(sub, old, old); err != nil {
+			if err := fsys.Chtimes(sub, old, old); err != nil {
 				t.Fatal(err)
 			}
 		}
 		before := map[string]bool{}
+		// FS の根から全体を見るので、root の外で消えたものも拾う。
 		walk := func() map[string]bool {
 			out := map[string]bool{}
-			if err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+			if err := afero.Walk(fsys, "/", func(p string, _ fs.FileInfo, err error) error {
 				out[p] = true
 				return err
 			}); err != nil {
@@ -59,7 +67,7 @@ func TestPrune_保持期間を過ぎた4つの置き場の直下のファイル�
 		for p := range walk() {
 			before[p] = true
 		}
-		removed, err := Prune(root, now)
+		removed, err := Prune(fsys, root, now)
 		if err != nil {
 			t.Fatalf("seed=%d: %v", seed, err)
 		}

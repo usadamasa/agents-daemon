@@ -12,33 +12,38 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // 同じ日付のファイルへ並行に Write しても、どの Write の record も失われない。
 func TestWrite_並行のWriteでrecordを失わない(t *testing.T) {
 	for seed := range 30 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
-		dir := t.TempDir()
+		fsys := statefsmem.New()
+		dir := "/state"
 		ts := "2026-07-19T10:00:00+09:00"
-		if _, err := Write(dir, []Record{{SessionID: "existing", TSStart: ts, NMessages: 1}}); err != nil {
+		if _, err := Write(fsys, dir, []Record{{SessionID: "existing", TSStart: ts, NMessages: 1}}); err != nil {
 			t.Fatal(err)
 		}
 		writers := 2 + r.IntN(7)
 		var wg sync.WaitGroup
 		for i := range writers {
 			wg.Go(func() {
-				if _, err := Write(dir, []Record{{SessionID: fmt.Sprintf("w%d", i), TSStart: ts, NMessages: 1}}); err != nil {
+				if _, err := Write(fsys, dir, []Record{{SessionID: fmt.Sprintf("w%d", i), TSStart: ts, NMessages: 1}}); err != nil {
 					t.Error(err)
 				}
 			})
 		}
 		wg.Wait()
-		files, err := filepath.Glob(filepath.Join(dir, "harvest", "*.jsonl"))
+		files, err := afero.Glob(fsys, filepath.Join(dir, "harvest", "*.jsonl"))
 		if err != nil || len(files) != 1 {
 			t.Fatalf("seed=%d: harvest のファイル = %v, %v", seed, files, err)
 		}
 		got := map[string]bool{}
-		for _, rec := range readAllRecords(t, files[0]) {
+		for _, rec := range readAllRecords(t, fsys, files[0]) {
 			got[rec.SessionID] = true
 		}
 		want := []string{"existing"}
@@ -81,7 +86,8 @@ func TestWrite_来ないsession_idの既存のrecordは残る(t *testing.T) {
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 2)) // #nosec G115 -- seed は非負
 		pool := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
-		dir := t.TempDir()
+		fsys := statefsmem.New()
+		dir := "/state"
 		existing := map[string]Record{}
 		for _, rec := range randomRecords(r, pool, 1+r.IntN(6), "old") {
 			existing[rec.SessionID] = rec
@@ -90,11 +96,11 @@ func TestWrite_来ないsession_idの既存のrecordは残る(t *testing.T) {
 		for _, rec := range existing {
 			first = append(first, rec)
 		}
-		if _, err := Write(dir, first); err != nil {
+		if _, err := Write(fsys, dir, first); err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(dir, "harvest", "2026-07-19.jsonl")
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0) // #nosec G304 -- テストの一時ディレクトリ
+		f, err := fsys.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,11 +109,11 @@ func TestWrite_来ないsession_idの既存のrecordは残る(t *testing.T) {
 		}
 		_ = f.Close()
 		incoming := randomRecords(r, pool, r.IntN(4), "new")
-		if _, err := Write(dir, incoming); err != nil {
+		if _, err := Write(fsys, dir, incoming); err != nil {
 			t.Fatal(err)
 		}
 		// incoming が空なら書き直さず読めない行も残るので、読めない行を飛ばして読む。
-		data, err := os.ReadFile(path) // #nosec G304 -- テストの一時ディレクトリ
+		data, err := afero.ReadFile(fsys, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,14 +173,15 @@ func TestLoadForProject_session_idは一意(t *testing.T) {
 	zones := []*time.Location{time.UTC, time.FixedZone("JST", 9*3600), time.FixedZone("PST", -8*3600)}
 	check := func(t *testing.T, recs []Record, locs []*time.Location) {
 		t.Helper()
-		dir := t.TempDir()
+		fsys := statefsmem.New()
+		dir := "/state"
 		for _, loc := range locs {
 			pinLocal(t, loc)
-			if _, err := Write(dir, recs); err != nil {
+			if _, err := Write(fsys, dir, recs); err != nil {
 				t.Fatal(err)
 			}
 		}
-		got, err := LoadForProject(filepath.Join(dir, "harvest"), "-p")
+		got, err := LoadForProject(fsys, filepath.Join(dir, "harvest"), "-p")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,21 +217,22 @@ func TestWrite_同じsession_idは全ファイルを通して1件(t *testing.T) 
 	zones := []*time.Location{time.UTC, time.FixedZone("JST", 9*3600), time.FixedZone("PST", -8*3600)}
 	check := func(t *testing.T, rec Record, locs []*time.Location) {
 		t.Helper()
-		dir := t.TempDir()
+		fsys := statefsmem.New()
+		dir := "/state"
 		for _, loc := range locs {
 			time.Local = loc
-			if _, err := Write(dir, []Record{rec}); err != nil {
+			if _, err := Write(fsys, dir, []Record{rec}); err != nil {
 				t.Fatal(err)
 			}
 		}
 		time.Local = orig
-		files, err := filepath.Glob(filepath.Join(dir, "harvest", "*.jsonl"))
+		files, err := afero.Glob(fsys, filepath.Join(dir, "harvest", "*.jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		n := 0
 		for _, f := range files {
-			for _, got := range readAllRecords(t, f) {
+			for _, got := range readAllRecords(t, fsys, f) {
 				if got.SessionID == rec.SessionID {
 					n++
 				}

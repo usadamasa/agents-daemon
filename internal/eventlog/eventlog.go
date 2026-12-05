@@ -76,8 +76,8 @@ func Path(stateDir string) string {
 //
 // 並行する CLI の行は、O_APPEND と 1 行を 1 回の write で書くことで混ざらない。日付の境目で別の
 // プロセスが先に退避した後でも、退避前に開いていたプロセスの行は退避したファイルへ入る。それは許す。
-func write(stateDir string, now func() time.Time, event string, fields ...field) {
-	log := applog.NewLogger(Path(stateDir), now)
+func (l Log) write(now func() time.Time, event string, fields ...field) {
+	log := applog.NewLoggerFS(l.FS, Path(l.StateDir), now)
 	defer func() { _ = log.Close() }()
 	log.Logf("%s", format(event, fields))
 }

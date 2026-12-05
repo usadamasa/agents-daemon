@@ -9,6 +9,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 const rotateRounds = 300
@@ -25,9 +30,12 @@ func TestLogger_日付の境目で並行に書いても行を失わない(t *tes
 	for round := range rotateRounds {
 		r := rand.New(rand.NewPCG(uint64(round), uint64(round))) // #nosec G115 -- round は非負
 		writers := 2 + r.IntN(4)
+		// OS の FS で回す。link に負けた Logger が開いたままのファイルへ書いた行は、hard link が実体を共有するので
+		// 退避先に現れる。statefsmem の Link は中身を写すだけで、この性質を確かめられない。
+		fsys := statefs.OS()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "daemon.log")
-		touch(t, path, "old-line\n", yesterday)
+		touch(t, fsys, path, "old-line\n", yesterday)
 
 		var start, done sync.WaitGroup
 		start.Add(1)
@@ -35,7 +43,7 @@ func TestLogger_日付の境目で並行に書いても行を失わない(t *tes
 			done.Add(1)
 			go func() {
 				defer done.Done()
-				log := NewLogger(path, func() time.Time { return today })
+				log := NewLoggerFS(fsys, path, func() time.Time { return today })
 				defer func() { _ = log.Close() }()
 				start.Wait()
 				log.Logf("new-%d", i)
@@ -45,13 +53,13 @@ func TestLogger_日付の境目で並行に書いても行を失わない(t *tes
 		done.Wait()
 
 		var all strings.Builder
-		entries, err := os.ReadDir(dir)
+		entries, err := afero.ReadDir(fsys, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, e := range entries {
 			fmt.Fprintf(&all, "== %s\n", e.Name())
-			all.WriteString(readLog(t, filepath.Join(dir, e.Name())))
+			all.WriteString(readLog(t, fsys, filepath.Join(dir, e.Name())))
 		}
 		want := []string{"old-line"}
 		for i := range writers {
@@ -95,7 +103,11 @@ func TestPruneRotated_古い退避済みのファイルだけを消し消した�
 	ages := []time.Duration{-time.Hour, 0, time.Nanosecond, maxAge - time.Second, maxAge, maxAge + time.Nanosecond, 3 * maxAge}
 	for seed := range uint64(40) {
 		r := rand.New(rand.NewPCG(seed, 2))
-		dir := t.TempDir()
+		fsys := statefsmem.New()
+		dir := logDir
+		if err := fsys.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 		current := filepath.Join(dir, "daemon.log")
 		seen := map[string]bool{}
 		var gone, kept []string
@@ -109,14 +121,14 @@ func TestPruneRotated_古い退避済みのファイルだけを消し消した�
 			mtime := now.Add(-ages[r.IntN(len(ages))])
 			path := filepath.Join(dir, e.name)
 			if e.dir {
-				if err := os.Mkdir(path, 0o750); err != nil {
+				if err := fsys.Mkdir(path, 0o750); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.Chtimes(path, mtime, mtime); err != nil {
+				if err := fsys.Chtimes(path, mtime, mtime); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				touch(t, path, "x\n", mtime)
+				touch(t, fsys, path, "x\n", mtime)
 			}
 			spec = append(spec, fmt.Sprintf("%s@-%s", e.name, now.Sub(mtime)))
 			if e.rotated && !e.dir && mtime.Before(cutoff) {
@@ -126,7 +138,7 @@ func TestPruneRotated_古い退避済みのファイルだけを消し消した�
 			}
 		}
 
-		removed, err := PruneRotated(current, now, maxAge)
+		removed, err := PruneRotated(fsys, current, now, maxAge)
 		if err != nil {
 			t.Fatalf("seed=%d %v: %v", seed, spec, err)
 		}
@@ -134,12 +146,12 @@ func TestPruneRotated_古い退避済みのファイルだけを消し消した�
 			t.Errorf("seed=%d %v: removed=%d, 消えるべき数 %d", seed, spec, removed, len(gone))
 		}
 		for _, name := range gone {
-			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			if _, err := fsys.Stat(filepath.Join(dir, name)); err == nil {
 				t.Errorf("seed=%d %v: 古い退避済みの %s が残った", seed, spec, name)
 			}
 		}
 		for _, name := range kept {
-			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			if _, err := fsys.Stat(filepath.Join(dir, name)); err != nil {
 				t.Errorf("seed=%d %v: 残るべき %s が消えた: %v", seed, spec, name, err)
 			}
 		}

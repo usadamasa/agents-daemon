@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Stats は書き込み結果サマリ。
@@ -29,7 +29,7 @@ type Stats struct {
 //
 // 並行の harvest (Stop hook が重なったとき) が互いの record を落とさないよう、日付のファイルを読んでから書くまでを
 // harvest ディレクトリの flock の中で行う。
-func Write(outDir string, records []Record) (Stats, error) {
+func Write(fsys statefs.FS, outDir string, records []Record) (Stats, error) {
 	harvestDir := filepath.Join(outDir, "harvest")
 
 	// 日付ごとに records を bucket 化する
@@ -42,16 +42,16 @@ func Write(outDir string, records []Record) (Stats, error) {
 		return Stats{}, nil
 	}
 
-	unlock, err := lockDir(harvestDir)
+	held, err := lockDir(fsys, harvestDir)
 	if err != nil {
 		return Stats{}, err
 	}
-	defer unlock()
+	defer func() { _ = held.Unlock() }()
 
 	stats := Stats{}
 	for date, recs := range buckets {
 		path := filepath.Join(harvestDir, date+".jsonl")
-		existing, err := readExistingRecords(path)
+		existing, err := readExistingRecords(fsys, path)
 		if err != nil {
 			return stats, fmt.Errorf("既存 %s の読み込み失敗: %w", path, err)
 		}
@@ -60,32 +60,19 @@ func Write(outDir string, records []Record) (Stats, error) {
 		stats.Written += len(recs)
 		stats.SkippedDuplicate += len(existing) + len(recs) - len(merged)
 
-		if err := writeJSONL(path, merged); err != nil {
+		if err := writeJSONL(fsys, path, merged); err != nil {
 			return stats, fmt.Errorf("書き込み失敗 %s: %w", path, err)
 		}
 	}
 	return stats, nil
 }
 
-// lockDir は dir を作って flock で排他に取り、外す関数を返す。ディレクトリ自体を lock するので lock のための
-// ファイルを置かない。
-func lockDir(dir string) (func(), error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+// lockDir は dir を作って排他に lock する。ディレクトリ自体を lock するので lock のためのファイルを置かない。
+func lockDir(fsys statefs.FS, dir string) (statefs.Held, error) {
+	if err := fsys.MkdirAll(dir, 0o750); err != nil {
 		return nil, fmt.Errorf("%s の作成失敗: %w", dir, err)
 	}
-	f, err := os.Open(dir) // #nosec G304 -- 呼び手が state の固定の置き場を渡す
-	if err != nil {
-		return nil, fmt.Errorf("%s を開けない: %w", dir, err)
-	}
-	fd := int(f.Fd()) // #nosec G115 -- os.File の fd は int に収まる
-	if err := syscall.Flock(fd, syscall.LOCK_EX); err != nil {
-		_ = f.Close()
-		return nil, fmt.Errorf("%s の lock 失敗: %w", dir, err)
-	}
-	return func() {
-		_ = syscall.Flock(fd, syscall.LOCK_UN)
-		_ = f.Close()
-	}, nil
+	return fsys.Lock(dir, statefs.Exclusive)
 }
 
 // recordDateKey は record を書き込む対象日 (UTC の date 文字列)。
@@ -107,8 +94,8 @@ func recordDateKey(r Record) string {
 
 // readExistingRecords は既存 jsonl から Record を復元する。
 // ファイル未存在は空スライスを返す (エラーではない)。
-func readExistingRecords(path string) ([]Record, error) {
-	f, err := os.Open(path) // #nosec G304 -- CLI: 出力先ディレクトリ固定
+func readExistingRecords(fsys statefs.FS, path string) ([]Record, error) {
+	f, err := fsys.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -154,7 +141,7 @@ func mergeAndDedup(existing, incoming []Record) []Record {
 }
 
 // writeJSONL は records を 1 行 1 JSON で path へ原子的に書く (statefile)。
-func writeJSONL(path string, records []Record) error {
+func writeJSONL(fsys statefs.FS, path string, records []Record) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -163,5 +150,5 @@ func writeJSONL(path string, records []Record) error {
 			return err
 		}
 	}
-	return statefile.WriteFileAtomic(path, filepath.Base(path)+".*.tmp", buf.Bytes())
+	return statefile.WriteFileAtomic(fsys, path, filepath.Base(path)+".*.tmp", buf.Bytes())
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
@@ -21,7 +22,7 @@ import (
 // 開いたセッションの repo のような「自分」は持たない。daemon が動いていなくてもタスクの記録は描く (daemon_running が
 // false で、ノードはすべて Live でない)。
 func Write(w io.Writer, p apppath.Paths) error {
-	pid, snap, err := daemonstate.Running(p)
+	pid, snap, err := daemonstate.Running(statefs.OS(), p)
 	if err != nil {
 		return err
 	}

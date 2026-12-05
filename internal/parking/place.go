@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
 )
 
@@ -23,7 +22,7 @@ type Tasks interface {
 // 外から置く入口は Park と Adopt だけにし、repo の決め方を呼び出し側に任せない。
 func (s Store) Park(req Request, cwd string, tasks Tasks, now time.Time) (Added, error) {
 	src := Source{SessionID: req.SessionID, TaskID: tasks.ActiveTaskID(req.SessionID), CWD: cwd, At: now}
-	return s.add(gitrepo.RepoKey(cwd), req.Entry, OriginPlaced, src)
+	return s.add(s.repoKey(cwd), req.Entry, OriginPlaced, src)
 }
 
 // Adopt は終了したセッションに残った未完了のタスクを、出自 adopted、種類 scope のメモにし、タスクの記録を消す。

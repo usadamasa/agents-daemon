@@ -17,6 +17,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/dream"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 const (
@@ -91,7 +92,7 @@ func Run(opts Opts) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	mems, err := corpus.LoadMemories(memDir)
+	mems, err := corpus.LoadMemories(statefs.OS(), memDir)
 	if err != nil {
 		return res, err
 	}
@@ -198,7 +199,7 @@ func checkMemory(path string, names map[string]bool, pl plugins) ([]Finding, err
 			Message: fmt.Sprintf("%d 行ある (%d 行を超えたら細分化か剪定を決める)", n, memoryMaxLines),
 		})
 	}
-	links, err := corpus.WikiLinks(path)
+	links, err := corpus.WikiLinks(statefs.OS(), path)
 	if err != nil {
 		return nil, err
 	}

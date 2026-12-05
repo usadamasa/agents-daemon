@@ -36,17 +36,21 @@ const (
 // daemon が端点を結びつける先、turn-failures は上限の出来事に添えて読む先、quota-resume は待機明けに送るキーを選ぶときに
 // 読む先でもある。
 func (r *daemonRuntime) attachStateDir(stateDir string) {
-	r.tasks = tasklog.New(stateDir)
-	r.works = worklog.New(stateDir)
-	r.parking = parking.New(stateDir)
-	r.edges = edge.New(stateDir)
-	r.sessions = ledger.New(stateDir)
+	r.tasks = tasklog.NewFS(r.fs, stateDir)
+	r.works = worklog.NewFS(r.fs, stateDir)
+	r.parking = parking.NewFS(r.fs, stateDir)
+	r.edges = edge.NewFS(r.fs, stateDir)
+	r.sessions = ledger.NewFS(r.fs, stateDir)
+	if r.repoKey != nil {
+		r.edges.RepoKey = r.repoKey
+		r.sessions.RepoKey = r.repoKey
+	}
 	r.eventLog = eventlog.Path(stateDir)
-	r.limits = limitlog.New(stateDir)
-	r.turnFailures = turnfailure.New(stateDir)
-	r.resumeNotices = quotaresume.New(stateDir)
-	r.refs = refstate.New(stateDir)
-	r.spawned = spawnedsession.New(stateDir)
+	r.limits = limitlog.NewFS(r.fs, stateDir)
+	r.turnFailures = turnfailure.NewFS(r.fs, stateDir)
+	r.resumeNotices = quotaresume.NewFS(r.fs, stateDir)
+	r.refs = refstate.NewFS(r.fs, stateDir)
+	r.spawned = spawnedsession.NewFS(r.fs, stateDir)
 }
 
 // housekeepDue は前回の housekeeping から housekeepInterval 以上経ったかを返す。
@@ -110,7 +114,7 @@ func (r *daemonRuntime) housekeep(logPath string, now time.Time) {
 		if path == "" {
 			continue
 		}
-		n, err := applog.PruneRotated(path, now, logRetention)
+		n, err := applog.PruneRotated(r.fs, path, now, logRetention)
 		if err != nil {
 			r.log.Logf("rotated ログの削除でエラー: %v", err)
 		}

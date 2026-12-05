@@ -4,11 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/spf13/afero"
 )
 
 // Memory は feedback / project / reference 用の auto memory 1 ファイル分の内容。
@@ -28,8 +29,8 @@ type Memory struct {
 // ディレクトリ未存在はエラーにする。mine にとって memory は主入力なので、
 // 空スライスで返すと project canonical name の解決ミスが「memory 0 件」に
 // 化けて表面化しない。存在するが空のディレクトリは正常系。
-func LoadMemories(memDir string) ([]Memory, error) {
-	entries, err := os.ReadDir(memDir)
+func LoadMemories(fsys afero.Fs, memDir string) ([]Memory, error) {
+	entries, err := afero.ReadDir(fsys, memDir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("memory ディレクトリが存在しない: %s", memDir)
@@ -55,7 +56,7 @@ func LoadMemories(memDir string) ([]Memory, error) {
 	out := make([]Memory, 0, len(names))
 	for _, n := range names {
 		path := filepath.Join(memDir, n)
-		data, err := os.ReadFile(path) // #nosec G304 -- CLI: memory dir 配下の *.md 限定
+		data, err := afero.ReadFile(fsys, path)
 		if err != nil {
 			return nil, err
 		}

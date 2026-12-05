@@ -3,6 +3,7 @@ package depscli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,10 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/edge"
+	"github.com/usadamasa/agents-daemon/internal/eventlog"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
@@ -56,27 +60,25 @@ func TestTaskDismissCmd(t *testing.T) {
 
 // 消したタスク・作業と消さなかった理由を出来事のログに書き、subject は書かない。
 func TestDismiss_eventLog(t *testing.T) {
-	dir := t.TempDir()
-	tasks := tasklog.New(dir)
-	works := worklog.New(dir)
-	writeFile(t, filepath.Join(dir, "tasks", "dead", "4.json"), `{"id": "4", "subject": "秘密のタスク", "status": "completed", "session_id": "dead"}`)
-	writeFile(t, filepath.Join(dir, "work", "gone.json"), `{"session_id": "gone", "cwd": "/w", "subject": "秘密の作業", "turns": 1, "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
+	m := newMemState(t)
+	m.write(t, "tasks/dead/4.json", `{"id": "4", "subject": "秘密のタスク", "status": "completed", "session_id": "dead"}`)
+	m.write(t, "work/gone.json", `{"session_id": "gone", "cwd": "/w", "subject": "秘密の作業", "turns": 1, "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
 	now := time.Now()
 	exited := func(string, time.Time) error { return nil }
 	for _, r := range []string{"task:dead/4", "sid:gone"} {
-		if err := dismiss(dir, tasks, works, edge.New(dir), "viewer", r, exited, now); err != nil {
+		if err := m.dismiss("viewer", r, exited, now); err != nil {
 			t.Fatal(err)
 		}
-		if err := dismiss(dir, tasks, works, edge.New(dir), "viewer", r, exited, now); err == nil {
+		if err := m.dismiss("viewer", r, exited, now); err == nil {
 			t.Fatalf("%s: 消した記録をもう一度消せた", r)
 		}
 	}
-	for _, path := range []string{filepath.Join(dir, "tasks", "dead", "4.json"), filepath.Join(dir, "work", "gone.json")} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Errorf("記録が残った: %s %v", path, err)
+	for _, rel := range []string{"tasks/dead/4.json", "work/gone.json"} {
+		if m.exists(t, rel) {
+			t.Errorf("記録が残った: %s", rel)
 		}
 	}
-	got := eventLines(t, dir)
+	got := m.eventLines(t)
 	equalLines(t, got, []string{
 		"task.dismiss session=viewer from_session=dead task=4",
 		`task.dismiss.failed session=viewer ref=task:dead/4 reason="タスク dead/4 が無い"`,
@@ -93,27 +95,25 @@ func TestDismiss_eventLog(t *testing.T) {
 func TestDismiss_sessionEdges(t *testing.T) {
 	for name, withWork := range map[string]bool{"辺の端点だけ": false, "作業の記録あり": true} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			edges := edge.New(dir)
-			addEdge(t, edges, "pr:o/r#1", "sid:gone")
-			addEdge(t, edges, "sid:peer", "sid:gone")
-			addEdge(t, edges, "pr:o/r#1", "sid:peer")
-			work := filepath.Join(dir, "work", "gone.json")
+			m := newMemState(t)
+			addEdge(t, m.edges, "pr:o/r#1", "sid:gone")
+			addEdge(t, m.edges, "sid:peer", "sid:gone")
+			addEdge(t, m.edges, "pr:o/r#1", "sid:peer")
 			if withWork {
-				writeFile(t, work, `{"session_id": "gone", "cwd": "/w", "subject": "s", "turns": 1, "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
+				m.write(t, "work/gone.json", `{"session_id": "gone", "cwd": "/w", "subject": "s", "turns": 1, "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
 			}
 			exited := func(string, time.Time) error { return nil }
-			if err := dismiss(dir, tasklog.New(dir), worklog.New(dir), edges, "viewer", "sid:gone", exited, time.Now()); err != nil {
+			if err := m.dismiss("viewer", "sid:gone", exited, time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			got, err := edges.Find("", "")
+			got, err := m.edges.Find("", "")
 			if err != nil || len(got) != 1 || got[0].Before.Ref != "pr:o/r#1" || got[0].After.Ref != "sid:peer" {
 				t.Errorf("残った辺 = %+v, %v", got, err)
 			}
-			if _, err := os.Stat(work); !os.IsNotExist(err) {
-				t.Errorf("作業の記録が残った: %v", err)
+			if m.exists(t, "work/gone.json") {
+				t.Error("作業の記録が残った")
 			}
-			equalLines(t, eventLines(t, dir), []string{"work.dismiss session=viewer from_session=gone edges=2"})
+			equalLines(t, m.eventLines(t), []string{"work.dismiss session=viewer from_session=gone edges=2"})
 		})
 	}
 }
@@ -121,23 +121,22 @@ func TestDismiss_sessionEdges(t *testing.T) {
 // 終了を確かめられないセッションの辺と作業の記録は消さない。確かめる時刻には端点の辺の最も新しい created_at を渡す
 // (辺を書いた後に status.json が更新されていなければ、終了したとは言えない)。
 func TestDismiss_sessionEdgesKeptUnlessExited(t *testing.T) {
-	dir := t.TempDir()
-	edges := edge.New(dir)
-	addEdge(t, edges, "pr:o/r#1", "sid:alive")
-	writeFile(t, filepath.Join(dir, "work", "alive.json"), `{"session_id": "alive", "cwd": "/w", "subject": "s", "turns": 1, "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
+	m := newMemState(t)
+	addEdge(t, m.edges, "pr:o/r#1", "sid:alive")
+	m.write(t, "work/alive.json", `{"session_id": "alive", "cwd": "/w", "subject": "s", "turns": 1, "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
 	var checked []time.Time
 	exited := func(_ string, after time.Time) error {
 		checked = append(checked, after)
 		return errors.New("生きている")
 	}
-	err := dismiss(dir, tasklog.New(dir), worklog.New(dir), edges, "viewer", "sid:alive", exited, time.Now())
+	err := m.dismiss("viewer", "sid:alive", exited, time.Now())
 	if err == nil || !strings.Contains(err.Error(), "生きている") {
 		t.Fatalf("error = %v", err)
 	}
-	if got, _ := edges.Find("", ""); len(got) != 1 {
+	if got, _ := m.edges.Find("", ""); len(got) != 1 {
 		t.Errorf("辺が消えた: %+v", got)
 	}
-	if _, ok := worklog.New(dir).Get("alive"); !ok {
+	if _, ok := m.works.Get("alive"); !ok {
 		t.Errorf("作業の記録が消えた")
 	}
 	if len(checked) == 0 || !checked[0].Equal(testEdgeTime) {
@@ -148,27 +147,26 @@ func TestDismiss_sessionEdgesKeptUnlessExited(t *testing.T) {
 // 済んだ (merged / closed) issue / PR を外すと、それを端点に持つ辺が消え、依存図からカードが消える。済んでいない参照と
 // 写しの無い参照は外さず、辺を残す。
 func TestDismiss_completedRef(t *testing.T) {
-	dir := t.TempDir()
-	edges := edge.New(dir)
+	m := newMemState(t)
+	edges := m.edges
 	addEdge(t, edges, "pr:o/r#1", "sid:peer")
 	addEdge(t, edges, "task:s/1", "pr:o/r#1")
 	addEdge(t, edges, "pr:o/r#2", "sid:peer")
 	addEdge(t, edges, "task:s/1", "issue:o/r#4")
-	writeFile(t, filepath.Join(dir, "work", "issuer.json"), `{"session_id": "issuer", "cwd": "/w", "subject": "s", "turns": 1, "prs": ["pr:O/r#1"], "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
-	refs := refstate.New(dir)
+	m.write(t, "work/issuer.json", `{"session_id": "issuer", "cwd": "/w", "subject": "s", "turns": 1, "prs": ["pr:O/r#1"], "started_at": "2026-10-18T09:00:00Z", "updated_at": "2026-10-18T09:00:00Z"}`)
 	for r, state := range map[string]string{"pr:o/r#1": refstate.StateMerged, "pr:o/r#2": refstate.StateOpen, "issue:o/r#4": refstate.StateClosed} {
-		if err := refs.Put(refstate.Record{Ref: r, State: state, CheckedAt: testEdgeTime}); err != nil {
+		if err := m.refs.Put(refstate.Record{Ref: r, State: state, CheckedAt: testEdgeTime}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	exited := func(string, time.Time) error { return errors.New("呼ばない") }
 	for _, r := range []string{"pr:o/r#1", "issue:o/r#4"} {
-		if err := dismiss(dir, tasklog.New(dir), worklog.New(dir), edges, "viewer", r, exited, time.Now()); err != nil {
+		if err := m.dismiss("viewer", r, exited, time.Now()); err != nil {
 			t.Fatalf("%s: %v", r, err)
 		}
 	}
 	for _, r := range []string{"pr:o/r#2", "pr:o/r#3"} {
-		if err := dismiss(dir, tasklog.New(dir), worklog.New(dir), edges, "viewer", r, exited, time.Now()); err == nil {
+		if err := m.dismiss("viewer", r, exited, time.Now()); err == nil {
 			t.Errorf("%s: 済んでいない参照を外した", r)
 		}
 	}
@@ -182,7 +180,7 @@ func TestDismiss_completedRef(t *testing.T) {
 			t.Errorf("%s から外した PR へ導き直した: %v, %v", sessionID, ok, err)
 		}
 	}
-	equalLines(t, eventLines(t, dir), []string{
+	equalLines(t, m.eventLines(t), []string{
 		"ref.dismiss session=viewer ref=pr:o/r#1 edges=2",
 		"ref.dismiss session=viewer ref=issue:o/r#4 edges=1",
 		`ref.dismiss.failed session=viewer ref=pr:o/r#2 reason="pr:o/r#2 は済んでいない (open)"`,
@@ -198,4 +196,85 @@ func addEdge(t *testing.T, s edge.Store, before, after string) {
 	if _, err := s.Add(edge.Endpoint{Ref: before, CWD: "/w"}, edge.Endpoint{Ref: after, CWD: "/w"}, "", testEdgeTime); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// memState は辺、写し、作業とタスクの記録、出来事のログを同じメモリ上の FS の /state に置く。辺の repo の鍵は
+// git を起こさず cwd そのもの (テストの cwd はどれも git の外)。
+type memState struct {
+	fs     statefs.FS
+	events eventlog.Log
+	edges  edge.Store
+	refs   refstate.Store
+	works  worklog.Store
+	tasks  tasklog.Store
+}
+
+func newMemState(t *testing.T) memState {
+	t.Helper()
+	fsys := statefsmem.New()
+	m := memState{
+		fs:     fsys,
+		events: eventlog.NewFS(fsys, "/state"),
+		edges:  edge.NewFS(fsys, "/state"),
+		refs:   refstate.NewFS(fsys, "/state"),
+		works:  worklog.NewFS(fsys, "/state"),
+		tasks:  tasklog.NewFS(fsys, "/state"),
+	}
+	m.edges.RepoKey = func(cwd string) string { return cwd }
+	return m
+}
+
+// path は /state からの相対 rel のパス。
+func (m memState) path(rel string) string {
+	return filepath.Join("/state", rel)
+}
+
+// write は /state からの相対 rel にファイルを書く。
+func (m memState) write(t *testing.T, rel, content string) {
+	t.Helper()
+	if err := m.fs.MkdirAll(filepath.Dir(m.path(rel)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	f, err := m.fs.OpenFile(m.path(rel), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// exists は /state からの相対 rel のファイルがあるか。
+func (m memState) exists(t *testing.T, rel string) bool {
+	t.Helper()
+	_, err := m.fs.Stat(m.path(rel))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+func (m memState) dismiss(viewer, r string, exited func(string, time.Time) error, now time.Time) error {
+	return dismiss(m.events, m.tasks, m.works, m.edges, m.refs, viewer, r, exited, now)
+}
+
+// eventLines は出来事のログの行から時刻を落としたもの。ファイルが無ければ nil。
+func (m memState) eventLines(t *testing.T) []string {
+	t.Helper()
+	f, err := m.fs.Open(eventlog.Path(m.events.StateDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return splitEventLines(data)
 }

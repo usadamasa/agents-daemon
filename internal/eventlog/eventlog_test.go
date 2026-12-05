@@ -1,16 +1,23 @@
 package eventlog
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
-func readLines(t *testing.T, path string) []string {
+func memLog() Log {
+	return NewFS(statefsmem.New(), "/state")
+}
+
+func readLines(t *testing.T, l Log, path string) []string {
 	t.Helper()
-	data, err := os.ReadFile(path) // #nosec G304 -- テストの一時ディレクトリ配下
+	data, err := afero.ReadFile(l.FS, path)
 	if err != nil {
 		t.Fatalf("%s が読めない: %v", filepath.Base(path), err)
 	}
@@ -32,13 +39,13 @@ func TestPath(t *testing.T) {
 
 // 1 行 1 件で、時刻、出来事、key=value の順に書く。
 func TestWrite_oneLinePerEvent(t *testing.T) {
-	dir := t.TempDir()
+	l := memLog()
 	now, ts := realClock()
 
-	write(dir, now, "park.add", f("session", "S1"), f("memo", "20261019T090000-abcd"), f("created", true), f("count", 2))
-	write(dir, now, "park.set", f("memo", "m"), f("from", "open"), f("to", "handed"))
+	l.write(now, "park.add", f("session", "S1"), f("memo", "20261019T090000-abcd"), f("created", true), f("count", 2))
+	l.write(now, "park.set", f("memo", "m"), f("from", "open"), f("to", "handed"))
 
-	got := readLines(t, Path(dir))
+	got := readLines(t, l, Path(l.StateDir))
 	want := []string{
 		ts + " park.add session=S1 memo=20261019T090000-abcd created=true count=2",
 		ts + " park.set memo=m from=open to=handed",
@@ -50,12 +57,12 @@ func TestWrite_oneLinePerEvent(t *testing.T) {
 
 // 空白、改行、= を含む値は引用して 1 行に保つ。
 func TestWrite_quotesValues(t *testing.T) {
-	dir := t.TempDir()
+	l := memLog()
 	now, ts := realClock()
 
-	write(dir, now, "mod.deps.failed", f("reason", "exit 1\nstatus snapshot"), f("x", "a=b"), f("empty", ""), f("pct", "100%"))
+	l.write(now, "mod.deps.failed", f("reason", "exit 1\nstatus snapshot"), f("x", "a=b"), f("empty", ""), f("pct", "100%"))
 
-	got := readLines(t, Path(dir))
+	got := readLines(t, l, Path(l.StateDir))
 	want := ts + ` mod.deps.failed reason="exit 1\nstatus snapshot" x="a=b" empty="" pct=100%`
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("lines = %q, want [%q]", got, want)
@@ -63,19 +70,19 @@ func TestWrite_quotesValues(t *testing.T) {
 }
 
 func TestWrite_rotatesOnDayChange(t *testing.T) {
-	dir := t.TempDir()
-	write(dir, func() time.Time { return time.Date(2026, 10, 18, 23, 0, 0, 0, time.UTC) }, "a")
-	path := Path(dir)
+	l := memLog()
+	l.write(func() time.Time { return time.Date(2026, 10, 18, 23, 0, 0, 0, time.UTC) }, "a")
+	path := Path(l.StateDir)
 	day := time.Date(2026, 10, 18, 23, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(path, day, day); err != nil {
+	if err := l.FS.Chtimes(path, day, day); err != nil {
 		t.Fatal(err)
 	}
-	write(dir, func() time.Time { return time.Date(2026, 10, 19, 1, 0, 0, 0, time.UTC) }, "b")
+	l.write(func() time.Time { return time.Date(2026, 10, 19, 1, 0, 0, 0, time.UTC) }, "b")
 
-	if got := readLines(t, path+".2026-10-18"); len(got) != 1 || !strings.HasSuffix(got[0], " a") {
+	if got := readLines(t, l, path+".2026-10-18"); len(got) != 1 || !strings.HasSuffix(got[0], " a") {
 		t.Errorf("退避したファイル = %q", got)
 	}
-	if got := readLines(t, path); len(got) != 1 || !strings.HasSuffix(got[0], " b") {
+	if got := readLines(t, l, path); len(got) != 1 || !strings.HasSuffix(got[0], " b") {
 		t.Errorf("現行のファイル = %q", got)
 	}
 }

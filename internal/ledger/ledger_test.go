@@ -1,20 +1,21 @@
 package ledger
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 var t0 = time.Date(2026, 10, 25, 9, 0, 0, 0, time.UTC)
 
-// testStore は repo を git で求めず、cwd の末尾を足した鍵にし、求めた回数を数える。
+// testStore はメモリ上の FS に置き、repo を git で求めず、cwd の末尾を足した鍵にし、求めた回数を数える。
 func testStore(t *testing.T) (Store, *int) {
 	t.Helper()
 	calls := 0
-	s := New(t.TempDir())
-	s.repoKey = func(cwd string) string {
+	s := NewFS(statefsmem.New(), "/state")
+	s.RepoKey = func(cwd string) string {
 		calls++
 		return cwd + "#repo"
 	}
@@ -58,7 +59,7 @@ func TestObserve(t *testing.T) {
 	if *calls != 3 {
 		t.Errorf("repo を求めた回数 = %d, want 3 (A の 2 つの cwd と B)", *calls)
 	}
-	if _, err := os.Stat(filepath.Join(s.Dir, "A.json")); err != nil {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, "A.json")); err != nil {
 		t.Errorf("sessions/A.json が無い: %v", err)
 	}
 }
@@ -124,7 +125,7 @@ func TestPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := t0.Add(-Retention)
-	if err := os.Chtimes(filepath.Join(s.Dir, "old.json"), stale, stale); err != nil {
+	if err := s.FS.Chtimes(filepath.Join(s.Dir, "old.json"), stale, stale); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.Prune(t0); err != nil || n != 1 {
@@ -133,7 +134,7 @@ func TestPrune(t *testing.T) {
 	if got := byID(t, s); len(got) != 1 || got["fresh"].SessionID == "" {
 		t.Errorf("残り = %+v", got)
 	}
-	for _, z := range []Store{{}, New(filepath.Join(t.TempDir(), "missing"))} {
+	for _, z := range []Store{{}, NewFS(statefsmem.New(), "/missing")} {
 		if n, err := z.Prune(t0); err != nil || n != 0 {
 			t.Errorf("置き場の無い Prune() = %d, %v", n, err)
 		}

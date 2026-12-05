@@ -2,17 +2,32 @@ package parking
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 const testRepo = "/src/github.com/usadamasa/agents-daemon"
 
 var testNow = time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+
+// memStore はメモリ上の FS に置き、git を起こさない Store。テストの cwd はどれも git の外なので、鍵は
+// gitrepo.RepoKey と同じく cwd そのもの。
+func memStore() Store {
+	return memStoreOn(statefsmem.New())
+}
+
+// memStoreOn は fsys の /state に置く memStore。同じ FS の tasklog や worklog と組むときに使う。
+func memStoreOn(fsys statefs.FS) Store {
+	s := NewFS(fsys, "/state")
+	s.repoKey = func(cwd string) string { return cwd }
+	return s
+}
 
 func aside(title string) Entry {
 	return Entry{Kind: KindAside, Title: title, Detail: "detail", Files: []string{"a.go"}, DefaultTaken: "やらない"}
@@ -33,7 +48,7 @@ func mustAdd(t *testing.T, s Store, repo string, e Entry, src Source) Item {
 
 // 置いたメモは parking/<id>.json に open で書かれ、List で読める。
 func TestAdd_writesOneFilePerItem(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("保持期間の根拠が無い"), source("s1", "3"))
 
 	if item.Status != StatusOpen || item.Repo != testRepo || item.Kind != KindAside {
@@ -42,7 +57,7 @@ func TestAdd_writesOneFilePerItem(t *testing.T) {
 	if len(item.Sources) != 1 || item.Sources[0].TaskID != "3" {
 		t.Errorf("sources = %+v", item.Sources)
 	}
-	if _, err := os.Stat(filepath.Join(s.Dir, item.ID+".json")); err != nil {
+	if _, err := s.FS.Stat(filepath.Join(s.Dir, item.ID+".json")); err != nil {
 		t.Errorf("ファイルが無い: %v", err)
 	}
 	got, err := s.list()
@@ -53,7 +68,7 @@ func TestAdd_writesOneFilePerItem(t *testing.T) {
 
 // PlacedDuring は session と task の組が sources にあるメモだけを残す。まとめたメモも、後から足した source で引ける。
 func TestGet(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("a"), source("s1", ""))
 	got, err := s.Get(item.ID)
 	if err != nil || got.Title != "a" {
@@ -68,7 +83,7 @@ func TestGet(t *testing.T) {
 }
 
 func TestPlacedDuring(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	during := mustAdd(t, s, testRepo, aside("a"), source("s1", "3"))
 	mustAdd(t, s, testRepo, aside("b"), source("s2", "3"))
 	merged := mustAdd(t, s, testRepo, aside("b"), source("s1", "3"))
@@ -167,7 +182,7 @@ func TestMentionedIDs_matchesNewID(t *testing.T) {
 
 // repo、正規化した title が同じ open のメモには sources を足し、新しいメモを作らない。
 func TestAdd_mergesSameItem(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	first := mustAdd(t, s, testRepo, aside("保持期間の  根拠が無い"), source("s1", "3"))
 	second := mustAdd(t, s, testRepo, aside(" 保持期間の根拠が無い "), source("s2", "1"))
 	if second.ID != first.ID {
@@ -185,7 +200,7 @@ func TestAdd_mergesSameItem(t *testing.T) {
 
 // add は新しいメモを作ったか、既存のメモにまとめたかを返す。同じ置き方の二重送信もまとめた側になる。
 func TestAdd_reportsCreated(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	cases := []struct {
 		src  Source
 		want bool
@@ -207,7 +222,7 @@ func TestAdd_reportsCreated(t *testing.T) {
 
 // まとめるときは、後から置いた側の detail が最初のメモと違えば sources に残す。同じなら残さない。
 func TestAdd_keepsLaterDetailInSource(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
 	same := mustAdd(t, s, testRepo, aside("t"), source("s2", ""))
 	if same.Sources[1].Detail != "" {
@@ -227,7 +242,7 @@ func TestAdd_keepsLaterDetailInSource(t *testing.T) {
 // 同じ session と task から置き直しても、detail が既にあるどれとも違えば、その detail と時刻を source に残す。
 // メモの detail か既にある source の detail と同じなら足さない (二重送信で増えない)。
 func TestAdd_keepsNewDetailFromSameSource(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, testRepo, aside("t"), source("s1", "3"))
 	later := aside("t")
 	later.Detail = "後から分かった補足"
@@ -249,7 +264,7 @@ func TestAdd_keepsNewDetailFromSameSource(t *testing.T) {
 // 正規化した title は同じメモかを見る鍵にだけ使い、保存する title は人が書いた形 (前後の空白だけ落とす) のまま。
 // まとめたときは最初に置いた形を残す。
 func TestAdd_keepsTitleAsWritten(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	first := mustAdd(t, s, testRepo, aside("  Fix  README の  表記 "), source("s1", ""))
 	if first.Title != "Fix  README の  表記" {
 		t.Errorf("保存した title = %q", first.Title)
@@ -265,7 +280,7 @@ func TestAdd_keepsTitleAsWritten(t *testing.T) {
 
 // 大文字と小文字の違いも同じメモとみなす。
 func TestAdd_mergeIgnoresCase(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	first := mustAdd(t, s, testRepo, aside("Fix README"), source("s1", ""))
 	second := mustAdd(t, s, testRepo, aside("fix readme"), source("s2", ""))
 	if first.ID != second.ID {
@@ -275,7 +290,7 @@ func TestAdd_mergeIgnoresCase(t *testing.T) {
 
 // repo が違うメモ、open でないメモはまとめない。
 func TestAdd_doesNotMergeDifferentItems(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	base := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
 	if other := mustAdd(t, s, "/src/other", aside("t"), source("s1", "")); other.ID == base.ID {
 		t.Errorf("repo が違うのにまとめた")
@@ -290,7 +305,7 @@ func TestAdd_doesNotMergeDifferentItems(t *testing.T) {
 
 // 並行に同じメモを置いても 1 件にまとまる。
 func TestAdd_concurrentSameItem(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
@@ -307,7 +322,7 @@ func TestAdd_concurrentSameItem(t *testing.T) {
 }
 
 func TestAdd_rejectsInvalidEntry(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	cases := map[string]Entry{
 		"kind が無い":    {Title: "t"},
 		"kind が範囲外":   {Kind: "decision", Title: "t"},
@@ -328,7 +343,7 @@ func TestAdd_rejectsInvalidEntry(t *testing.T) {
 }
 
 func TestSet(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
 
 	got, from, err := s.Set(item.ID, StatusHanded, "", ToSession("S2"))
@@ -353,7 +368,7 @@ func TestSet(t *testing.T) {
 // from を渡した Set は、ファイルの status が from のときだけ書き換える。2 つの park hand が同じ open のメモを渡そうとしても、
 // 取れるのは先に書いた 1 つだけ (models/handoff の Claim)。
 func TestSet_from(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
 
 	if _, _, err := s.Set(item.ID, StatusHanded, StatusOpen, ToSession("S2")); err != nil {
@@ -383,7 +398,7 @@ func TestSet_from(t *testing.T) {
 // Withdraw は置いたセッションが自分の open のメモを discarded にする。ほかのセッションも置いたメモ、渡した後のメモは
 // 書き換えない。
 func TestWithdraw(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	own := mustAdd(t, s, testRepo, aside("own"), source("s1", ""))
 	shared := mustAdd(t, s, testRepo, aside("shared"), source("s1", ""))
 	mustAdd(t, s, testRepo, aside("shared"), source("s2", ""))
@@ -424,7 +439,7 @@ func TestWithdraw(t *testing.T) {
 // DiscardBefore は最後に置かれた時刻が before より前の open のメモを discarded にし、捨てたメモを返す。
 // 置き直されたメモは最後の source の時刻で見る。open でないメモは触らない。
 func TestDiscardBefore(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	placed := func(session string, ago time.Duration) Source {
 		return Source{SessionID: session, CWD: testRepo, At: testNow.Add(-ago)}
 	}
@@ -457,16 +472,16 @@ func TestDiscardBefore(t *testing.T) {
 	}
 }
 
-func setMtime(t *testing.T, path string, mtime time.Time) {
+func setMtime(t *testing.T, s Store, path string, mtime time.Time) {
 	t.Helper()
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
+	if err := s.FS.Chtimes(path, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // open は 90 日、handed / discarded は 7 日で消す (mtime で判定する)。
 func TestPrune(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	open := mustAdd(t, s, testRepo, aside("open"), source("s1", ""))
 	handed := mustAdd(t, s, testRepo, aside("handed"), source("s1", ""))
 	if _, _, err := s.Set(handed.ID, StatusHanded, "", ToSession("S2")); err != nil {
@@ -475,8 +490,8 @@ func TestPrune(t *testing.T) {
 	now := time.Now()
 	path := func(id string) string { return filepath.Join(s.Dir, id+".json") }
 
-	setMtime(t, path(open.ID), now.Add(-8*24*time.Hour))
-	setMtime(t, path(handed.ID), now.Add(-8*24*time.Hour))
+	setMtime(t, s, path(open.ID), now.Add(-8*24*time.Hour))
+	setMtime(t, s, path(handed.ID), now.Add(-8*24*time.Hour))
 	removed, err := s.Prune(now)
 	if err != nil || removed != 1 {
 		t.Fatalf("Prune() = %d, %v, want 1 件 (handed だけ)", removed, err)
@@ -486,13 +501,13 @@ func TestPrune(t *testing.T) {
 	}
 
 	// 同じメモがまた置かれたら mtime が進み、open の 90 日はそこから数え直す (まだ文脈が生きている)。
-	setMtime(t, path(open.ID), now.Add(-91*24*time.Hour))
+	setMtime(t, s, path(open.ID), now.Add(-91*24*time.Hour))
 	mustAdd(t, s, testRepo, aside("open"), source("s2", ""))
 	if removed, err := s.Prune(now); err != nil || removed != 0 {
 		t.Fatalf("Prune() = %d, %v, want 0 件 (置き直されたメモは残す)", removed, err)
 	}
 
-	setMtime(t, path(open.ID), now.Add(-91*24*time.Hour))
+	setMtime(t, s, path(open.ID), now.Add(-91*24*time.Hour))
 	if removed, err := s.Prune(now); err != nil || removed != 1 {
 		t.Fatalf("Prune() = %d, %v, want 1 件", removed, err)
 	}
@@ -501,14 +516,14 @@ func TestPrune(t *testing.T) {
 // Prune は Set と同じロックを取る。Set が読んでから書くまでの間に Prune が消すと、Set の書き込みが消したメモを
 // 作り直す (#213 の検討で TLC が出した反例の形)。ロックを持っている間は Prune が消さないことを確かめる。
 func TestPrune_waitsForLock(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	memo := mustAdd(t, s, testRepo, aside("handed"), source("s1", ""))
 	if _, _, err := s.Set(memo.ID, StatusHanded, "", ToSession("S2")); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
 	path := filepath.Join(s.Dir, memo.ID+".json")
-	setMtime(t, path, now.Add(-8*24*time.Hour))
+	setMtime(t, s, path, now.Add(-8*24*time.Hour))
 
 	type pruned struct {
 		removed int
@@ -517,7 +532,7 @@ func TestPrune_waitsForLock(t *testing.T) {
 	done := make(chan pruned, 1)
 	var early *pruned
 	err := s.locked(func(dir string) error {
-		item, ok := readItem(path)
+		item, ok := s.readItem(path)
 		if !ok {
 			return errors.New("メモを読めない")
 		}
@@ -530,7 +545,7 @@ func TestPrune_waitsForLock(t *testing.T) {
 			early = &got
 		case <-time.After(200 * time.Millisecond):
 		}
-		return write(dir, item)
+		return s.write(dir, item)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -545,7 +560,7 @@ func TestPrune_waitsForLock(t *testing.T) {
 }
 
 func TestPrune_nothingYet(t *testing.T) {
-	if removed, err := New(t.TempDir()).Prune(time.Now()); err != nil || removed != 0 {
+	if removed, err := memStore().Prune(time.Now()); err != nil || removed != 0 {
 		t.Errorf("Prune() = %d, %v, want 0, nil", removed, err)
 	}
 }

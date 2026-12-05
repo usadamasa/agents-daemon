@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 var pruneNow = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
@@ -36,13 +38,13 @@ func exists(t *testing.T, path string) bool {
 	return err == nil
 }
 
-// stubRemove は removeFile を f に差し替え、テストの終わりに戻す。
-func stubRemove(t *testing.T, f func(string) error) {
-	t.Helper()
-	orig := removeFile
-	removeFile = f
-	t.Cleanup(func() { removeFile = orig })
+// removeHook は Remove だけを差し替えた FS。Remove の失敗と並行削除を差し込む。
+type removeHook struct {
+	statefs.FS
+	remove func(string) error
 }
+
+func (h removeHook) Remove(path string) error { return h.remove(path) }
 
 func TestPruneDir(t *testing.T) {
 	cutoff := pruneNow.Add(-24 * time.Hour)
@@ -54,7 +56,7 @@ func TestPruneDir(t *testing.T) {
 		fresh := writeAged(t, dir, "fresh.json", cutoff.Add(time.Nanosecond))
 		nested := writeAged(t, filepath.Join(dir, "sub"), "nested.json", cutoff.Add(-time.Hour))
 
-		removed, err := PruneDir(dir, cutoff)
+		removed, err := PruneDir(osFS, dir, cutoff)
 		if err != nil || removed != 2 {
 			t.Fatalf("PruneDir() = %d, %v, want 2, nil", removed, err)
 		}
@@ -72,7 +74,7 @@ func TestPruneDir(t *testing.T) {
 
 	t.Run("空のパスと無いディレクトリは何もしない", func(t *testing.T) {
 		for _, dir := range []string{"", filepath.Join(t.TempDir(), "none")} {
-			if removed, err := PruneDir(dir, cutoff); err != nil || removed != 0 {
+			if removed, err := PruneDir(osFS, dir, cutoff); err != nil || removed != 0 {
 				t.Errorf("PruneDir(%q) = %d, %v, want 0, nil", dir, removed, err)
 			}
 		}
@@ -83,14 +85,14 @@ func TestPruneDir(t *testing.T) {
 		a := writeAged(t, dir, "a.json", cutoff)
 		b := writeAged(t, dir, "b.json", cutoff)
 		c := writeAged(t, dir, "c.json", cutoff)
-		stubRemove(t, func(path string) error {
+		fsys := removeHook{FS: osFS, remove: func(path string) error {
 			if path == b {
 				return &os.PathError{Op: "remove", Path: path, Err: os.ErrNotExist}
 			}
 			return os.Remove(path)
-		})
+		}}
 
-		removed, err := PruneDir(dir, cutoff)
+		removed, err := PruneDir(fsys, dir, cutoff)
 		if err != nil || removed != 2 {
 			t.Fatalf("PruneDir() = %d, %v, want 2, nil", removed, err)
 		}
@@ -106,14 +108,14 @@ func TestPruneDir(t *testing.T) {
 		a := writeAged(t, dir, "a.json", cutoff)
 		b := writeAged(t, dir, "b.json", cutoff)
 		c := writeAged(t, dir, "c.json", cutoff)
-		stubRemove(t, func(path string) error {
+		fsys := removeHook{FS: osFS, remove: func(path string) error {
 			if path == b {
 				return &os.PathError{Op: "remove", Path: path, Err: os.ErrPermission}
 			}
 			return os.Remove(path)
-		})
+		}}
 
-		removed, err := PruneDir(dir, cutoff)
+		removed, err := PruneDir(fsys, dir, cutoff)
 		if !errors.Is(err, os.ErrPermission) || removed != 1 {
 			t.Fatalf("PruneDir() = %d, %v, want 1, ErrPermission", removed, err)
 		}
@@ -127,7 +129,7 @@ func TestPruneDir(t *testing.T) {
 
 	t.Run("走査の失敗は dir を添えて返す", func(t *testing.T) {
 		file := writeAged(t, t.TempDir(), "not-a-dir", pruneNow)
-		_, err := PruneDir(file, cutoff)
+		_, err := PruneDir(osFS, file, cutoff)
 		if err == nil {
 			t.Fatal("ファイルを dir に渡して error にならない")
 		}

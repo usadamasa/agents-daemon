@@ -9,6 +9,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/applog"
 	"github.com/usadamasa/agents-daemon/internal/apppath"
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // statusLogTailLines は `status` が末尾に表示する現行ログの行数。
@@ -39,7 +40,7 @@ func RunStatus(w io.Writer, p apppath.Paths, now time.Time) error {
 // CollectStatus は status の結果を集める。PID ファイルと status.json を読めないときだけ error。
 func CollectStatus(p apppath.Paths) (StatusReport, error) {
 	rep := StatusReport{LogTail: []string{}}
-	pid, snap, err := daemonstate.Running(p)
+	pid, snap, err := daemonstate.Running(statefs.OS(), p)
 	if err != nil || pid == 0 {
 		return rep, err
 	}

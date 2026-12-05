@@ -24,7 +24,7 @@ func TestDaemonRuntimeTick_refreshesRefs(t *testing.T) {
 	r.attachStateDir(dir)
 	ws := r.workSessions()
 	r.refPoll = refpoll.New(r.edges, r.refs, func(context.Context, ref.Item) (refpoll.Remote, error) { return refpoll.Remote{State: "merged"}, nil }, ws.Live, ws.Issuers, r.log)
-	if _, err := edge.New(dir).Add(edge.Endpoint{Ref: "pr:o/r#1", CWD: "/w"}, edge.Endpoint{Ref: "sid:a", CWD: "/w"}, "", now); err != nil {
+	if _, err := r.edges.Add(edge.Endpoint{Ref: "pr:o/r#1", CWD: "/w"}, edge.Endpoint{Ref: "sid:a", CWD: "/w"}, "", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/ref"
 )
 
@@ -48,7 +50,7 @@ func (s Store) touch(keep func(Edge) bool, now time.Time) error {
 	if s.Dir == "" {
 		return nil
 	}
-	if _, err := os.Stat(s.Dir); err != nil {
+	if _, err := s.FS.Stat(s.Dir); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -56,11 +58,11 @@ func (s Store) touch(keep func(Edge) bool, now time.Time) error {
 	}
 	return s.locked(func(dir string) error {
 		var errs []error
-		for _, e := range readAll(dir) {
+		for _, e := range s.readAll(dir) {
 			if !keep(e) {
 				continue
 			}
-			if err := os.Chtimes(filepath.Join(dir, e.ID+".json"), now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := s.FS.Chtimes(filepath.Join(dir, e.ID+".json"), now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
 		}
@@ -76,7 +78,7 @@ func (s Store) Prune(now time.Time) (int, error) {
 	if s.Dir == "" {
 		return 0, nil
 	}
-	if _, err := os.Stat(s.Dir); err != nil {
+	if _, err := s.FS.Stat(s.Dir); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil
 		}
@@ -84,20 +86,16 @@ func (s Store) Prune(now time.Time) (int, error) {
 	}
 	removed := 0
 	err := s.locked(func(dir string) error {
-		entries, err := os.ReadDir(dir)
+		entries, err := afero.ReadDir(s.FS, dir)
 		if err != nil {
 			return err
 		}
 		var errs []error
-		for _, e := range entries {
-			if e.IsDir() || e.Name() == lockFile {
+		for _, info := range entries {
+			if info.IsDir() || info.Name() == lockFile || now.Sub(info.ModTime()) < Retention {
 				continue
 			}
-			info, err := e.Info()
-			if err != nil || now.Sub(info.ModTime()) < Retention {
-				continue
-			}
-			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := s.FS.Remove(filepath.Join(dir, info.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 				continue
 			}

@@ -22,6 +22,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/dream/mine"
 	"github.com/usadamasa/agents-daemon/internal/dream/policy"
 	"github.com/usadamasa/agents-daemon/internal/dream/stage"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Commands は root に登録するコマンド。
@@ -232,6 +233,7 @@ func runDreamHarvest(opts harvest.Opts, detach bool) (harvest.Summary, error) {
 	}
 	opts.PII = pol.PII
 	opts.ClaudeDir = env.claudeDir
+	opts.FS = statefs.OS()
 	opts.StateDir = env.stateDir
 	opts.Stderr = os.Stderr
 	return harvest.Run(opts)
@@ -271,6 +273,7 @@ func newDreamMineCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			opts.FS = statefs.OS()
 			opts.ExtraSkillDirs = pol.SkillDirs
 			opts.SkillNamePrefixes = pol.SkillNamePrefixes
 			opts.ClaudeDir = env.claudeDir
@@ -307,6 +310,7 @@ func newDreamStageCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			opts.FS = statefs.OS()
 			opts.Cwd = env.cwd
 			opts.StateDir = env.stateDir
 			opts.Stderr = cmd.ErrOrStderr()
@@ -340,6 +344,7 @@ func newDreamAdoptCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			opts.FS = statefs.OS()
 			opts.StateDir = env.stateDir
 			opts.Stdout = textOut(cmd)
 			opts.Stderr = cmd.ErrOrStderr()
@@ -375,6 +380,7 @@ func newDreamForgetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			opts.FS = statefs.OS()
 			opts.Names = args
 			opts.ClaudeDir = env.claudeDir
 			opts.Cwd = env.cwd

@@ -1,11 +1,11 @@
 package daemonstate
 
 import (
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // ReadPIDFile はどんな中身の PID ファイルでも error を返さない (読めない中身は pid 0 で、reclaim できる状態)。
@@ -15,11 +15,12 @@ func FuzzReadPIDFile(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		path := filepath.Join(t.TempDir(), "daemon.pid")
-		if err := os.WriteFile(path, data, 0o600); err != nil {
+		fsys := statefsmem.New()
+		path := "/daemon.pid"
+		if err := statefsmem.WriteFile(fsys, path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		pid, err := ReadPIDFile(path)
+		pid, err := ReadPIDFile(fsys, path)
 		if err != nil {
 			t.Fatalf("ReadPIDFile(%q) error = %v", data, err)
 		}
@@ -38,11 +39,12 @@ func FuzzWritePIDFile(f *testing.F) {
 		f.Add(pid)
 	}
 	f.Fuzz(func(t *testing.T, pid int) {
-		path := filepath.Join(t.TempDir(), "daemon.pid")
-		if err := WritePIDFile(path, pid); err != nil {
+		fsys := statefsmem.New()
+		path := "/state/daemon.pid"
+		if err := WritePIDFile(fsys, path, pid); err != nil {
 			t.Fatal(err)
 		}
-		got, err := ReadPIDFile(path)
+		got, err := ReadPIDFile(fsys, path)
 		if err != nil || got != pid {
 			t.Fatalf("WritePIDFile(%d) の後の ReadPIDFile = (%d, %v)", pid, got, err)
 		}

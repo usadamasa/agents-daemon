@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
 	"github.com/usadamasa/agents-daemon/tools/release-verify/releaseverify"
+	"github.com/usadamasa/agents-daemon/tools/release-verify/releaseverify/command"
 )
 
 // fixture は、検証の対象の一時の repo と、複製元と、そこを指す設定。実データと本物の rex には触れない。
@@ -108,7 +108,7 @@ func write(t *testing.T, path, content string) {
 
 func git(t *testing.T, repo string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+	out, err := command.Host(context.Background(), "git", append([]string{"-C", repo}, args...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}

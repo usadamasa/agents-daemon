@@ -7,6 +7,10 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // testNow は月の途中の日付に固定する。「前日」が同じ月に収まり、月初の分岐を避けるため。
@@ -20,13 +24,13 @@ const (
 
 func newLedger(t *testing.T) Ledger {
 	t.Helper()
-	return New(t.TempDir())
+	return NewFS(statefsmem.New(), "/state")
 }
 
 // seed は <day>/<sid>.json に過去の記録を置く。
 func seed(t *testing.T, l Ledger, day, sessionID string, total, carried float64) {
 	t.Helper()
-	writeFile(t, filepath.Join(l.Dir, day, sessionID+".json"),
+	writeFile(t, l, filepath.Join(l.Dir, day, sessionID+".json"),
 		`{"session_id":"`+sessionID+`","total_cost_usd":`+ftoa(total)+`,"carried_usd":`+ftoa(carried)+`}`+"\n")
 }
 
@@ -35,19 +39,19 @@ func ftoa(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
-func writeFile(t *testing.T, path, content string) {
+func writeFile(t *testing.T, l Ledger, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	if err := l.FS.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := afero.WriteFile(l.FS, path, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 }
 
-func readFileString(t *testing.T, path string) string {
+func readFileString(t *testing.T, l Ledger, path string) string {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := afero.ReadFile(l.FS, path)
 	if err != nil {
 		t.Fatalf("ReadFile(%s) error = %v", path, err)
 	}
@@ -78,7 +82,7 @@ func TestRecord(t *testing.T) {
 	t.Run("その日の記録を作り、合算はその日と当月に同じ額が入る", func(t *testing.T) {
 		l := newLedger(t)
 		mustRecord(t, l, "sess-A", 3.79)
-		got := readFileString(t, filepath.Join(l.Dir, today, "sess-A.json"))
+		got := readFileString(t, l, filepath.Join(l.Dir, today, "sess-A.json"))
 		want := `{"session_id":"sess-A","total_cost_usd":3.79,"carried_usd":0}` + "\n"
 		if got != want {
 			t.Errorf("record = %q, want %q", got, want)
@@ -92,7 +96,7 @@ func TestRecord(t *testing.T) {
 	t.Run("session_id が空なら何も書かない", func(t *testing.T) {
 		l := newLedger(t)
 		mustRecord(t, l, "", 3.79)
-		if _, err := os.Stat(l.Dir); !os.IsNotExist(err) {
+		if _, err := l.FS.Stat(l.Dir); !os.IsNotExist(err) {
 			t.Errorf("cost/ が作られている: %v", err)
 		}
 	})
@@ -137,7 +141,7 @@ func TestRecord(t *testing.T) {
 		l := newLedger(t)
 		seed(t, l, yesterday, "sess-A", 2.00, 0)
 		mustRecord(t, l, "sess-A", 3.79)
-		got := readFileString(t, filepath.Join(l.Dir, today, "sess-A.json"))
+		got := readFileString(t, l, filepath.Join(l.Dir, today, "sess-A.json"))
 		want := `{"session_id":"sess-A","total_cost_usd":3.79,"carried_usd":2}` + "\n"
 		if got != want {
 			t.Errorf("record = %q, want %q", got, want)
@@ -168,10 +172,10 @@ func TestRecord(t *testing.T) {
 		if spend := mustSum(t, l); !nearly(spend.Day, 1.79) {
 			t.Errorf("Sum().Day = %v, want 1.79", spend.Day)
 		}
-		if _, err := os.Stat(filepath.Join(l.Dir, "2020-01-01")); !os.IsNotExist(err) {
+		if _, err := l.FS.Stat(filepath.Join(l.Dir, "2020-01-01")); !os.IsNotExist(err) {
 			t.Errorf("2020-01-01 が残っている: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(l.Dir, yesterday)); err != nil {
+		if _, err := l.FS.Stat(filepath.Join(l.Dir, yesterday)); err != nil {
 			t.Errorf("前日のディレクトリが消えている: %v", err)
 		}
 	})
@@ -181,11 +185,11 @@ func TestRecord(t *testing.T) {
 		mustRecord(t, l, "sess-A", 3.79)
 		path := filepath.Join(l.Dir, today, "sess-A.json")
 		at := testNow.Add(-time.Hour)
-		if err := os.Chtimes(path, at, at); err != nil {
+		if err := l.FS.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
 		mustRecord(t, l, "sess-A", 3.79)
-		info, err := os.Stat(path)
+		info, err := l.FS.Stat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,7 +203,7 @@ func TestRecord(t *testing.T) {
 		seed(t, l, yesterday, "sess-A", 2.00, 0)
 		mustRecord(t, l, "sess-A", 3.79)
 		mustRecord(t, l, "sess-A", 4.10)
-		got := readFileString(t, filepath.Join(l.Dir, today, "sess-A.json"))
+		got := readFileString(t, l, filepath.Join(l.Dir, today, "sess-A.json"))
 		want := `{"session_id":"sess-A","total_cost_usd":4.1,"carried_usd":2}` + "\n"
 		if got != want {
 			t.Errorf("record = %q, want %q", got, want)
@@ -217,8 +221,8 @@ func TestSum(t *testing.T) {
 	t.Run("壊れたファイルと日付でない名前は読み飛ばす", func(t *testing.T) {
 		l := newLedger(t)
 		seed(t, l, today, "sess-A", 3.79, 0)
-		writeFile(t, filepath.Join(l.Dir, today, "broken.json"), "{")
-		writeFile(t, filepath.Join(l.Dir, "notes.txt"), "x")
+		writeFile(t, l, filepath.Join(l.Dir, today, "broken.json"), "{")
+		writeFile(t, l, filepath.Join(l.Dir, "notes.txt"), "x")
 		spend := mustSum(t, l)
 		if !nearly(spend.Day, 3.79) || !nearly(spend.Month, 3.79) {
 			t.Errorf("Sum() = %+v, want Day 3.79 Month 3.79", spend)

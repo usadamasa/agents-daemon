@@ -59,7 +59,7 @@ type incarnation struct {
 func TestBind_交錯しても結び直さず辺は組ごとに1本(t *testing.T) {
 	boundSome := false
 	for seed := range bindTraces {
-		s := New(t.TempDir())
+		s := memStore()
 		var clock atomic.Int64
 		now := func() time.Time { return testNow.Add(time.Duration(clock.Add(1)) * time.Second) }
 		for _, pair := range bindPairs[:3] {
@@ -184,7 +184,7 @@ func checkPairs(s Store) string {
 func TestBind_交錯しても消した辺を作り直さない(t *testing.T) {
 	removedSome := 0
 	for seed := range bindTraces {
-		s := New(t.TempDir())
+		s := memStore()
 		for i, pair := range bindPairs[:3] {
 			before, after := endpoints(pair)
 			mustAdd(t, s, before, after, "", testNow.Add(time.Duration(i)*time.Second))

@@ -23,6 +23,7 @@ package sessionstate
 import (
 	"github.com/usadamasa/agents-daemon/internal/ratelimit"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Store は sidecar file の置き場所を持つ。ゼロ値の Store はどのディレクトリも
@@ -35,8 +36,13 @@ type Store struct {
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
 	return Store{
-		RateLimits: ratelimit.New(stateDir),
-		Context:    sessioncontext.New(stateDir),
+		RateLimits: ratelimit.NewFS(fsys, stateDir),
+		Context:    sessioncontext.NewFS(fsys, stateDir),
 	}
 }

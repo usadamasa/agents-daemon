@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Retention は記録を残す期間。ふつうは次の turn で消えるので、これが消すのは閉じたセッションの残りだけ。
@@ -23,12 +24,18 @@ const Retention = 24 * time.Hour
 
 // Store は turn-failures/ の置き場所を持つ。ゼロ値は書かず、読みは「無い」、消さない。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "turn-failures")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "turn-failures")}
 }
 
 // Record はセッションの最後の StopFailure。欄の名前は hook の入力に揃える。
@@ -76,7 +83,7 @@ func (s Store) Ingest(input []byte, now time.Time) error {
 		return err
 	}
 	if in.HookEventName != "StopFailure" {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.FS.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("%s の削除に失敗: %w", path, err)
 		}
 		return nil
@@ -84,7 +91,7 @@ func (s Store) Ingest(input []byte, now time.Time) error {
 	if in.Error == "" {
 		in.Error = unknownError
 	}
-	return statefile.WriteJSONAtomic(path, ".turn-failures.*", Record{
+	return statefile.WriteJSONAtomic(s.FS, path, ".turn-failures.*", Record{
 		SessionID:    in.SessionID,
 		Error:        in.Error,
 		ErrorDetails: in.ErrorDetails,
@@ -100,7 +107,7 @@ func (s Store) Load(sessionID string) (*Record, error) {
 		return nil, err
 	}
 	var rec Record
-	ok, err := statefile.ReadJSON(path, &rec)
+	ok, err := statefile.ReadJSON(s.FS, path, &rec)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -124,7 +131,7 @@ func (s Store) Touch(sessionIDs []string, now time.Time) error {
 		if path == "" {
 			continue
 		}
-		if err := os.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.FS.Chtimes(path, now, now); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}
@@ -133,7 +140,7 @@ func (s Store) Touch(sessionIDs []string, now time.Time) error {
 
 // Prune は mtime が Retention より古い記録を消し、消した数を返す。ディレクトリが無ければ何もしない。
 func (s Store) Prune(now time.Time) (int, error) {
-	return statefile.PruneDir(s.Dir, now.Add(-Retention))
+	return statefile.PruneDir(s.FS, s.Dir, now.Add(-Retention))
 }
 
 // file は sessionID の記録のパス。ゼロ値の Store と空の sessionID は ("", nil) で、呼び出し元は何もしない。

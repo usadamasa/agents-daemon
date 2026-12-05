@@ -15,12 +15,15 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Stderr は cobra 側で必ず inject されるが、テストや直呼び用に nil 時は Discard に fallback する。
 
 // Opts は mine サブコマンドの実行パラメータ。
 type Opts struct {
+	// FS は harvest と memory を読み、candidates を書く FS。skill は置き場の symlink をたどるので OS から読む。
+	FS         statefs.FS
 	Project    string // "" なら Cwd から canonicalize
 	StateDir   string // dream の state ディレクトリ (dream.Dir)。必須
 	HarvestDir string // 空なら StateDir/harvest
@@ -84,7 +87,7 @@ func Run(opts Opts) (Summary, error) {
 	}
 
 	// 1. harvest: 対象 project のセッション
-	sessions, err := record.LoadForProject(resolvedHarvest, project)
+	sessions, err := record.LoadForProject(opts.FS, resolvedHarvest, project)
 	if err != nil {
 		return Summary{}, fmt.Errorf("harvest 読み込み失敗: %w", err)
 	}
@@ -109,7 +112,7 @@ func Run(opts Opts) (Summary, error) {
 	}
 
 	// 4. memory: 対象 project の feedback memory
-	mems, err := corpus.LoadMemories(resolvedMemory)
+	mems, err := corpus.LoadMemories(opts.FS, resolvedMemory)
 	if err != nil {
 		return Summary{}, fmt.Errorf("memory 読み込み失敗: %w", err)
 	}
@@ -119,7 +122,7 @@ func Run(opts Opts) (Summary, error) {
 
 	// 6. jsonl 出力
 	outFile := candidates.Path(opts.StateDir, project, resolvedDate)
-	if err := candidates.Write(outFile, cands); err != nil {
+	if err := candidates.Write(opts.FS, outFile, cands); err != nil {
 		return Summary{}, fmt.Errorf("candidates 書き込み失敗: %w", err)
 	}
 

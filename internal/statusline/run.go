@@ -9,6 +9,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/statusline/spend"
 )
 
@@ -20,14 +21,15 @@ const SpendCapEnv = "CLAUDE_STATUSLINE_SPEND_CAP"
 // Run は `agents-daemon statusline` の本体。stdin を読み切り、state file を書いてから描画を組む。
 // 描画が組めても state の書き込みが失敗していれば、描画と一緒にその理由を返す。
 // 環境 (COLUMNS、HOME、SpendCapEnv) は getenv から読む。claudeDir は Claude Code の設定ディレクトリ
-// (apppath.ClaudeConfigDir) で、空なら ListAgents の名前を出さない。
-func Run(stdin io.Reader, p apppath.Paths, claudeDir string, getenv func(string) string, now time.Time) (string, error) {
+// (apppath.ClaudeConfigDir) で、空なら ListAgents の名前を出さない。state (セッションの状態と cost の台帳) は
+// fsys で読み書きし、Claude Code の設定ディレクトリは OS から読む。
+func Run(stdin io.Reader, fsys statefs.FS, p apppath.Paths, claudeDir string, getenv func(string) string, now time.Time) (string, error) {
 	data, err := io.ReadAll(stdin)
 	if err != nil {
 		return "", fmt.Errorf("stdin の読み込みに失敗: %w", err)
 	}
-	store := sessionstate.New(p.StateDir())
-	ledger := spend.New(p.StateDir())
+	store := sessionstate.NewFS(fsys, p.StateDir())
+	ledger := spend.NewFS(fsys, p.StateDir())
 
 	// 表示と無関係な副作用は幅の判定より前に行う。hidden でも daemon の state は更新する。
 	var errs []error

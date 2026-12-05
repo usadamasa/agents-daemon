@@ -10,6 +10,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/candidates"
 	"github.com/usadamasa/agents-daemon/internal/dream/mine/corpus"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // dailyPrefix は規約から渡る接頭辞の例。memory 名の "standup" を skill "daily-standup" へ結ぶ。
@@ -224,7 +225,7 @@ func TestCandidatesWrite_JsonlFormat(t *testing.T) {
 			CoverageRatio:    0.0,
 		},
 	}
-	if err := candidates.Write(outFile, cands); err != nil {
+	if err := candidates.Write(statefs.OS(), outFile, cands); err != nil {
 		t.Fatalf("candidates.Write: %v", err)
 	}
 	data, err := os.ReadFile(outFile)

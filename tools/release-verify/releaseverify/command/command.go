@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 // Isolated は、bin を env だけを持つ process として起こす command を作る。wrapper は前に置く command (sandbox-exec)。
@@ -22,9 +23,27 @@ func Isolated(ctx context.Context, env, wrapper []string, bin string, args ...st
 // Host は、repo の道具 (git、go、cp など) を呼び手の env で起こす command を作る。devShell の PATH と Go の cache を使う。
 func Host(ctx context.Context, name string, args ...string) *exec.Cmd {
 	// #nosec G204 -- name は固定の道具の名前。引数は設定と ref から決まる
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, hostPath(name), args...)
 	cmd.Env = os.Environ()
 	return cmd
+}
+
+// hostPaths は道具の名前から PATH で引いたパスへの対応。呼び手の PATH は process の間変わらないので、名前ごとに
+// 1 回だけ引く。exec は名前を渡すたびに PATH の全ディレクトリを stat し、go test はその全部を cache の確かめ直しの
+// 入力に数える。
+var hostPaths sync.Map
+
+func hostPath(name string) string {
+	if p, ok := hostPaths.Load(name); ok {
+		return p.(string)
+	}
+	p, err := exec.LookPath(name)
+	if err != nil {
+		// 見つからない名前は exec に渡し、exec が同じ理由で失敗を返す。
+		return name
+	}
+	hostPaths.Store(name, p)
+	return p
 }
 
 // RunHost は Host の command を回し、失敗したら出力を添えて返す。

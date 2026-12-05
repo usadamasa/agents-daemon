@@ -3,11 +3,12 @@ package claudesessions
 import (
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
 
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 )
@@ -26,14 +27,16 @@ func TestFill_補うのは今の前景のprocessのsession(t *testing.T) {
 	pids := []int{100, 101, 102}
 	for seed := range 300 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
-		dir := t.TempDir()
 		procs := map[int]*claudeProc{}
-		s := Store{Dir: dir, Alive: func(int) bool { return true }, StartedAt: func(pid int) (time.Time, bool) {
+		s := memStore(t)
+		s.Alive = func(int) bool { return true }
+		s.StartedAt = func(pid int) (time.Time, bool) {
 			if p := procs[pid]; p != nil {
 				return p.started, true
 			}
 			return time.Time{}, false
-		}}
+		}
+		dir := s.Dir
 		clock := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 		gen := 0
 		var ops []string
@@ -54,17 +57,17 @@ func TestFill_補うのは今の前景のprocessのsession(t *testing.T) {
 				procs[pid] = &claudeProc{sid: fmt.Sprintf("sid-%d", gen), started: clock}
 			case op == "write" && p != nil && !p.written:
 				body := fmt.Sprintf(`{"pid":%d,"sessionId":%q}`, pid, p.sid)
-				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				if err := afero.WriteFile(s.FS, path, []byte(body), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.Chtimes(path, clock, clock); err != nil {
+				if err := s.FS.Chtimes(path, clock, clock); err != nil {
 					t.Fatal(err)
 				}
 				p.written = true
 			case op == "exit" && p != nil:
 				// 正常に終わった claude は自分のファイルを消す。
 				if p.written {
-					if err := os.Remove(path); err != nil {
+					if err := s.FS.Remove(path); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -95,19 +98,12 @@ func TestFill_補う対象でないpaneは変えない(t *testing.T) {
 	pids := []int{0, 100, 101, 102, 103}
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 76)) // #nosec G115 -- seed は非負
-		config := t.TempDir()
-		dir := filepath.Join(config, "sessions")
-		if err := os.MkdirAll(dir, 0o750); err != nil {
-			t.Fatal(err)
-		}
+		s := memStore(t)
 		registered := map[int]string{}
 		for _, pid := range pids[1:] {
 			if r.IntN(2) == 0 {
 				registered[pid] = fmt.Sprintf("reg-%d", pid)
-				body := fmt.Sprintf(`{"pid":%d,"sessionId":%q}`, pid, registered[pid])
-				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", pid)), []byte(body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				write(t, s, fmt.Sprintf("%d.json", pid), fmt.Sprintf(`{"pid":%d,"sessionId":%q}`, pid, registered[pid]))
 			}
 		}
 		var panes []multiplexer.Pane
@@ -124,7 +120,7 @@ func TestFill_補う対象でないpaneは変えない(t *testing.T) {
 		}
 		before := append([]multiplexer.Pane(nil), panes...)
 
-		if err := New(config).Fill(panes); err != nil {
+		if err := s.Fill(panes); err != nil {
 			t.Fatalf("seed %d: Fill error = %v", seed, err)
 		}
 		if len(panes) != len(before) {

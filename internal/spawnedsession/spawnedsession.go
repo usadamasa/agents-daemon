@@ -20,7 +20,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
 // Record は印 1 つ。
@@ -31,12 +34,18 @@ type Record struct {
 
 // Store は spawned-sessions/ の置き場所を持つ。ゼロ値は Dir が空で、書き込みはエラー、読み込みは空になる。
 type Store struct {
+	FS  statefs.FS
 	Dir string
 }
 
 // New は XDG state ディレクトリ (apppath.Paths.StateDir) から置き場所を導出する。
 func New(stateDir string) Store {
-	return Store{Dir: filepath.Join(stateDir, "spawned-sessions")}
+	return NewFS(statefs.OS(), stateDir)
+}
+
+// NewFS は fsys の上の stateDir から置き場所を導出する。
+func NewFS(fsys statefs.FS, stateDir string) Store {
+	return Store{FS: fsys, Dir: filepath.Join(stateDir, "spawned-sessions")}
 }
 
 // Put は session の印を書く。同じ session の印は書き直す。
@@ -47,7 +56,7 @@ func (s Store) Put(sessionID string) error {
 	if sessionID == "" {
 		return errors.New("session ID が空なので印を書かない")
 	}
-	return statefile.WriteJSONAtomic(s.path(sessionID), ".spawned.*", Record{SessionID: sessionID, CreatedAt: time.Now()})
+	return statefile.WriteJSONAtomic(s.FS, s.path(sessionID), ".spawned.*", Record{SessionID: sessionID, CreatedAt: time.Now()})
 }
 
 // Get は session の印を返す。無いか読めなければ false。
@@ -55,7 +64,7 @@ func (s Store) Get(sessionID string) (Record, bool) {
 	if s.Dir == "" {
 		return Record{}, false
 	}
-	return read(s.path(sessionID))
+	return s.read(s.path(sessionID))
 }
 
 // List は印を返す。置き場が無ければ空。壊れたファイルと書きかけの一時ファイルは読み飛ばす。
@@ -63,7 +72,7 @@ func (s Store) List() ([]Record, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -76,7 +85,7 @@ func (s Store) List() ([]Record, error) {
 		if e.IsDir() || name[0] == '.' || filepath.Ext(name) != ".json" {
 			continue
 		}
-		if rec, ok := read(filepath.Join(s.Dir, name)); ok {
+		if rec, ok := s.read(filepath.Join(s.Dir, name)); ok {
 			out = append(out, rec)
 		}
 	}
@@ -85,7 +94,10 @@ func (s Store) List() ([]Record, error) {
 
 // Remove は印を消す。無ければ何もしない。
 func (s Store) Remove(sessionID string) error {
-	if err := os.Remove(s.path(sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if s.Dir == "" {
+		return nil
+	}
+	if err := s.FS.Remove(s.path(sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -96,8 +108,8 @@ func (s Store) path(sessionID string) string {
 	return filepath.Join(s.Dir, hex.EncodeToString(sum[:8])+".json")
 }
 
-func read(path string) (Record, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- spawned-sessions/ 配下の走査で得たパス
+func (s Store) read(path string) (Record, bool) {
+	data, err := afero.ReadFile(s.FS, path)
 	if err != nil {
 		return Record{}, false
 	}

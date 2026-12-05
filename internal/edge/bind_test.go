@@ -2,9 +2,12 @@ package edge
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/spf13/afero"
+
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // pickFrom は名前 → session ID の表で選ぶ Pick。選んだ辺の created_at を seen に残す。
@@ -20,7 +23,7 @@ func pickFrom(names map[string]string, seen *[]time.Time) Pick {
 
 func files(t *testing.T, s Store) []string {
 	t.Helper()
-	entries, err := os.ReadDir(s.Dir)
+	entries, err := afero.ReadDir(s.FS, s.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +39,7 @@ func files(t *testing.T, s Store) []string {
 // Bind は session:<名前> の端点を sid:<id> に書き換え、元の参照を bound_from に残す。id とファイルは変わらない。
 // Pick には辺を書いた時刻を渡す。選べない名前の端点はそのまま。
 func TestBind(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	added := mustAdd(t, s, Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "session:later", CWD: "/home/b"}, "後", testNow)
 	var seen []time.Time
 	bound, err := s.Bind(pickFrom(map[string]string{"a": "S1"}, &seen))
@@ -62,7 +65,7 @@ func TestBind(t *testing.T) {
 
 // 結びついた端点は結び直さない。後から同じ名前の別のセッションが選ばれても変わらない。
 func TestBind_once(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "issue:o/r#1", CWD: "/home/b"}, "", testNow)
 	if _, err := s.Bind(pickFrom(map[string]string{"a": "S1"}, nil)); err != nil {
 		t.Fatal(err)
@@ -79,7 +82,7 @@ func TestBind_once(t *testing.T) {
 // 結びついた後に同じ参照の組で edge add しても、結びついた端点は名前に戻らず、辺は増えない。
 // 結びついた後の参照の組 (sid:) で edge add しても同じ辺に当たる。
 func TestAdd_afterBind(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	before, after := Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "session:b", CWD: "/home/b"}
 	mustAdd(t, s, before, after, "", testNow)
 	if _, err := s.Bind(pickFrom(map[string]string{"a": "S1"}, nil)); err != nil {
@@ -113,7 +116,7 @@ func TestRemove_afterBind(t *testing.T) {
 		{"書いたときの参照", "session:a"},
 		{"結びついた後の参照", "sid:S1"},
 	} {
-		s := New(t.TempDir())
+		s := memStore()
 		added := mustAdd(t, s, Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "session:b", CWD: "/home/b"}, "", testNow)
 		if _, err := s.Bind(pickFrom(map[string]string{"a": "S1"}, nil)); err != nil {
 			t.Fatal(err)
@@ -130,7 +133,7 @@ func TestRemove_afterBind(t *testing.T) {
 
 // 結びつけると今の参照の組が既にある辺と重なるときは、同じ依存なので結びつける側を消して 1 本にする。
 func TestBind_mergesSamePair(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	kept := mustAdd(t, s, Endpoint{Ref: "sid:S1", CWD: "/home/a"}, Endpoint{Ref: "issue:o/r#1", CWD: "/home/b"}, "", testNow).Edge
 	mustAdd(t, s, Endpoint{Ref: "session:a", CWD: "/home/a"}, Endpoint{Ref: "issue:o/r#1", CWD: "/home/b"}, "", testNow)
 	bound, err := s.Bind(pickFrom(map[string]string{"a": "S1"}, nil))
@@ -144,7 +147,7 @@ func TestBind_mergesSamePair(t *testing.T) {
 
 // 両端が同じセッションになる結びつけはしない (自分自身への辺を作らない)。
 func TestBind_noSelfEdge(t *testing.T) {
-	s := New(t.TempDir())
+	s := memStore()
 	mustAdd(t, s, Endpoint{Ref: "sid:S1", CWD: "/home/a"}, Endpoint{Ref: "session:a", CWD: "/home/b"}, "", testNow)
 	if bound, err := s.Bind(pickFrom(map[string]string{"a": "S1"}, nil)); err != nil || len(bound) != 0 {
 		t.Fatalf("Bind() = %+v, %v", bound, err)
@@ -156,12 +159,12 @@ func TestBind_noSelfEdge(t *testing.T) {
 
 // 置き場が無い・ゼロ値の Store では何もしない。
 func TestBind_noDir(t *testing.T) {
-	for _, s := range []Store{{}, New(filepath.Join(t.TempDir(), "missing"))} {
+	for _, s := range []Store{{}, NewFS(statefsmem.New(), "/missing")} {
 		if bound, err := s.Bind(pickFrom(nil, nil)); err != nil || len(bound) != 0 {
 			t.Errorf("Bind() = %+v, %v", bound, err)
 		}
 		if s.Dir != "" {
-			if _, err := os.Stat(s.Dir); !os.IsNotExist(err) {
+			if _, err := s.FS.Stat(s.Dir); !os.IsNotExist(err) {
 				t.Errorf("置き場を作った: %v", err)
 			}
 		}

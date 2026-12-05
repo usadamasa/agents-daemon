@@ -14,8 +14,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/dream/harvest/record"
 	"github.com/usadamasa/agents-daemon/internal/dream/policy"
+	"github.com/usadamasa/agents-daemon/internal/statefs"
+	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // randomPIIRules は a、b、c の文字だけで書いた literal の規則を作る。replacement が当たってよいのは、自分より先に
@@ -224,15 +228,15 @@ func TestScanSessionFile_記録の発言の欄は伏せた後のtextから上限
 }
 
 // harvestedIDs は state の harvest 配下の全ファイルから session_id を集める。
-func harvestedIDs(t *testing.T, stateDir string) map[string]bool {
+func harvestedIDs(t *testing.T, fsys statefs.FS, stateDir string) map[string]bool {
 	t.Helper()
 	ids := map[string]bool{}
-	files, err := filepath.Glob(filepath.Join(stateDir, "harvest", "*.jsonl"))
+	files, err := afero.Glob(fsys, filepath.Join(stateDir, "harvest", "*.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range files {
-		data, err := os.ReadFile(f) // #nosec G304 -- テストの一時ディレクトリ
+		data, err := afero.ReadFile(fsys, f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +273,8 @@ func TestRun_読めなかったセッションは次のincrementalで拾われ�
 	for seed := range 5 {
 		r := rand.New(rand.NewPCG(uint64(seed), 2)) // #nosec G115 -- seed は非負
 		projectsDir := t.TempDir()
-		stateDir := t.TempDir()
+		fsys := statefsmem.New()
+		stateDir := "/state"
 		age := time.Duration(1+r.IntN(48)) * time.Hour
 		path := newSession(t, projectsDir, "unreadable", age)
 		if err := os.Chmod(path, 0o000); err != nil {
@@ -279,7 +284,7 @@ func TestRun_読めなかったセッションは次のincrementalで拾われ�
 			_ = f.Close()
 			t.Fatal("権限を外しても開けるので、読めない状態を作れない")
 		}
-		opts := Opts{ProjectsDir: projectsDir, StateDir: stateDir, Days: 14, Incremental: true}
+		opts := Opts{FS: fsys, ProjectsDir: projectsDir, StateDir: stateDir, Days: 14, Incremental: true}
 		if _, err := Run(opts); err != nil {
 			t.Fatal(err)
 		}
@@ -289,7 +294,7 @@ func TestRun_読めなかったセッションは次のincrementalで拾われ�
 		if _, err := Run(opts); err != nil {
 			t.Fatal(err)
 		}
-		if !harvestedIDs(t, stateDir)["unreadable"] {
+		if !harvestedIDs(t, fsys, stateDir)["unreadable"] {
 			t.Fatalf("seed=%d age=%s: 読めるようになったセッションが 2 回目の --incremental で拾われない", seed, age)
 		}
 	}
@@ -300,8 +305,9 @@ func TestRun_前回の走査より後に置いたセッションをincremental�
 	for seed := range 5 {
 		r := rand.New(rand.NewPCG(uint64(seed), 3)) // #nosec G115 -- seed は非負
 		projectsDir := t.TempDir()
-		stateDir := t.TempDir()
-		opts := Opts{ProjectsDir: projectsDir, StateDir: stateDir, Days: 14, Incremental: true}
+		fsys := statefsmem.New()
+		stateDir := "/state"
+		opts := Opts{FS: fsys, ProjectsDir: projectsDir, StateDir: stateDir, Days: 14, Incremental: true}
 		if _, err := Run(opts); err != nil {
 			t.Fatal(err)
 		}
@@ -310,7 +316,7 @@ func TestRun_前回の走査より後に置いたセッションをincremental�
 		if _, err := Run(opts); err != nil {
 			t.Fatal(err)
 		}
-		if !harvestedIDs(t, stateDir)["restored"] {
+		if !harvestedIDs(t, fsys, stateDir)["restored"] {
 			t.Fatalf("seed=%d age=%s: 前回の走査の後に置いたセッションが拾われない", seed, age)
 		}
 	}

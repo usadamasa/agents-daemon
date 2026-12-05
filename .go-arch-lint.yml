@@ -51,6 +51,7 @@ components:
       - "internal/daemonstate"
       - "internal/protocol"
       - "internal/protocol/generate"
+      - "internal/unloggedtest"
   handoff:
     in:
       - "internal/deps/**"

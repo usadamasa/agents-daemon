@@ -72,7 +72,8 @@ var halted = map[string]bool{StateQuestion: true, StatePermission: true, StateLi
 //   - LongestChain は止まっているノード (待ちの輪を含む) から数え、止まっているノードが無ければ空
 //   - BlockedBy は完了していない上流を、止まっているもの、進行中のものの順に選ぶ。Memos は消えたメモの id を落とす
 //   - before 側の sid: の端点が末端のタスクを複数持つと、末端をセッションのノード (sid:) に集め、辺の記録は
-//     そのノードからの 1 本にする (#405)。after 側の sid: は根のタスクの数だけの Link になる
+//     そのノードからの 1 本にする (#405)。after 側の sid: は根のタスクの数だけの Link になる。導いた辺の after 側の
+//     sid: は末端 (または活動の置き場) の 1 つのノードにする (#808)
 //   - 線の 1 本も引かれない終了したセッションの置き場のノードは図に載せない。相手がすべて完了した置き場は完了を隠した図から外す (#455)
 type (
 	// Graph はセッションをまたぐタスクの依存の DAG (#134)。
@@ -210,13 +211,13 @@ func (g *builder) linkBlockedBy() {
 
 // linkEdges は辺の記録の端点をノードに解決して辺にする。before 側は末端 (複数ならセッションのノード)、after 側は
 // 根のタスクにつなぐ。daemon が導いた PR からの辺は、PR が済まないとセッションの作業を終えられないことを表すので、
-// after 側も末端につなぐ。note は edge add で書いた補足だけで、daemon が引いた issue / PR の題は参照のノードの題に出す。
+// after 側も末端につなぐ (derivedSink)。note は edge add で書いた補足だけで、daemon が引いた issue / PR の題は参照のノードの題に出す。
 func (g *builder) linkEdges() {
 	for _, e := range g.in.Edges {
 		befores := g.resolve(e.Before, g.sinkHub)
 		pick := g.roots
 		if e.Derived {
-			pick = g.sinkHub
+			pick = g.derivedSink
 		}
 		afters := g.resolve(e.After, pick)
 		via := &protocol.EdgeRecord{ID: e.ID, Before: e.Before, After: e.After, Note: e.Note}
@@ -349,7 +350,7 @@ func (g *builder) roots(sessionID string) []string {
 // sinkHub は before 側の sid: の端点のノード。末端が 1 つならそのノード、複数あるなら末端 (輪で末端が無ければ
 // セッションのノード全部) を sid:<id> のノードに集めてそれを返す。どの末端を待つ辺かは記録に無いので、末端の全部と
 // 組み合わせると辺の記録 1 つが末端の数だけ線になる (#405)。活動の置き場のノードは、末端がすべて完了なら集めない。
-// 状態がセッションの活動のままなので、集めると済んだ作業の下流を止めてしまう。
+// 状態がセッションの活動のままなので、集めると済んだ作業の下流を止めてしまう。導いた辺の after 側は derivedSink が解く。
 func (g *builder) sinkHub(sessionID string) []string {
 	key := ref.SessionID(sessionID)
 	if g.nodes[key] != nil && !g.statusOnly[key] {
@@ -384,6 +385,26 @@ func (g *builder) sinkHub(sessionID string) []string {
 		g.link(k, hub, LinkTask, nil)
 	}
 	return []string{hub}
+}
+
+// derivedSink は導いた辺の after 側の sid: の端点のノード。末端がすべて完了で活動の置き場のノードがあれば、
+// 置き場をそのまま返す (#808)。止められているのはまだ動いているセッションなので、完了した末端へ分けない。
+// 置き場は集めずに残し、before 側の sinkHub の規則 (済んだ末端を集めない) を辺の記録の順によらず保つ。
+func (g *builder) derivedSink(sessionID string) []string {
+	key := ref.SessionID(sessionID)
+	if !g.statusOnly[key] {
+		return g.sinkHub(sessionID)
+	}
+	keys := g.sinks(sessionID)
+	if len(keys) == 0 {
+		keys = g.bySession[sessionID]
+	}
+	for _, k := range keys {
+		if g.nodes[k].State != StateCompleted {
+			return g.sinkHub(sessionID)
+		}
+	}
+	return []string{key}
 }
 
 // sinks はセッションのノードのうち、同じセッションのどのノードも止めていないもの。

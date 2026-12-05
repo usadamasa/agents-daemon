@@ -80,6 +80,13 @@ func randomInput(r *rand.Rand) Input {
 		seen[pair] = true
 		in.Edges = append(in.Edges, edge.Edge{ID: "e" + strconv.Itoa(i), Before: edge.Endpoint{Ref: pair[0], CWD: "/w"}, After: edge.Endpoint{Ref: pair[1], CWD: "/w"}})
 	}
+	// daemon が PR から出したセッションへ導いた辺。
+	for _, it := range invItems {
+		if r.IntN(3) == 0 {
+			s := invSessions[r.IntN(len(invSessions))]
+			in.Edges = append(in.Edges, edge.Edge{ID: "d" + it, Before: edge.Endpoint{Ref: it, CWD: "/w"}, After: edge.Endpoint{Ref: ref.SessionID(s), CWD: "/w"}, Derived: true})
+		}
+	}
 	return in
 }
 
@@ -305,6 +312,35 @@ func TestBuild_セッションからの辺の記録は1つのノードから引�
 	})
 	if multi == 0 {
 		t.Error("タスクを複数持つセッションからの辺の記録が一度もできなかった (入力の生成を見直す)")
+	}
+}
+
+// daemon が導いた辺 (pr → sid) の記録 1 つから引かれる線の after 側は、セッションのタスクの状態によらず 1 つのノードに
+// なる (#808)。
+func TestBuild_導いた辺の記録は1つのノードへ引かれる(t *testing.T) {
+	settled := 0
+	forEachBuild(t, func(in Input, g Graph) string {
+		for _, e := range in.Edges {
+			if !e.Derived {
+				continue
+			}
+			afters := map[string]bool{}
+			for _, l := range g.Links {
+				if l.Edge != nil && l.Edge.ID == e.ID {
+					afters[l.After] = true
+				}
+			}
+			if sessionID, _ := strings.CutPrefix(e.After.Ref, "sid:"); settledStatusOnly(in, sessionID) && len(sessionSinks(in, sessionID)) > 1 {
+				settled++
+			}
+			if len(afters) > 1 {
+				return fmt.Sprintf("導いた辺の記録 %s (%s → %s) が %d 個のノード %v へ引かれた", e.ID, e.Before.Ref, e.After.Ref, len(afters), afters)
+			}
+		}
+		return ""
+	})
+	if settled == 0 {
+		t.Error("末端がすべて完了したセッションへの導いた辺が一度もできなかった (入力の生成を見直す)")
 	}
 }
 

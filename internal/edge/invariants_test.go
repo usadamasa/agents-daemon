@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/statefile"
+	"github.com/usadamasa/agents-daemon/internal/unloggedtest"
 )
 
 // Add は端点ごとに git を起こす (gitrepo.RepoKey) ので、回数は monitor や parking より少なめにする。
@@ -29,6 +30,10 @@ const (
 var edgeRefs = []string{"session:a", "session:b", "issue:usadamasa/agents-daemon#1", "task:s1/2", "sid:s2"}
 
 func TestStore_交錯しても参照の組ごとに1つの辺になる(t *testing.T) {
+	unloggedtest.Run(t, storeKeepsOneEdgePerRefPair)
+}
+
+func storeKeepsOneEdgePerRefPair(t *testing.T) {
 	removedSome := 0
 	defer func() {
 		if removedSome == 0 {
@@ -223,6 +228,10 @@ var nameRefs = []string{"session:a", "session:b", "issue:usadamasa/agents-daemon
 // Add、Remove、Bind、Anchor、Unanchor をどの順に重ねても、辺のファイルの名前は中身の id で、id は書いたときの参照の組から
 // 決まる。残った辺は書いたときの参照の組の Remove で消える。
 func TestStore_辺のファイル名は中身のidと一致する(t *testing.T) {
+	unloggedtest.Run(t, storeFileNameMatchesEdgeID)
+}
+
+func storeFileNameMatchesEdgeID(t *testing.T) {
 	sessions := map[string]string{"a": "s3", "b": "s4"}
 	bound := 0
 	defer func() {
@@ -462,6 +471,10 @@ var pruneRefs = []string{"sid:a", "sid:b", "task:a/1", "task:c/1", "pr:o/r#1", "
 // Touch と Prune をどう重ねても、Prune は最後の更新から Retention 以上経ったファイルだけを消し、ロックは消さない。
 // Touch は当てた辺の mtime だけを進め、ファイルの中身を変えない。
 func TestPrune_消えるのは保持期間を過ぎたファイルだけでTouchは中身を変えない(t *testing.T) {
+	unloggedtest.Run(t, pruneRemovesOnlyExpiredFiles)
+}
+
+func pruneRemovesOnlyExpiredFiles(t *testing.T) {
 	ages := []time.Duration{0, Retention - time.Second, Retention, Retention + time.Second}
 	type file struct {
 		name    string

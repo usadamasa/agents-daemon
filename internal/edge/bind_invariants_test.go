@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/usadamasa/agents-daemon/internal/unloggedtest"
 )
 
 const (
@@ -57,6 +59,10 @@ type incarnation struct {
 }
 
 func TestBind_交錯しても結び直さず辺は組ごとに1本(t *testing.T) {
+	unloggedtest.Run(t, bindKeepsOneEdgePerPairUnderInterleaving)
+}
+
+func bindKeepsOneEdgePerPairUnderInterleaving(t *testing.T) {
 	boundSome := false
 	for seed := range bindTraces {
 		s := New(t.TempDir())

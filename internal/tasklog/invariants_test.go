@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
+	"github.com/usadamasa/agents-daemon/internal/unloggedtest"
 )
 
 const (
@@ -29,6 +30,10 @@ const (
 )
 
 func TestIngest_TaskCreateの記録は乱択の交錯で失われない(t *testing.T) {
+	unloggedtest.Run(t, ingestKeepsTaskCreateUnderInterleaving)
+}
+
+func ingestKeepsTaskCreateUnderInterleaving(t *testing.T) {
 	base := fixture(t, "task-create-alpha")
 	// 一覧の後に作られた記録を、後から動いた TaskList の hook が消しに行く形を一度は通る (通らなければ sync の保護を確かめていない)。
 	listsBeforeLater := 0
@@ -140,6 +145,10 @@ func TestIngest_古いTaskListの一覧が後のTaskUpdateのstatusを巻き戻�
 // TaskList の tool が一覧を取った後に TaskUpdate がタスクを消すと、2 つの hook がどちらの順で届いても、消したタスクの記録は
 // 残らない (古い一覧が作り直さない)。
 func TestIngest_古いTaskListの一覧が消したタスクを作り直さない(t *testing.T) {
+	unloggedtest.Run(t, ingestStaleTaskListDoesNotRecreateDeleted)
+}
+
+func ingestStaleTaskListDoesNotRecreateDeleted(t *testing.T) {
 	checkStaleList(t, []string{"deleted"})
 }
 
@@ -252,6 +261,10 @@ func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消�
 // 空になったセッションのディレクトリを Prune が消すのと、そのセッションの最初の TaskCreate の hook が交錯しても、
 // hook はエラーにならず記録が残る。
 func TestIngest_Pruneと交錯しても最初のTaskCreateの記録が残る(t *testing.T) {
+	unloggedtest.Run(t, ingestKeepsFirstTaskCreateAgainstPrune)
+}
+
+func ingestKeepsFirstTaskCreateAgainstPrune(t *testing.T) {
 	base := fixture(t, "task-create-alpha")
 	const rounds = 3000
 	for round := range rounds {
@@ -364,6 +377,10 @@ func (f prunedFile) String() string {
 // keepCompleted のセッションなら経過によらず残り、辺の端点なら Retention まで、それ以外は CompletedRetention まで残る。
 // 未完了のタスクと TodoWrite のリストは Retention まで残る。残る記録の無いセッションのディレクトリは消える。
 func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(t *testing.T) {
+	unloggedtest.Run(t, pruneRetentionFollowsStatusAndEndpoints)
+}
+
+func pruneRetentionFollowsStatusAndEndpoints(t *testing.T) {
 	// 経過は保持期間の境目から 1 時間離して取り、境目の等号には立ち入らない。
 	ages := []time.Duration{time.Hour, CompletedRetention - time.Hour, CompletedRetention + time.Hour, Retention - time.Hour, Retention + time.Hour}
 	statuses := []string{"pending", "in_progress", "completed"}
@@ -454,6 +471,10 @@ func TestPrune_残す期間はstatusとkeepCompletedと辺の端点で決まる(
 // どの順で TaskCreate、TaskUpdate (deleted を含む)、TaskList の hook を記録しても、タスクの記録のファイル名は
 // <中の id>.json になる。
 func TestIngest_タスクの記録のファイル名は中のidと一致する(t *testing.T) {
+	unloggedtest.Run(t, ingestFileNameMatchesTaskID)
+}
+
+func ingestFileNameMatchesTaskID(t *testing.T) {
 	base := fixture(t, "task-create-alpha")
 	ids := []string{"1", "2", "3", "10", "a", "b-2", "X_y"}
 	statuses := []string{"pending", "in_progress", "completed", "deleted"}

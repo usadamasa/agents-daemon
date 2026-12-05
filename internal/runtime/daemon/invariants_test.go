@@ -19,11 +19,16 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
 	"github.com/usadamasa/agents-daemon/internal/turnfailure"
+	"github.com/usadamasa/agents-daemon/internal/unloggedtest"
 )
 
 // 1 つの上限の出来事 (同じ transcript の entry) に対する再開の送信は、pane の列挙からその pane が一時的に欠けても、
 // 合わせて maxRetries 回で打ち切られる。
 func TestDaemonRuntimeTick_列挙から欠けても再開の送信はmaxRetries回まで(t *testing.T) {
+	unloggedtest.Run(t, tickResendsAtMostMaxRetriesWhenUnlisted)
+}
+
+func tickResendsAtMostMaxRetriesWhenUnlisted(t *testing.T) {
 	maxRetries := config.Default().MaxRetries
 	for seed := range 60 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
@@ -117,6 +122,10 @@ func TestHousekeep_生きているセッションのcontextを消さない(t *te
 // 上限で止まった turn の失敗の記録 (StopFailure hook が turn の終わりに書く) は、そのセッションの pane が見えている間、
 // 上限の待機が明ける時刻 (解除 + margin) まで保持期間の掃除で消えない。待機明けに上限の出来事へ添えるため。
 func TestHousekeep_turnの失敗の記録は待機が明けるまで残る(t *testing.T) {
+	unloggedtest.Run(t, housekeepKeepsTurnFailureUntilWake)
+}
+
+func housekeepKeepsTurnFailureUntilWake(t *testing.T) {
 	margin := time.Duration(config.Default().MarginSeconds) * time.Second
 	entryAt := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 	for seed := range 200 {
@@ -241,6 +250,10 @@ var limitEventQuiet = []string{"monitoring", "still-waiting", "not-claude-agent"
 // 上限の出来事の記録 (limit-events) は、pane の tick の結果が切り替わった tick でだけ 1 行増え、同じ結果が続く間は
 // 増えない。送信は 1 回ずつが別の出来事なので、試行回数の違う retried は切り替わりとして数える。
 func TestDaemonRuntimeTick_上限の出来事は切り替わったtickでだけ残す(t *testing.T) {
+	unloggedtest.Run(t, tickRecordsLimitEventOnlyOnChange)
+}
+
+func tickRecordsLimitEventOnlyOnChange(t *testing.T) {
 	const transcriptLimited2 = `{"type":"assistant","uuid":"0f3c9a7e-2b4d-4c6e-8a1b-3d5f7e9a1c2b","timestamp":"2026-10-04T12:40:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your session limit · resets 2:30am (Asia/Tokyo)"}]},"quotaLimits":{"status":"rejected","resetsAt":1791131400,"rateLimitType":"five_hour","overageStatus":"rejected"},"error":"rate_limit","isApiErrorMessage":true,"apiErrorStatus":429,"version":"2.1.289"}`
 	transcripts := []string{transcriptLimited, transcriptLimited, transcriptLimited2, transcriptIdle}
 	screens := []string{

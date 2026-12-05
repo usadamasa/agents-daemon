@@ -111,6 +111,7 @@
         "inferred": { "type": "string", "description": "companion の推定の題" },
         "summary": { "type": "string", "description": "最後のターンの応答の 1 行目" },
         "turns": { "type": "integer", "description": "UserPromptSubmit の数 (peer の delivery も数える)" },
+        "compactions": { "type": "integer", "description": "SessionStart (source compact) の数。mod が compact の後にパーキングのメモを伝え直す契機" },
         "started_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" },
         "prompted_at": { "type": "string", "format": "date-time", "description": "最後の UserPromptSubmit の時刻" },

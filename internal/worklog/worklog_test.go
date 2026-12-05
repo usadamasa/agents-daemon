@@ -478,6 +478,50 @@ func TestIngest_SessionStartとSessionEndは記録が無ければ何もしない
 	}
 }
 
+// compact の SessionStart は compactions を 1 つ進める。mod はこの数が増えたのを見てパーキングのメモを伝え直す。
+func TestIngest_compactのSessionStartはcompactionsを進める(t *testing.T) {
+	s := memStore()
+	// 記録が無ければ作らない (ほかの SessionStart と同じ)。
+	if res := mustIngest(t, s, hook("SessionStart", `"source": "compact"`), now); res.Written {
+		t.Errorf("記録が無いときの Result = %+v, want 書かない", res)
+	}
+	if _, ok := s.Get("s1"); ok {
+		t.Fatal("記録が作られた")
+	}
+
+	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)
+	for i, at := range []time.Time{now.Add(time.Hour), now.Add(2 * time.Hour)} {
+		res := mustIngest(t, s, hook("SessionStart", `"source": "compact"`), at)
+		if !res.Written {
+			t.Errorf("%d 回目の Result = %+v, want Written", i+1, res)
+		}
+		if got := mustGet(t, s, "s1"); got.Compactions != i+1 || !got.UpdatedAt.Equal(at) {
+			t.Errorf("%d 回目の後 = compactions %d、updated_at %v", i+1, got.Compactions, got.UpdatedAt)
+		}
+	}
+	// startup と resume は数えない。
+	for _, source := range []string{"startup", "resume"} {
+		mustIngest(t, s, hook("SessionStart", `"source": "`+source+`"`), now.Add(3*time.Hour))
+		if got := mustGet(t, s, "s1"); got.Compactions != 2 {
+			t.Errorf("%s の後の compactions = %d, want 2", source, got.Compactions)
+		}
+	}
+}
+
+// subagent の compact も親の session_id で SessionStart (source compact) を呼ぶ。main の会話は置き換わらないので数えない。
+// cc-premise: 2.1.337 hooks subagent の compact の SessionStart は agent_id と agent_type を持つ (実測)
+func TestIngest_subagentのcompactは数えない(t *testing.T) {
+	s := memStore()
+	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)
+	res := mustIngest(t, s, hook("SessionStart", `"source": "compact"`, `"agent_id": "a1"`, `"agent_type": "Explore"`), now.Add(time.Hour))
+	if res.Written {
+		t.Errorf("Result = %+v, want 書かない", res)
+	}
+	if got := mustGet(t, s, "s1"); got.Compactions != 0 {
+		t.Errorf("compactions = %d, want 0", got.Compactions)
+	}
+}
+
 func TestIngest_SessionEndはendedを書きresumeのSessionStartが消す(t *testing.T) {
 	s := memStore()
 	mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "p"`), now)

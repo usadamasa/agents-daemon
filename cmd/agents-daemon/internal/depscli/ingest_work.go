@@ -62,7 +62,11 @@ func logIngestWork(stateDir string, res worklog.Result, pluginVersion string, er
 	case err != nil:
 		_ = eventlog.Record(stateDir, res.SessionID, "ingest-work.failed", []string{kv("event", res.Event), kv("reason", err)}, now)
 	case res.Event == "SessionStart":
-		_ = eventlog.Record(stateDir, res.SessionID, "ingest-work", []string{kv("event", res.Event), kv("source", res.Source), kv("plugin_version", pluginVersion)}, now)
+		fields := []string{kv("event", res.Event), kv("source", res.Source), kv("plugin_version", pluginVersion)}
+		if res.AgentType != "" {
+			fields = append(fields, kv("agent_type", res.AgentType))
+		}
+		_ = eventlog.Record(stateDir, res.SessionID, "ingest-work", fields, now)
 	case res.Created:
 		_ = eventlog.Record(stateDir, res.SessionID, "ingest-work", []string{kv("event", res.Event), kv("created", true)}, now)
 	case res.Ended:

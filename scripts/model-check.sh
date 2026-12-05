@@ -77,12 +77,14 @@ run models/handoff Handoff Handoff.cfg holds
 # 取るのと宛先を書くのを別の park set にすると、宛先の無い handed が見える (HandedHasDestination の反例)。
 run models/handoff Handoff HandoffSplit.cfg violated
 run models/handoff TaskLog TaskLog.cfg holds
-# 選ぶのと told に足すのを 1 回の update で行い、compact で told を空にする形 (hooks/notice.ts)。
+# 選ぶのと told に足すのを 1 回の update で行い、compact の回数が変わっていれば told を空にする形 (hooks/notice.ts)。
 run models/handoff FileNotice FileNotice.cfg holds slow
 # told を読んでから別のステップで書くと、並列の Read が同じメモを 2 回添える (AtMostOnce の反例)。
 run models/handoff FileNotice FileNoticeRace.cfg violated
 # compact の後も told が残ると、compact の前に伝えたメモを model が忘れたまま伝え直さない (Informed の反例)。
 run models/handoff FileNotice FileNoticeCompact.cfg violated
+# compact の回数の記録が最初の tool の呼び出しに遅れると、その呼び出しは伝え直さない (Informed の反例)。
+run models/handoff FileNotice FileNoticeLag.cfg violated
 # 結びつけと edge add / edge rm を edges/.lock の中で読んで書く形 (edge パッケージの Bind、Add、Remove)。
 run models/handoff EdgeBind EdgeBind.cfg holds
 # lock 無しで edge add が読んでから書くと、間に結びついた端点を名前に戻す (BindOnce の反例)。

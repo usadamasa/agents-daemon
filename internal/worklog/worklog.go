@@ -3,7 +3,8 @@
 // 作業の単位として載り、辺の端点 (sid:<session_id>) にもなれるようにする。読み手は依存図 (deps)。
 //
 //	work/<session_id>.json   セッション 1 つの作業 (subject と出どころ、companion の推定の題、最後のターンの要約、turns、
-//	                         最後の prompt と Stop の時刻、始まりと終わり、cwd とその repo の鍵、出した PR)
+//	                         最後の prompt と Stop の時刻、始まりと終わり、cwd とその repo の鍵、出した PR、
+//	                         main の会話の compact の回数。回数は notice の mod がパーキングのメモを伝え直す契機)
 //	work/.lock               hook、`work set`、prune を直列にするロック
 //
 // 書くのは hook (SessionStart / UserPromptSubmit / Stop / SessionEnd と、Bash の PostToolUse が `agents-daemon ingest-work` に
@@ -20,6 +21,7 @@
 package worklog
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -145,6 +147,8 @@ type Result struct {
 	SessionID string
 	// Source は SessionStart の source (startup、resume、fork など)。ほかの event では空。
 	Source string
+	// AgentType は subagent の中で呼ばれた hook (agent_id を持つ) の agent_type。agent_type が無ければ -、main の会話では空。
+	AgentType string
 	// Created は記録を新しく作ったか、Written は何かを書いたか、Ended は SessionEnd で ended_at を書いたか。
 	Created, Written, Ended bool
 }
@@ -152,8 +156,11 @@ type Result struct {
 // hookInput は hook の stdin のうち、記録に使う欄。
 // cc-premise: 2.1.319 hooks SessionStart の source、UserPromptSubmit の prompt、Stop の last_assistant_message、SessionEnd の reason
 // cc-premise: 2.1.325 hooks PostToolUse の tool_name、Bash の tool_input.command と tool_response.stdout
+// cc-premise: 2.1.337 hooks subagent の compact も親の session_id で SessionStart (source compact) を呼び、agent_id と agent_type を持つ (autoCompactWindow で compact させた subagent の hook の入力で実測)
 type hookInput struct {
 	SessionID     string `json:"session_id"`
+	AgentID       string `json:"agent_id"`
+	AgentType     string `json:"agent_type"`
 	CWD           string `json:"cwd"`
 	HookEventName string `json:"hook_event_name"`
 	Source        string `json:"source"`
@@ -284,6 +291,9 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 		return Result{}, fmt.Errorf("hook の入力のパースに失敗: %w", err)
 	}
 	res := Result{Event: in.HookEventName, SessionID: in.SessionID, Source: in.Source}
+	if in.AgentID != "" {
+		res.AgentType = cmp.Or(in.AgentType, "-")
+	}
 	switch in.HookEventName {
 	case "SessionStart", "UserPromptSubmit", "Stop", "SessionEnd":
 	case "PostToolUse":
@@ -291,14 +301,22 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 	default:
 		return res, fmt.Errorf("扱わない hook の入力 (%q)", in.HookEventName)
 	}
+	counted := false
 	err := s.modify(in.SessionID, func(rec *Record, found bool) bool {
 		switch in.HookEventName {
 		case "SessionStart":
 			// cc-premise: 2.1.319 hooks resume の SessionStart は同じ session_id で source が resume
-			if !found || in.Source != "resume" {
+			switch {
+			case !found:
+				return false
+			case resumed(in):
+				rec.EndedAt, rec.EndReason = nil, ""
+			case compacted(in):
+				rec.Compactions++
+				counted = true
+			default:
 				return false
 			}
-			rec.EndedAt, rec.EndReason = nil, ""
 		case "UserPromptSubmit":
 			res.Created = !found
 			rec.Turns++
@@ -325,8 +343,14 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 		s.setCWD(rec, in.CWD)
 		return true
 	}, now)
-	res.Written = err == nil && (res.Created || res.Ended || in.HookEventName == "UserPromptSubmit" || in.HookEventName == "Stop" || resumed(in))
+	res.Written = err == nil && (res.Created || res.Ended || in.HookEventName == "UserPromptSubmit" || in.HookEventName == "Stop" || resumed(in) || counted)
 	return res, err
+}
+
+// compacted は SessionStart が main の会話の compact の後のものか。subagent の compact (agent_id 付き) は main の会話を
+// 置き換えないので外す。
+func compacted(in hookInput) bool {
+	return in.HookEventName == "SessionStart" && in.Source == "compact" && in.AgentID == ""
 }
 
 // recordPRs は PostToolUse の入力から gh pr create と gh stack submit / link が作った PR を記録に足す。Bash の呼び出しごとに来るので、PR を

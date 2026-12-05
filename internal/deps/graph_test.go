@@ -399,7 +399,8 @@ func TestGraph_exitedPlaceholderFolded(t *testing.T) {
 }
 
 // daemon が導いた PR からセッションへの辺 (pr → sid) は、PR が済まないとセッションの作業を終えられないことを表すので、
-// after 側の sid: をセッションの末端のタスクにつなぐ (複数なら sid: のノードに集める)。人が書いた pr → sid は
+// after 側の sid: をセッションの末端のタスクにつなぐ (複数なら sid: のノードに集める。末端がすべて完了なら
+// TestGraph_末端がすべて完了したセッションへの導いた辺は置き場につなぐ)。人が書いた pr → sid は
 // 根のタスクにつなぐ。
 func TestGraph_導いた辺はセッションの末端につなぐ(t *testing.T) {
 	const cwd = "/w/a"
@@ -435,6 +436,81 @@ func TestGraph_導いた辺はセッションの末端につなぐ(t *testing.T)
 		if slices.Contains(got, unwanted) {
 			t.Errorf("導いた辺を根につないだ %s: %v", unwanted, got)
 		}
+	}
+}
+
+// セッションの末端がすべて完了しても、導いた辺 (pr → sid) は活動の置き場 (sid:) の 1 本につなぎ、完了したタスクへ
+// 分けない (#808)。止められているのはまだ動いているセッションのほう。同じセッションから出る辺の before 側は、
+// 辺の記録の順によらず完了した末端のまま (済んだ作業が下流を止めない)。
+func TestGraph_末端がすべて完了したセッションへの導いた辺は置き場につなぐ(t *testing.T) {
+	const cwd = "/w/a"
+	e := func(before, after string, derived bool) edge.Edge {
+		return edge.Edge{ID: before + ">" + after, Before: edge.Endpoint{Ref: before, CWD: cwd}, After: edge.Endpoint{Ref: after, CWD: cwd}, Derived: derived}
+	}
+	derivedA, derivedB := e("pr:o/r#1", "sid:A", true), e("pr:o/r#2", "sid:B", true)
+	fromA := e("sid:A", "task:C/1", false)
+	for name, edges := range map[string][]edge.Edge{
+		"導いた辺が先": {derivedA, derivedB, fromA},
+		"導いた辺が後": {fromA, derivedB, derivedA},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := build(input{
+				PID: 42,
+				Snapshot: snapshot(
+					daemonstate.PaneStatus{PaneID: "p1", SessionID: "A", CWD: cwd, AgentStatus: "working"},
+					daemonstate.PaneStatus{PaneID: "p2", SessionID: "B", CWD: cwd, AgentStatus: "working"},
+					daemonstate.PaneStatus{PaneID: "p3", SessionID: "C", CWD: cwd, AgentStatus: "working"},
+				),
+				Tasks: []record.Task{
+					task("A", "1", "根", "completed", cwd),
+					task("A", "2", "末端 1", "completed", cwd, "1"),
+					task("A", "3", "末端 2", "completed", cwd, "1"),
+					task("B", "1", "ただ 1 つ", "completed", cwd),
+					task("C", "1", "後の作業", "in_progress", cwd),
+				},
+				// 進行中の作業が無い生きているセッションは、作業の記録から活動の置き場 (sid:) を持つ。
+				Works:     []worklog.Record{{SessionID: "A", CWD: cwd, Subject: "A の作業"}, {SessionID: "B", CWD: cwd, Subject: "B の作業"}},
+				Edges:     edges,
+				RefStates: map[string]string{"pr:o/r#1": "open", "pr:o/r#2": "open"},
+			})
+			for _, d := range []edge.Edge{derivedA, derivedB} {
+				var got []string
+				for _, l := range b.Graph.Links {
+					if l.Edge != nil && l.Edge.ID == d.ID {
+						got = append(got, l.Before+">"+l.After)
+					}
+				}
+				if want := []string{d.ID}; !reflect.DeepEqual(got, want) {
+					t.Errorf("導いた辺 %s の線 = %v, want %v", d.ID, got, want)
+				}
+			}
+			all := nodes(b.Graph)
+			for _, key := range []string{"sid:A", "sid:B"} {
+				if n, ok := all[key]; !ok || n.State != graph.StateWorking {
+					t.Errorf("%s = %+v, want working のノード", key, n)
+				}
+			}
+			got := links(b.Graph)
+			for _, want := range []string{"task:A/2>task:C/1", "task:A/3>task:C/1"} {
+				if !slices.Contains(got, want) {
+					t.Errorf("完了した末端からの線 %s が無い: %v", want, got)
+				}
+			}
+			for _, unwanted := range []string{"sid:A>task:C/1", "task:A/2>sid:A", "task:A/3>sid:A", "task:B/1>sid:B"} {
+				if slices.Contains(got, unwanted) {
+					t.Errorf("線 %s を引いた: %v", unwanted, got)
+				}
+			}
+			folded := map[string]bool{}
+			for _, n := range b.Graph.Folded.Nodes {
+				folded[n.Key] = true
+			}
+			for key, want := range map[string]bool{"sid:A": true, "pr:o/r#1": true, "sid:B": true, "pr:o/r#2": true, "task:B/1": false, "task:A/1": false} {
+				if folded[key] != want {
+					t.Errorf("完了を隠した図の %s = %v, want %v", key, folded[key], want)
+				}
+			}
+		})
 	}
 }
 

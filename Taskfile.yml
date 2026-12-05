@@ -48,13 +48,19 @@ tasks:
     cmds:
       - scripts/build-icon.sh
 
-  gui:test:
-    desc: gui/ の module のテスト (Wails の link が要るので macOS だけ。CI は macOS の runner で回す)
+  gui:lint:
+    desc: gui/ の module の静的解析 (go vet と gosec。Wails の link が要るので macOS だけ)
     dir: gui
     env: *gui-env
     cmds:
       - go vet ./...
       - gosec -quiet ./...
+
+  gui:test:
+    desc: gui/ の module のテスト (Wails の link が要るので macOS だけ。CI は macOS の runner で回す)
+    dir: gui
+    env: *gui-env
+    cmds:
       - go test ./...
       # フロントエンドは frontend/test を node --test で回す。ui.test.js は fixture の図を happy-dom で描いて DOM を確かめ、
       # スナップショットを tmp/gui-snapshots に書く (CI はそれを artifact に残す)
@@ -142,16 +148,18 @@ tasks:
       - go vet ./...
 
   lint:
-    desc: Go の全静的解析を実行
+    desc: Go の全静的解析を実行 (gui/ の module は gui:lint)
+    # 段は直列に回す。どの段も自分で全コアを使うので、並列にしても所要は縮まず、冷えた cache では延びる
     cmds:
       - golangci-lint run --timeout 5m ./...
+      - task: vet
       - go-arch-lint check
       # go-arch-lint はコードが設定に違反していないかしか見ない。設定そのものが
       # パッケージツリーの転記へ劣化していく方向はこちらが止める。指標の意味と対処は
       # `analyze-arch-lint --metrics`。
       - analyze-arch-lint --strict .
       - task: vulncheck
-      # gui/ は別 module (Wails のアプリ) で、gui:test が自分で gosec を回す。./... は入れ子の module の .go も拾うので外す。
+      # gui/ は別 module (Wails のアプリ) で、gui:lint が自分で gosec を回す。./... は入れ子の module の .go も拾うので外す。
       # -quiet が無いとファイルごとの進捗が出力を埋め、後ろの段の失敗が読めなくなる
       - gosec -exclude-dir=gui -quiet ./...
       # 揮発性を git の履歴から測り、base の commit と比べる。CI の checkout は fetch-depth: 0 にする

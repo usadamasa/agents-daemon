@@ -63,10 +63,6 @@ jobs:
             go list ./... | grep -vxF -f "$RUNNER_TEMP/shard1.txt" > "$RUNNER_TEMP/packages.txt"
           fi
 
-      - name: go vet
-        if: matrix.shard == 1
-        run: go vet ./...
-
       - name: go test
         shell: bash
         run: |
@@ -210,6 +206,9 @@ jobs:
             ~/go/pkg/mod
           key: go-gui-${{ runner.os }}-${{ hashFiles('flake.lock', 'gui/go.sum') }}
           restore-keys: go-gui-${{ runner.os }}-
+
+      - name: Lint the gui module
+        run: task gui:lint
 
       - name: Test the gui module
         run: task gui:test

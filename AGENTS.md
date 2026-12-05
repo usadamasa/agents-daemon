@@ -59,7 +59,7 @@ task test:go                                # go test -race ./... (-trimpath で
 task test:bats                              # bats tests/ を CPU の数で並列に回す (BATS_JOBS)
 task fuzz                                   # go の fuzz target を 1 つずつ回す (FUZZTIME で時間)
 task model-check                            # models/ の TLA+ を TLC で回す (CI は models/ に触れる PR で回す)
-task lint                                   # Go の全静的解析。devShell のツールが要る
+task lint                                   # Go の全静的解析 (go vet を含む)。devShell のツールが要る
 task vulncheck                              # govulncheck の symbol モード (task lint が呼ぶ)
 task typecheck                              # mod の型検査 (tsc)
 task protocol:generate                      # schema を変えたら Go の型と mod の型を作り直す

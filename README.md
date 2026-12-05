@@ -240,7 +240,8 @@ HTML の箱と SVG の線で描く。root とは別の Go module だが、daemon
 
 ```sh
 task gui:build    # bin/agent-tasks にビルドする (開発用。Xcode Command Line Tools が要る)
-task gui:test     # go vet、gosec、go test と、フロントエンドの node --test (npm が要る)
+task gui:lint     # go vet と gosec
+task gui:test     # go test と、フロントエンドの node --test (npm が要る)
 task gui:install  # hook と同じ script で cache と ~/Applications/agent-tasks.app に置く
 task gui:vendor   # 配置の library (dagre) を npm から gui/frontend/src/vendor に写す (版を上げたとき)
 ```

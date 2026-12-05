@@ -1,5 +1,21 @@
 # Changelog
 
+## [2026.1205.0](https://github.com/usadamasa/agents-daemon/compare/2026.1204.1...2026.1205.0) - 2026-12-05
+
+### Features
+- CI の go test ジョブを速くする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/817
+- task test を Go と bats に分け、bats の並列と -trimpath で手元の待ち時間を縮める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/818
+- go vet を lint の側へ移す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/821
+### Bug Fixes
+- 導いた PR の辺を、タスクがすべて完了したセッションのカードへつなぐ by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/828
+### Refactoring
+- prune-worktrees を消す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/824
+- パーキングのメモの伝え直しを、SessionStart の compact の回数で決める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/829
+### Dependencies
+- Bump nixpkgs from `2786a2a` to `e713fda` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/823
+### Other
+- state のファイル操作を statefs 経由にし、テストをメモリ上の FS で回す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/825
+
 ## [2026.1204.1](https://github.com/usadamasa/agents-daemon/compare/2026.1204.0...2026.1204.1) - 2026-12-04
 
 ### Features

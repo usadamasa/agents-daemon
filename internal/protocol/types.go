@@ -99,9 +99,11 @@ type Work struct {
 	// 最後のターンの応答の 1 行目。
 	Summary string `json:"summary,omitempty"`
 	// UserPromptSubmit の数 (peer の delivery も数える)。
-	Turns     int       `json:"turns"`
-	StartedAt time.Time `json:"started_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Turns int `json:"turns"`
+	// SessionStart (source compact) の数。mod が compact の後にパーキングのメモを伝え直す契機。
+	Compactions int       `json:"compactions,omitempty"`
+	StartedAt   time.Time `json:"started_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 	// 最後の UserPromptSubmit の時刻。
 	PromptedAt *time.Time `json:"prompted_at,omitempty"`
 	// 最後の Stop の時刻。

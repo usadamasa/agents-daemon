@@ -100,6 +100,8 @@ export type Work = {
   summary?: string
   // UserPromptSubmit の数 (peer の delivery も数える)
   turns: number
+  // SessionStart (source compact) の数。mod が compact の後にパーキングのメモを伝え直す契機
+  compactions?: number
   started_at: string
   updated_at: string
   // 最後の UserPromptSubmit の時刻
@@ -600,9 +602,9 @@ declare module 'claude-code' {
       deps: DepsData | null
       // error は直近の読み込みの失敗理由。読めたら空にする。
       error: string
-      // told はファイルを触った tool の結果で model に伝えたメモの id (hooks/notice.ts)。同じメモを 2 度伝えない。
-      // main の会話が compact されたら空にする。
-      told: string[]
+      // notified はファイルを触った tool の結果で model に伝えたメモの id と、伝えた時点の作業の記録の compact の回数
+      // (hooks/notice.ts)。同じ回数の間は同じメモを 2 度伝えない。
+      notified: { compactions: number; ids: string[] }
       // nudged は辺の書き方を伝えた SendMessage の宛先の名前 (hooks/handoff-notice.ts)。同じ宛先へ 2 度は伝えない。
       nudged: string[]
       // logged は出来事のログに slot ごとに最後に書いた中身 (hooks/log.ts)。同じものを書き直さないため。

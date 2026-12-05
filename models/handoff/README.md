@@ -9,7 +9,7 @@
 | ---- | ---- |
 | `Handoff.tla` | メモ 1 つを mod が取って渡す (peer / self / spawn)、戻す、捨てる。セッションの終了と daemon の見え方、終了したセッションのタスクを adopt する |
 | `TaskLog.tla` | TaskCreate と TaskList の PostToolUse hook がタスクの記録を書く・同期する |
-| `FileNotice.tla` | ファイルを触った tool の結果に、そのファイルに関係するメモを model 向けに添える。並列の tool の hook、呼び出しごとに `park list` で読んだ写しが update までに古くなること、compact |
+| `FileNotice.tla` | ファイルを触った tool の結果に、そのファイルに関係するメモを model 向けに添える。並列の tool の hook、呼び出しごとに `park list` で読んだ写しが update までに古くなること、compact と SessionStart の hook が記録する compact の回数 |
 | `EdgeBind.tla` | daemon が辺の `session:<名前>` の端点をセッション台帳のセッションに結びつける。CLI の `edge add` / `edge rm` と同じ辺のファイルを交錯して書く |
 | `HandoffTyped.tla` | `Handoff.tla` の送信に「文面は入力欄に打ったが Enter を送らなかった」の結果を足し、宛先の利用者が残った文面を送る・消す |
 | `TaskUpdate.tla` | 作成済みのタスクの status、blockedBy、削除を、TaskUpdate と TaskList の hook が順序の決まらない形で書く |
@@ -41,9 +41,10 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | `TaskLog.cfg` | `RecordsComplete`: TaskCreate の記録は失われない | TaskList の sync は、一覧の最大の id より大きい id の記録 (一覧の後に作られた) を消さない |
 | `FileNotice.cfg` | `AtMostOnce`: 1 つのメモを添えるのは 1 つの context の中で高々 1 回 | 添えるメモを選ぶのと told に足すのを 1 回の `update` の中で行う。読んだ一覧が古くても、選ぶときに told を見る |
 | | `NoneMissed`: 触ったファイルに関係するメモは、hook が済んだ時点で伝わっている | 読んだ一覧にあって told に無いものは全部添える。読んだ後に置かれたメモは次に触ったときに伝える |
-| | `Informed`: compact の後に触ったファイルのメモを model が知っている | compact で told も空にし、compact の後に触ったときに伝え直す |
+| | `Informed`: compact の後に触ったファイルのメモを model が知っている | SessionStart の hook (source=compact) が compact の回数を進め、tool の hook が told の回数と違う回数を読んだら told を空にして伝え直す |
 | `FileNoticeRace.cfg` | `AtMostOnce` が破れる (`violated` を期待) | told を読んでから別のステップで書くと、並列の 2 つの Read が同じメモを添える。選ぶのと足すのを 1 回にした根拠 |
-| `FileNoticeCompact.cfg` | `Informed` が破れる (`violated` を期待) | compact の後も told を残すと、compact の前に伝えたメモを伝え直さない。添えたメモが要約に残るかは決まらないので、残らない側に倒している。compact で told を空にした根拠 |
+| `FileNoticeCompact.cfg` | `Informed` が破れる (`violated` を期待) | compact の後も told を残すと、compact の前に伝えたメモを伝え直さない。添えたメモが要約に残るかは決まらないので、残らないものとして扱う。compact の後に told を空にする根拠 |
+| `FileNoticeLag.cfg` | `Informed` が破れる (`violated` を期待) | compact の回数の記録が compact の後の最初の tool の呼び出しに遅れると、その呼び出しは伝え直さない。SessionStart の hook が最初の tool の呼び出しより前に済む前提の根拠 |
 | `EdgeBind.cfg` | `BindOnce`: 結びついた端点は、辺が消されるまで名前や別のセッションに戻らない | `Add`、`Remove`、`Bind` が `edges/.lock` の中で読んでから書く。`edge add` は辺があれば端点を残す |
 | | `NoResurrect`: `edge rm` で消した辺を結びつけの書き込みが作り直さない (辺を無い状態から作るのは `edge add` だけ) | `Bind` はロックの中で、辺があるときだけ書き直す |
 | `EdgeBindRaceAdd.cfg` | `BindOnce` が破れる (`violated` を期待) | ロック無しで `edge add` が読んでから書くと、間に結びついた端点を読んだ値 (名前) に戻す |
@@ -75,7 +76,8 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 
 mod の側 (取る → 送る → 届かなければ戻す、spawn で前景にならなければ戻さない、Discard は from open) は
 `hooks/deps.test.tsx` が `park` と `spawn` の呼び出しの列で固定する。`AtMostOnce` / `NoneMissed` / `Informed` は
-`hooks/notice.test.tsx` が並列の `tool.call` と `session.compact` で固定する。
+`hooks/notice.test.tsx` が並列の `tool.call` と `work get` の compact の回数で固定する。回数を数える側は
+`worklog/worklog_test.go` が固定する。
 
 ## 前提
 
@@ -86,8 +88,13 @@ mod の側 (取る → 送る → 届かなければ戻す、spawn で前景に�
   (届いていないメモが handed なだけ) ので、モデルでも失敗を許している。
 - 始まりの状態では daemon がそのセッションを生きていると見ている。タスクの記録より古い status.json は Adopt が受け付けない
   ので、「記録はあるのに daemon がまだそのセッションを見ていない」状態は始まりに置かない。
-- compact はターンの間に走り、tool の hook と交錯しない。モデルは compact を 1 ステップにし、どの時点でも起きうる
-  (hook の途中にも挟まる) ことにして、実際より広く探している。
+- Claude Code は compact をターンの間に行い、tool の hook と交錯させない (`hooks/notice.ts` の cc-premise の実測で、hook と
+  compact の境目のあいだに tool は動いていない)。`FileNotice.tla` の compact は、途中の
+  呼び出しが無いときだけ起きる 1 ステップにしている。回数は `MaxCompacts` まで。
+- compact の後の SessionStart の hook (source=compact) は、compact の後の最初の tool の呼び出しより前に済むとしている。
+  モデルでは `RecordLag = FALSE` に当たり、実測の根拠は `hooks/notice.ts` の cc-premise が持つ。
+- Claude Code は subagent の compact でも親の session_id で同じ hook を呼ぶ。その hook の入力は `agent_id` を持つので、
+  `worklog` は数えない (`worklog` の cc-premise)。モデルには subagent の compact を置いていない。
 - hook は PostToolUse で、同じターンの並列の tool の hook は順序が決まらないとしている。Claude Code のタスクの id は
   セッションの中で 1 から順に増える整数としている (`tasklog` の cc-premise)。
 - `Handoff.tla` は housekeeping (mtime による削除) を置いていない。1 回の受け渡しの間に上の不変条件と絡まないため。

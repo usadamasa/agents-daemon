@@ -6,6 +6,13 @@ const BIN = '/home/u/.cache/agents-daemon/bin/agents-daemon'
 const CWD = '/src/home/agents-daemon'
 // LIST は park list の argv の後に stdin を並べたもの。
 const LIST = [BIN, 'park', 'list', JSON.stringify({ status: 'open', here: true, cwd: CWD })]
+// WORK は work get の argv の後に stdin を並べたもの。
+const WORK = [BIN, 'work', 'get', JSON.stringify({ session_id: 'SELF' })]
+
+// work はこのセッションの作業の記録 (work get の出力)。compactions は SessionStart (source compact) の数。
+function work(compactions?: number) {
+  return { session_id: 'SELF', cwd: CWD, turns: 1, started_at: '2026-10-25T10:00:00+09:00', updated_at: '2026-10-25T10:00:00+09:00', ...(compactions === undefined ? {} : { compactions }) }
+}
 
 // memo は `park list` が出すメモ 1 つ (parking の Item)。by はメモを置いたセッションの ID。
 function memo(id: string, title: string, files: string[], by: string[] = ['OTHER'], extra: Record<string, unknown> = {}) {
@@ -26,10 +33,10 @@ function output(stdout: string, exitCode = 0, stderr = ''): ProcessRunResult {
   return { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false }
 }
 
-// world は plugin の下の engine の代わり。park list は answers[LIST] を返し、呼ばれた回数を数える。Read / Edit / Write は
-// file_path を返すだけにし、failing に入れたパスはエラーにする。compact は空の会話を返し、ran.skip が立っていれば skip する。
+// world は plugin の下の engine の代わり。park list と work get は answers の値を返し、呼ばれた回数を数える。Read / Edit /
+// Write は file_path を返すだけにし、failing に入れたパスはエラーにする。compact は要約 1 つの会話を返す。
 function world(on: On, answers: Record<string, unknown>, failing: string[] = []) {
-  const ran = { list: 0, skip: false }
+  const ran = { list: 0, work: 0 }
   mock.env(on, { HOME: '/home/u' })
   mock.clock(on)
   on('session.id', async () => ({ value: 'SELF' }))
@@ -37,6 +44,7 @@ function world(on: On, answers: Record<string, unknown>, failing: string[] = [])
   on('process.run', async (_$, e) => {
     const key = [...e.argv, e.init?.stdin ?? ''].join(' ')
     if (key === LIST.join(' ')) ran.list++
+    if (key === WORK.join(' ')) ran.work++
     const answer = answers[key]
     if (answer instanceof Error) return { value: output('', 1, answer.message) }
     return { value: output(JSON.stringify(answer ?? [])) }
@@ -44,7 +52,7 @@ function world(on: On, answers: Record<string, unknown>, failing: string[] = [])
   on('tool.register', async (_$, e) => ({ value: { tool: `mcp__agents-daemon__${e.name}` } }))
   on('command.register', async (_$, e) => ({ value: { command: e.name } }))
   on('session.start', async (_$, e) => ({ cwd: e.cwd }))
-  on('session.compact', async () => (ran.skip ? { skip: 'off' } : { messages: SUMMARY }))
+  on('session.compact', async () => ({ messages: SUMMARY }))
   const answer = (path: string) =>
     (failing.includes(path) ? { isError: true, result: 'File does not exist.', text: 'File does not exist.' } : { result: { filePath: path } }) as never
   on('tool.call', { tool: 'Read' }, async (_$, e) => answer(e.file_path))
@@ -195,27 +203,53 @@ test('後から置かれたメモは、次に触ったときに伝える (models
   expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/m1/)
 })
 
-test('compact の後に触ったファイルのメモは伝え直す (#273、models/handoff の Informed)', async ($, on) => {
-  world(on, { [LIST.join(' ')]: [memo('m1', 'メモ', ['a.go'])] })
+test('作業の記録の compact の回数が増えた後に触ったファイルのメモは伝え直す (#812、models/handoff の Informed)', async ($, on) => {
+  const answers: Record<string, unknown> = { [LIST.join(' ')]: [memo('m1', 'メモ', ['a.go'])], [WORK.join(' ')]: work() }
+  world(on, answers)
   await $.session.start(START)
 
   expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/m1/)
   expect(context(await touch($, 'Read', `${CWD}/a.go`))).toBe('')
-  await compact($)
+  answers[WORK.join(' ')] = work(1)
+  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/m1/)
+  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toBe('')
+  answers[WORK.join(' ')] = work(2)
+  expect(context(await touch($, 'Edit', `${CWD}/a.go`))).toMatch(/m1/)
+})
+
+test('回数が減ったとき (作業の記録が作り直された) も伝え直す', async ($, on) => {
+  const answers: Record<string, unknown> = { [LIST.join(' ')]: [memo('m1', 'メモ', ['a.go'])], [WORK.join(' ')]: work(3) }
+  world(on, answers)
+  await $.session.start(START)
+
+  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/m1/)
+  answers[WORK.join(' ')] = work()
+  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/m1/)
+})
+
+test('作業の記録が読めなければ回数を 0 と見なし、伝えたメモは 2 度は伝えない', async ($, on) => {
+  world(on, { [LIST.join(' ')]: [memo('m1', 'メモ', ['a.go'])], [WORK.join(' ')]: new Error('セッション SELF の作業の記録が無い') })
+  await $.session.start(START)
+
   expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/m1/)
   expect(context(await touch($, 'Read', `${CWD}/a.go`))).toBe('')
 })
 
-test('main の会話が置き換わらない compact (precompute、skip、subagent の compact) では伝え直さない', async ($, on) => {
-  const w = world(on, { [LIST.join(' ')]: [memo('m1', 'メモ', ['a.go'])] })
+test('session.compact の mod の hook では伝え直さない。伝え直しの契機は作業の記録の回数だけ', async ($, on) => {
+  world(on, { [LIST.join(' ')]: [memo('m1', 'メモ', ['a.go'])], [WORK.join(' ')]: work() })
   await $.session.start(START)
 
   expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/m1/)
-  await compact($, { trigger: 'precompute' })
-  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toBe('')
-  await compact($, { agentId: 'agent-1' })
-  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toBe('')
-  w.ran.skip = true
   await compact($)
   expect(context(await touch($, 'Read', `${CWD}/a.go`))).toBe('')
+})
+
+test('触ったファイルに関係するメモが無ければ work get を呼ばない', async ($, on) => {
+  const w = world(on, { [LIST.join(' ')]: [memo('m1', 'メモ', ['b.go'])], [WORK.join(' ')]: work() })
+  await $.session.start(START)
+
+  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toBe('')
+  expect(w.ran.work).toBe(0)
+  expect(context(await touch($, 'Read', `${CWD}/b.go`))).toMatch(/m1/)
+  expect(w.ran.work).toBe(1)
 })

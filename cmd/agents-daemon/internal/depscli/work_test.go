@@ -90,6 +90,28 @@ func TestIngestWorkCmd_SessionStartLogsPluginVersion(t *testing.T) {
 	})
 }
 
+// subagent の中で呼ばれた SessionStart (subagent の compact) は agent_type を添える。compact の回数から外したものを
+// 出来事のログで見分けるため。
+func TestIngestWorkCmd_SubagentSessionStartLogsAgentType(t *testing.T) {
+	root := testEnv(t)
+	state := filepath.Join(root, "state", "agents-daemon")
+	for _, in := range []string{
+		`{"session_id": "s3", "cwd": "/w", "hook_event_name": "SessionStart", "source": "compact", "agent_id": "a1", "agent_type": "Explore"}`,
+		`{"session_id": "s3", "cwd": "/w", "hook_event_name": "SessionStart", "source": "compact", "agent_id": "a2"}`,
+		`{"session_id": "s3", "cwd": "/w", "hook_event_name": "SessionStart", "source": "compact", "agent_type": "reviewer"}`,
+	} {
+		if stdout, stderr := runIngestWork(t, in); stdout != "" || stderr != "" {
+			t.Errorf("stdout / stderr = %q / %q, want 空", stdout, stderr)
+		}
+	}
+	// agent_type だけの入力は --agent で起動した main の会話なので添えない。agent_id だけなら agent_type を - にする。
+	equalLines(t, eventLines(t, state), []string{
+		`ingest-work session=s3 event=SessionStart source=compact plugin_version="" agent_type=Explore`,
+		`ingest-work session=s3 event=SessionStart source=compact plugin_version="" agent_type=-`,
+		`ingest-work session=s3 event=SessionStart source=compact plugin_version=""`,
+	})
+}
+
 // work set は題を書いて Work を出し、題そのものはログに書かない。work get は記録を出し、無ければ error。
 func TestWorkCmd(t *testing.T) {
 	root := testEnv(t)

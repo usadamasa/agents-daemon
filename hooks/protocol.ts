@@ -268,6 +268,10 @@ export const definitions = {
         "type": "integer",
         "description": "UserPromptSubmit の数 (peer の delivery も数える)"
       },
+      "compactions": {
+        "type": "integer",
+        "description": "SessionStart (source compact) の数。mod が compact の後にパーキングのメモを伝え直す契機"
+      },
       "started_at": {
         "type": "string",
         "format": "date-time"

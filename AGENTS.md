@@ -54,7 +54,9 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 ## 検証
 
 ```sh
-task test                                   # go test ./... と bats tests/
+task test                                   # test:go と test:bats
+task test:go                                # go test -race ./... (-trimpath で worktree をまたいで cache を当てる)
+task test:bats                              # bats tests/ を CPU の数で並列に回す (BATS_JOBS)
 task fuzz                                   # go の fuzz target を 1 つずつ回す (FUZZTIME で時間)
 task model-check                            # models/ の TLA+ を TLC で回す (CI は models/ に触れる PR で回す)
 task lint                                   # Go の全静的解析。devShell のツールが要る

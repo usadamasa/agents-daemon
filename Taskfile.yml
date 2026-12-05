@@ -82,8 +82,23 @@ tasks:
   test:
     desc: Go テストと bats テストを実行
     cmds:
-      - go test -race ./...
-      - bats tests/
+      - task: test:go
+      - task: test:bats
+
+  test:go:
+    desc: Go のテストを -race で実行
+    # -trimpath は build と test 結果の cache の鍵から worktree の絶対パスを外し、別の worktree が温めた
+    # build の cache と、module の中のファイルを読まないテストの結果を新しい worktree でも当てる。
+    cmds:
+      - go test -race -trimpath ./...
+
+  test:bats:
+    desc: bats テストを並列で実行 (BATS_JOBS で並列数。既定は CPU の数)
+    # bats の --jobs は GNU parallel を呼ぶ (devShell に入れてある)。
+    vars:
+      BATS_JOBS: '{{.BATS_JOBS | default numCPU}}'
+    cmds:
+      - bats --jobs {{.BATS_JOBS}} tests/
 
   fuzz:
     desc: go の fuzz target を 1 つずつ回す (FUZZTIME で 1 target あたりの時間。既定 30s)

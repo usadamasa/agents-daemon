@@ -81,6 +81,8 @@
             # analyze-arch-lint、analyze-modularity、vulncheck、arch-baseline。Taskfile と CI は PATH から呼ぶ。
             # 実行時に PATH の go、git、golangci-lint、go-arch-lint を呼ぶ
             go-arch-metrics.packages.${pkgs.stdenv.hostPlatform.system}.default
+            # bats の --jobs (task test:bats) が呼ぶ。CI の bats は並列にしないので base には入れない
+            pkgs.parallel
           ];
           env.GOTOOLCHAIN = "local";
         };

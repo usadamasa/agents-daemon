@@ -5,7 +5,7 @@ package rexplace
 
 // BlockEnv は rex が端末に入れる、その端末の block の ID の環境変数。
 // 入口の外では、子の環境を組む側 (release-verify) とテストだけが名前を使う。
-// rex-premise: preview.37 cli 新しい端末には REX_BLOCK だけが入り、REX_SESSION は入らない (Server & CLI preview.23)
+// rex-premise: 1.0.0 cli 新しい端末には REX_BLOCK だけが入り、REX_SESSION は入らない (Server & CLI preview.23)
 const BlockEnv = "REX_BLOCK"
 
 // Place は自分の居る rex の場所。session は持たない (rex は session の位置に block ID を受け、要るときは block から引く)。

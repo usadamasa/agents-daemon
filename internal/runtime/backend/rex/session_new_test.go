@@ -444,7 +444,7 @@ func TestExecClient_NewWindow_LabelMatching(t *testing.T) {
 		}
 	})
 	// spawn は起こす側の block を ResolveBlock で session に引いてから渡すが、block ID のまま渡しても同じ session に当たる。
-	// rex-premise: preview.37 api target.resolve の kinds=[session] は block ID を受け、その block の居る session を返す (2026-11-28 実測)
+	// rex-premise: 1.0.0 api target.resolve の kinds=[session] は block ID を受け、その block の居る session を返す (2026-11-28 実測)
 	t.Run("block ID で指せば block の居る session", func(t *testing.T) {
 		f := windowAPI(t)
 		got, err := f.client(staticResolver(nil)).NewWindow(context.Background(), windowBlock, "x", "/w/x", []string{"claude"})

@@ -46,7 +46,7 @@ command -v rex go jq
 rex --autostart=false whoami --json | jq -r '.block_id // empty'
 ```
 
-<!-- rex-premise: preview.37 cli whoami は rex の block の中でだけ block_id を返す (2026-11-28 実測) -->
+<!-- rex-premise: 1.0.0 cli whoami は rex の block の中でだけ block_id を返す (2026-11-28 実測) -->
 自分の block の ID が出れば OK。daemon と spawn と tab-label も、
 Claude Code が継いだ同じ環境から rex の場所を読む。コマンドが失敗したら block の中かは決まらず、server に
 届いていない。下の到達性の手順へ進む。成功して空なら NG。rex の外 (素のターミナル、IDE) で動いていて、daemon はその SessionStart では起きない (statusline は動く)。

@@ -21,7 +21,7 @@ rex の block の作成・状態の変化・閉鎖と、購読の切断に交錯
 (`MutexReleased` の反例は届かないまま止まる形)。実装は drain に期限 (`drainTimeout`) を置き、期限が切れたら w.mu を離して
 購読を張り直す (張り直すまでの間は全列挙で取る)。モデルは期限を写さないので、`RexWatchLossyStall.cfg` は期限の無い形の
 反例として残す。期限で止まらないことを `watch/invariants_test.go` が、届くのが 1 時間後の event で確かめる。
-<!-- rex-premise: preview.37 api 応答の seq は request を始めた時点で積んでいた最後の event の seq で、その seq までの event は同じ接続で欠けずに順に届く -->
+<!-- rex-premise: 1.0.0 api 応答の seq は request を始めた時点で積んでいた最後の event の seq で、その seq までの event は同じ接続で欠けずに順に届く -->
 
 ## ほかのモデルとの関係
 

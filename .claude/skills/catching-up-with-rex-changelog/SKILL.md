@@ -41,20 +41,21 @@ go run ./cmd/agents-daemon doctor
 daemon の revision が入るかを見て、外れれば `⚠` になる (幅を外れると daemon は rex に接続できない)。
 `api_revision` が前回 (`last-checked.md`) から上がっていたら、手順 4 で `/llms.txt` の「API Revisions」を読む。
 
-changelog の投稿は platform ごとに分かれ、`preview.N` の数列も platform ごとに別。手元の build に当たる投稿を
-2 つ決める。
+changelog の投稿は platform ごとに分かれ、版の数列も platform ごとに別。1.0 からの版は `1.0.1` の形で、
+`1.0.1` の前に出る pre-release は `1.0.1-preview.N` になる。手元の build に当たる投稿を 2 つ決める。
 
-- **Server & CLI** (`Rex v0.1.0-preview.N (Server & CLI)`): server と CLI の版。doctor の `rex_version`
-  (`0.1.0-preview.N`) と同じ `preview.N` の投稿を取る。spawn の包みが叩く CLI が server と同じ build かは
-  `rex version --json` の `rex_version` が doctor の `rex_version` と同じことで確かめる。
+- **Server & CLI** (`Rex v1.0.1 (Server & CLI)`): server と CLI の版。doctor の `rex_version` と同じ版の投稿を取る。
+  spawn の包みが叩く CLI が server と同じ build かは `rex version --json` の `rex_version` が doctor の
+  `rex_version` と同じことで確かめる。
   食い違えば server が旧 build のまま動いている (app の更新後に restart していない) ので、server を再起動して
   手順 1 をやり直す
-- **Mac** (`Rex v0.1.0-preview.N-<build>-<hash> (Mac)`): app の版。本文の末尾の「Includes embedded server
-  v0.1.0-preview.N」が Server & CLI の版と同じ投稿を取る。この Mac の `preview.N` が marker と testdata の
-  `<version>` になる
+- **Mac** (`Rex v1.0.0-preview.3 (Mac)`): app の版。手元の版は `Info.plist` の `RexVersion`
+  (`plutil -p /Applications/Rex.app/Contents/Info.plist`)。stable の版 (`1.0.0`) の投稿は無いことがある。
+  そのときは `RexSourceCommit` が投稿の `Commit:` 欄と一致する pre-release の投稿を読む。この `RexVersion` が
+  marker の `<version>` と、testdata のディレクトリ名の版になる
 
-marker を Mac の版のまま書くのは、2026-10 までの marker と last-checked.md が Mac の数列で並んでいて、
-Server & CLI の `preview.N` と同じ数字が別の時期を指すため。iOS の投稿は読まない。
+marker を Mac の版で書くのは、marker と last-checked.md が Mac の数列で並んでいて、Server & CLI の同じ数字が
+別の時期を指すため。1.0 より前の marker は Mac の `0.1.0-preview.N` の `preview.N` で書いてある。iOS の投稿は読まない。
 
 前回見た版は [references/last-checked.md](references/last-checked.md) の最後の行。範囲は Mac の列の次の版から
 手元の Mac の版まで。同じ期間の Server & CLI の投稿も範囲に入る (前回の Server & CLI の列の次の版から)。
@@ -78,15 +79,21 @@ Server & CLI の `preview.N` と同じ数字が別の時期を指すため。iOS
 ### 3. marker の一覧を出す
 
 ```sh
-rg -n -o --hidden 'rex-premise: preview\.[0-9]+ (program_status|cli|api).*' --glob '!tmp/**' --glob '!.git/**' . | sort -t' ' -k3,3 -k2,2V
+rg -n -o --hidden 'rex-premise: (preview\.[0-9]+|[0-9]+\.[0-9]+\.[0-9]+) (program_status|cli|api).*' --glob '!tmp/**' --glob '!.git/**' . | sort -t' ' -k3,3 -k2,2V
 ```
 
 AGENTS.md の説明文の行は `rex-premise:` の後に版が続かないので、この pattern には当たらない。
 `--hidden` は `.claude/skills/` の references にある marker を拾うため。
-版を上げる置き換えは topic の語まで含めて打つ (`preview.22 cli` → `preview.25 cli`、`program_status` も同じ)。
-`preview.22 ` のように空白で終わる文字列で置き換えると、Edit の new_string の末尾の空白が落ちて `preview.25cli` になる。
-版を上げた後は、空白の欠けた marker (`preview.21cli`) が無いことを `rg -n --hidden 'rex-premise: preview\.[0-9]+[^ 0-9]' --glob '!tmp/**' .`
-で確かめる。この pattern に当たる marker は上の一覧から漏れる。
+`sort -V` は `1.0.0` を `preview.N` より前に並べる。topic ごとの塊の中では、`preview.N` の行が 1.0 より古い marker。
+版を上げる置き換えの old_string は topic の語まで含める (`1.0.0 cli` → `1.0.1 cli`、`program_status` も同じ)。
+`1.0.0 ` のように空白で終わる文字列を渡すと、Edit の new_string の末尾の空白が落ちて `1.0.1cli` になる。
+版を上げた後は、空白の欠けた marker (`1.0.1cli`) が無いことを確かめる。
+
+```sh
+rg -n --hidden 'rex-premise: (preview\.[0-9]+|[0-9]+\.[0-9]+\.[0-9]+)[^ 0-9.]' --glob '!tmp/**' .
+```
+
+この pattern に当たる marker は上の一覧から漏れる。
 `<version>` は Mac の版なので、範囲の始まりの Mac の版より古い marker が点検の対象。そういう marker が無ければ
 changelog 側の点検は無しで、手順 4 へ進む (実機の点検は版に関係なく行う)。
 
@@ -148,7 +155,8 @@ worktree の `./tmp` は `ExitWorktree` の remove で一緒に消え、worktree
 rex-premise: <version> <topic> [メモ]
 ```
 
-- `<version>`: その前提を最後に確かめたときの Mac の changelog の版 (`preview.N` の形)。Server & CLI の版は書かない
+- `<version>`: その前提を最後に確かめたときの Mac の app の版 (`RexVersion` の `1.0.0` の形。1.0 より前は `preview.N`)。
+  Server & CLI の版は書かない
 - `<topic>`: 下の表の 1 語
 - Go と sh はコメント行、md は `<!-- rex-premise: … -->` の 1 行
 

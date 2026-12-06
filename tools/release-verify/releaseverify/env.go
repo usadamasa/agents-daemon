@@ -168,7 +168,7 @@ func (e *environment) cliEnv() []string {
 
 // daemonEnv は daemon の env。本物の rex と Claude の設定ディレクトリを指す。
 // REX_SERVER は URL なので空白を percent-encode する。rex の場所 (rexplace) は起動の条件で、ループは値を読まない。
-// rex-premise: preview.37 api REX_SERVER は unix:// の URL。既定の socket は ~/Library/Application Support/rex/server.sock
+// rex-premise: 1.0.0 api REX_SERVER は unix:// の URL。既定の socket は ~/Library/Application Support/rex/server.sock
 func (e *environment) daemonEnv() []string {
 	return append(e.commonEnv(),
 		"CLAUDE_CONFIG_DIR="+e.cfg.SourceClaude,

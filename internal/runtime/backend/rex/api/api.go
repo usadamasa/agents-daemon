@@ -21,7 +21,7 @@ import (
 const clientName = "agents-daemon"
 
 // terminalPrefix は terminal の block の method の接頭辞。block の method は `<creator>.<method>` で呼ぶ。
-// rex-premise: preview.37 api block の method は com.superlogical.terminal.<名前> で、session_id と block_id と args を取る
+// rex-premise: 1.0.0 api block の method は com.superlogical.terminal.<名前> で、session_id と block_id と args を取る
 const terminalPrefix = "com.superlogical.terminal."
 
 // errBlockNotFound は target.resolve が block を見つけられなかったことを表す。
@@ -106,7 +106,7 @@ func (c *Client) ListSessions(ctx context.Context) ([]string, error) {
 }
 
 // ListBlocks は session の block を flavor を問わず返す。
-// rex-premise: preview.37 api session.list_blocks は session の全 window と detached の block を返し、無い session は session_not_found
+// rex-premise: 1.0.0 api session.list_blocks は session の全 window と detached の block を返し、無い session は session_not_found
 func (c *Client) ListBlocks(ctx context.Context, session string) (wire.BlockList, error) {
 	var blocks wire.BlockList
 	err := c.call(ctx, "session.list_blocks", map[string]any{"session_id": session}, &blocks)
@@ -121,7 +121,7 @@ func (c *Client) SessionView(ctx context.Context, session string) (wire.SessionV
 }
 
 // SetWindowLabel は window の名前を付ける。同じ名前なら rex は何もしない。無い window は not_found。
-// rex-premise: preview.33 api session.set_window_label は session_id、window_id、label を取り、label は 128 文字まで
+// rex-premise: 1.0.0 api session.set_window_label は session_id、window_id、label を取り、label は 128 文字まで
 func (c *Client) SetWindowLabel(ctx context.Context, session, windowID, label string) error {
 	return c.call(ctx, "session.set_window_label", map[string]any{"session_id": session, "window_id": windowID, "label": label}, nil)
 }
@@ -133,7 +133,7 @@ func (c *Client) ResolveBlock(ctx context.Context, blockID string) (string, erro
 
 // resolve は target.resolve で kind の query 1 つを引き、それを持つ (session なら自身の) session の ID を返す。
 // 文脈を渡さないと全 session を探す (文脈の session を渡すとその中に閉じ、別 session の block が not_found になる)。
-// rex-premise: preview.37 api target.resolve は context が無ければ全 session から引き、target.session_id を返す
+// rex-premise: 1.0.0 api target.resolve は context が無ければ全 session から引き、target.session_id を返す
 func (c *Client) resolve(ctx context.Context, kind, query string, notFound error) (string, error) {
 	var res struct {
 		Results []struct {
@@ -151,7 +151,7 @@ func (c *Client) resolve(ctx context.Context, kind, query string, notFound error
 	if err := c.call(ctx, "target.resolve", map[string]any{"kinds": []string{kind}, "queries": []string{query}}, &res); err != nil {
 		return "", err
 	}
-	// rex-premise: preview.37 api target.resolve の status は resolved / not_found / ambiguous。知らない値は not_found と読む
+	// rex-premise: 1.0.0 api target.resolve の status は resolved / not_found / ambiguous。知らない値は not_found と読む
 	if len(res.Results) == 1 && res.Results[0].Status == "ambiguous" {
 		var names []string
 		for _, cand := range res.Results[0].Candidates {
@@ -170,7 +170,7 @@ func (c *Client) resolve(ctx context.Context, kind, query string, notFound error
 }
 
 // ProgramStatus は block の program_status (OSC 7501 の record) を呼ぶ。
-// rex-premise: preview.37 api program_status と process の結果は CLI の block call と同じ形
+// rex-premise: 1.0.0 api program_status と process の結果は CLI の block call と同じ形
 func (c *Client) ProgramStatus(ctx context.Context, session, blockID string) (wire.ProgramStatus, error) {
 	var ps wire.ProgramStatus
 	err := c.blockCall(ctx, session, blockID, "program_status", nil, &ps)
@@ -185,7 +185,7 @@ func (c *Client) Process(ctx context.Context, session, blockID string) (wire.Pro
 }
 
 // Size は block の端末の大きさを呼ぶ。
-// rex-premise: preview.30 api size は rows と columns を返す
+// rex-premise: 1.0.0 api size は rows と columns を返す
 func (c *Client) Size(ctx context.Context, session, blockID string) (wire.Size, error) {
 	var s wire.Size
 	err := c.blockCall(ctx, session, blockID, "size", nil, &s)
@@ -193,7 +193,7 @@ func (c *Client) Size(ctx context.Context, session, blockID string) (wire.Size, 
 }
 
 // Modes は block の端末の mode を呼ぶ。modes は idle の terminal を起こさない。
-// rex-premise: preview.37 api modes は screen (primary / alternate) を返す
+// rex-premise: 1.0.0 api modes は screen (primary / alternate) を返す
 func (c *Client) Modes(ctx context.Context, session, blockID string) (wire.Modes, error) {
 	var m wire.Modes
 	err := c.blockCall(ctx, session, blockID, "modes", nil, &m)
@@ -280,7 +280,7 @@ var (
 )
 
 // PressKeys は key ごとに press と release を送る (CLI の send-key と同じ)。block.event は同じ接続の中で送った順に届く。
-// rex-premise: preview.30 api block.event の key の payload は key、mods、consumed_mods、text、unshifted_codepoint、composing、action
+// rex-premise: 1.0.0 api block.event の key の payload は key、mods、consumed_mods、text、unshifted_codepoint、composing、action
 func (c *Client) PressKeys(ctx context.Context, session, blockID string, keys ...Key) error {
 	for _, k := range keys {
 		for _, action := range []string{"press", "release"} {
@@ -313,7 +313,7 @@ type Block struct {
 }
 
 // layout は Block 1 つの layout。
-// rex-premise: preview.30 api com.superlogical.terminal.shell の options は cwd、command、shell、login、exit を取る
+// rex-premise: 1.0.0 api com.superlogical.terminal.shell の options は cwd、command、shell、login、exit を取る
 func (b Block) layout() map[string]any {
 	options := map[string]any{"command": b.Command}
 	if b.CWD != "" {
@@ -335,7 +335,7 @@ func (b Block) layout() map[string]any {
 
 // CreateSession は window 1 つと block 1 つを持つ session を作り、session、window、block の ID を返す。label が空なら
 // session と window に名前を付けない (rex の既定の名前になる)。
-// rex-premise: preview.30 api session.create は session_id と initial_windows (window_id、block_ids) を返す
+// rex-premise: 1.0.0 api session.create は session_id と initial_windows (window_id、block_ids) を返す
 func (c *Client) CreateSession(ctx context.Context, label string, b Block) (session, windowID, blockID string, err error) {
 	window := map[string]any{"layout": b.layout()}
 	req := map[string]any{"initial_windows": []any{window}}
@@ -362,7 +362,7 @@ func (c *Client) CreateSession(ctx context.Context, label string, b Block) (sess
 }
 
 // NewWindow は session に window (タブ) を足し、その window と block の ID を返す。利用者が見ている window は動かさない。
-// rex-premise: preview.30 api session.new_window は window_id と block_ids を返す
+// rex-premise: 1.0.0 api session.new_window は window_id と block_ids を返す
 func (c *Client) NewWindow(ctx context.Context, session, label string, b Block) (windowID, blockID string, err error) {
 	req := map[string]any{"session_id": session, "focus": false, "layout": b.layout()}
 	if label != "" {
@@ -424,7 +424,7 @@ func (c *Client) CloseBlock(ctx context.Context, session, blockID string) error 
 }
 
 // DestroySession は session を中の block ごと閉じる。無い session は session_not_found。
-// rex-premise: preview.30 api session.destroy は session と中の block を閉じる
+// rex-premise: 1.0.0 api session.destroy は session と中の block を閉じる
 func (c *Client) DestroySession(ctx context.Context, session string) error {
 	return c.call(ctx, "session.destroy", map[string]any{"session_id": session}, nil)
 }
@@ -441,7 +441,7 @@ type ConnectedClient struct {
 }
 
 // ListClients は server に繋がっている client を返す。
-// rex-premise: preview.37 api client.list は clients[].client_id / info.kind / principal.transport を返し、info の無い接続が混じる
+// rex-premise: 1.0.0 api client.list は clients[].client_id / info.kind / principal.transport を返し、info の無い接続が混じる
 func (c *Client) ListClients(ctx context.Context) ([]ConnectedClient, error) {
 	var res struct {
 		Clients []struct {

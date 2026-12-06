@@ -60,7 +60,7 @@ func (c *Cache) PutViewFailure(session string, err error) {
 }
 
 // viewChanged は session_view_changed が、持っている view より新しいかを返す。event は revision の順に届くとは限らない。
-// rex-premise: preview.30 api session_view_changed は payload に revision だけを持ち、window と session の改名、block の出入りの後に来る
+// rex-premise: 1.0.0 api session_view_changed は payload に revision だけを持ち、window と session の改名、block の出入りの後に来る
 func (c *Cache) viewChanged(session string, raw json.RawMessage, line []byte) (bool, error) {
 	var p struct {
 		Revision int64 `json:"revision"`
@@ -93,7 +93,7 @@ func (c *Cache) location(blockID string, st *State) multiplexer.Location {
 	return loc
 }
 
-// rex-premise: preview.30 api session.create の最初の block には block_created が来ず、session_created の後にその block の event が流れる
+// rex-premise: 1.0.0 api session.create の最初の block には block_created が来ず、session_created の後にその block の event が流れる
 
 // Apply は stream の 1 行を当てる。block_created と session_created のときは埋めるべき block を、持っている view より
 // 新しい session_view_changed のときは読み直す session (View) を返す。
@@ -170,7 +170,7 @@ func (c *Cache) applyBlockEvent(raw json.RawMessage, line []byte) error {
 		}
 	case "process_changed":
 		// 前景の置き換え。stream は順序を保つので generation は見ない。
-		// rex-premise: preview.30 api process_changed は前景の入れ替わりの瞬間に push され、process の問い合わせでは起きない
+		// rex-premise: 1.0.0 api process_changed は前景の入れ替わりの瞬間に push され、process の問い合わせでは起きない
 		// 写しに decode して、成功したときだけ置く。json.Unmarshal は error の前に読めた欄まで書く。
 		proc := st.Process
 		if proc.Foreground != nil {
@@ -183,7 +183,7 @@ func (c *Cache) applyBlockEvent(raw json.RawMessage, line []byte) error {
 	case "child_exited":
 		// --keep-open の block は終了後に shell が前景へ戻らず process_changed が来ない。前景を空にして、
 		// 残った record を polling の経路 (終了後の応答に foreground が無い) と同じく未検証にする。
-		// rex-premise: preview.30 api child_exited の後も idle の record は残る。process_changed は来ないか、来ても foreground は null
+		// rex-premise: 1.0.0 api child_exited の後も idle の record は残る。process_changed は来ないか、来ても foreground は null
 		st.Process.Foreground = nil
 	}
 	if err != nil {

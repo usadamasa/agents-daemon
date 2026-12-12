@@ -1,5 +1,16 @@
 # Changelog
 
+## [2026.1212.0](https://github.com/usadamasa/agents-daemon/compare/2026.1205.0...2026.1212.0) - 2026-12-12
+
+### Documentation
+- rex 1.0 で確かめ直した rex-premise marker を 1.0.0 へ上げる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/832
+### Dependencies
+- go.mod の afero を direct の require へ移す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/830
+- build: Go を 1.27.5 に上げ、共有 action の lock を進める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/836
+- Bump github.com/coder/websocket from 1.8.15 to 1.8.16 by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/834
+- Bump nixpkgs from `e713fda` to `c555305` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/835
+- Bump github.com/google/jsonschema-go from 0.4.3 to 0.4.4 by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/833
+
 ## [2026.1205.0](https://github.com/usadamasa/agents-daemon/compare/2026.1204.1...2026.1205.0) - 2026-12-05
 
 ### Features

@@ -78,7 +78,7 @@ plugin が持つもの:
 - **Go toolchain**: SessionStart hook が plugin のソースから `go build` でバイナリを建てる。
   hook は Claude Code を起動したシェルの PATH で `go` を探す。無ければ `brew install go` などで入れる。
   初回の build では Go module のダウンロードにネットワークを使う。PATH の `go` が `go.mod` の `go` 行
-  (1.27.4) より古ければ、Claude Code を開いたリポジトリの `GOTOOLCHAIN` (devShell の `local` など) にかかわらず、
+  (1.27.5) より古ければ、Claude Code を開いたリポジトリの `GOTOOLCHAIN` (devShell の `local` など) にかかわらず、
   go がそのバージョンの toolchain を取得してビルドする。
 - **jq**: hook が plugin.json の version と hook 入力の JSON を読むのに使う。
 

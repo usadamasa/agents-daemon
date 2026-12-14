@@ -62,9 +62,8 @@ spawn は `--name` を付けずに起こす。付けると Claude Code が AI �
 
 ### 足し先の session を決める
 
-**既定は、起こす側の session にタブとして足す。** `agents-daemon spawn` は足し先の欄が無ければ、起こす側の
-block の居る session のタブに起こす。新しい依頼を渡すときも、渡す先が別リポジトリのときも、既定はタブ。rex の session を
-またいで新しく作るのは、利用者が別の session を明示したときだけにする。
+既定は、起こす側の session にタブとして足す。`agents-daemon spawn` は足し先の欄が無ければ、起こす側の
+block の居る session のタブに起こす。足し先は次の表で決める。
 
 | 状況 | spawn の指定 |
 | ---- | ---- |
@@ -78,8 +77,6 @@ block の居る session のタブに起こす。新しい依頼を渡すとき�
 「引き継いで」「フレッシュな頭で」は peer を起こす依頼ではあっても、session を分けろという指示ではない。
 既定 (タブ) のまま進める。渡す先の cwd が自分と違うリポジトリでも、`repo` は session と別に指定できるので、
 別リポジトリだから新しい session にする理由にはならない。
-
-`new_session` を書くのは、上の表で `new_session: true` の行に当たるときだけ。
 
 ### 依存の辺を書く
 
@@ -175,7 +172,7 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 | `<cross-session-message from="X">` | `X` |
 | `<teammate-message teammate_id="X">` | `X` |
 
-**受信メッセージへの返答は必ず `SendMessage` で返す。** 相手に届くのは `SendMessage` の本文と
+受信メッセージへの返答は `SendMessage` で返す。相手に届くのは `SendMessage` の本文と
 ハーネスが出す状態通知 (idle 等) だけで、自分のセッションへ書いた本文は 1 文字も届かない。
 返した側の画面には答えが表示されているので本人は届いたつもりでいて、送信側からは「idle 通知
 だけ届いて本文が来ない」ように見える。数分かかる作業なら、着手前にも一度 `SendMessage` で
@@ -250,17 +247,14 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 ## 委譲先セッションの寿命
 
 寿命は担当 PR に揃える。担当 PR がクローズ (マージ含む) されたら、peer を畳む。
-タブに立てた peer (既定) はそのタブだけを畳み、足し先の session には触れない。利用者が明示して
+タブに立てた peer (既定) はそのタブだけを畳み、足し先の session には触れない。session は 1 つの作業に閉じず、
+起こす側がいる間は何度も足し先になる。利用者が明示して
 新しい session に立てた peer は、その session ごと畳む。
 畳むときは起こしたときに控えた `rex_session_id` (タブなら `window_id` も) で指す。label は起きた claude が
 rename するので使わない。
 閉じるコマンドは `references/rex.md` の「畳む」にある。
 複数 PR を 1 セッションへ束ねるなら、束ねた全部が閉じるまでが寿命。渡すときからこれを前提に
 スコープを切る。
-
-**既定は、起こす側の session を使い続けるタブ**。session は 1 つの作業に閉じず、起こす側がいる間
-何度も足し先になる。「1 作業 = 1 session」になるのは、利用者が明示して新しい session を作ったときだけ
-(「足し先の session を決める」)。
 
 ## 届く範囲
 

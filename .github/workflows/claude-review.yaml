@@ -1,0 +1,79 @@
+name: claude-review
+
+# ラベル claude-review を付けた PR を、gh-manage の共有の action で Claude にレビューさせる。
+# 仕組み・入力・出力・ラベルの意味は usadamasa/gh-manage の actions/claude-review/README.md にある。
+# ファイル名は gh-manage の actions_policies (workflow_path) と揃える。
+on:
+  pull_request_target:
+    types:
+      - labeled
+
+# claude-review ラベルの run だけを PR ごとの group にまとめ、前の run を取り消す。
+# ほかのラベルの付与は run ごとの group にして、レビュー中の run を取り消させない
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ github.event.label.name == 'claude-review' && 'review' || github.run_id }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  # Claude を呼ぶ job。token は読み取りだけにする
+  judge:
+    if: github.event.label.name == 'claude-review'
+    runs-on: ubuntu-latest
+    # Claude の step はこの timeout で切る (composite の step は timeout-minutes を持てない)
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    # action が出力を返さずに落ちたときも high の error として後段へ渡す
+    outputs:
+      verdict: ${{ steps.review.outputs.verdict }}
+      risk: ${{ steps.review.outputs.risk || 'high' }}
+      source: ${{ steps.review.outputs.source || 'error' }}
+      head-sha: ${{ github.event.pull_request.head.sha }}
+    steps:
+      # ref を指定しない checkout は base を取る。claude-code-action は workspace に git の repository を要する
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: review
+        uses: usadamasa/gh-manage/actions/claude-review@main
+        with:
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # 利用者の全セッションで動くもの (plugin の manifest、hook と mod、hook が build に使う script) と、
+          # CI の検証の設定 (arch-lint、mod の型検査、TLC の script) とリリースの設定。
+          # hooks/ の *.test.tsx は実行されないので外す。
+          # daemon の Go のコードは変更のほとんどに当たるので固定せず、review-instructions で high にさせる
+          high-risk-paths: |
+            ^\.claude-plugin/
+            ^hooks/[^./]+\.(ts|tsx|sh|json)$
+            ^hooks/lib/
+            ^scripts/
+            ^\.go-arch-lint\.yml$
+            ^tsconfig\.json$
+            ^ci/mod-types/
+            ^\.tagpr$
+          review-instructions: |
+            このリポジトリは Claude Code のセッション群のそばに常駐する Go の daemon と、それを配線する hook・skill の plugin。
+            daemon が rex の pane へ送るキー、ファイルや rex の session を消す処理、バイナリの build・置き場・差し替え (`update`)、
+            state のファイルの形 (`internal/protocol/protocol.schema.json`) が変わるなら high にする。
+            テストや性質 (`invariants_test.go`、`fuzz_test.go`、`models/`) を弱めて通す変更も high にする。
+
+  # 判定を書く job。Claude はこの job の token に触れない
+  post:
+    needs:
+      - judge
+    # judge が失敗しても error の high を書く。ラベルの付け直しで取り消された run は書かない
+    if: ${{ !cancelled() && github.event.label.name == 'claude-review' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # issues: write はラベルを付け外しする issues API のため
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: usadamasa/gh-manage/actions/claude-review-post@main
+        with:
+          verdict: ${{ needs.judge.outputs.verdict }}

@@ -214,24 +214,7 @@ rex の外 (`doctor` がこの行まで進まない) では、次のコマンド
 
 ## 報告
 
-次の形でまとめる。
-
-```
-agents-daemon setup
-
-- コマンド: rex / go / jq … OK | NG (<無いもの>)
-- rex: <block の中 | 外>、server <running | 停止>
-- このセッションの block: <block_id | 見つからない | 記録なし (理由)>
-- statusline: context <OK (n 秒前) | NG>、rate-limits <OK | 無し (理由)>
-- バイナリ: <version | NG (build.log の要点)>
-- doctor: <要点>
-- peer messaging: <OK | 無効 (切り分けの結果) | 判定できず (理由)>
-- dream forget の sandbox 除外: <OK | NG (足す行) | 情報 (dream を使わない)>
-- dream の規約: <OK (n 件) | 情報 (dream.policy なし) | NG (読めない理由)>
-- タスクのツール: <OK | 情報 (CLAUDE_CODE_ENABLE_TODO_TOOLS が無い)>
-- 直したこと: <書き換えたファイルと中身の要約 | なし>
-- 残っていること: <利用者の作業 | なし>
-```
+段ごとの判定 (OK / NG / 情報) とその根拠、直したこと (書き換えたファイルと中身)、利用者に残る作業を返す。
 
 設定キーは `agents-daemon:agents-daemon` skill の [operations.md](../agents-daemon/references/operations.md) にある。
 既定値で動くので、聞かれなければ config.json は作らない。

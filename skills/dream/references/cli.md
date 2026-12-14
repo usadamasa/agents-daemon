@@ -32,15 +32,13 @@ XDG の state に置き、`~/.claude/` には書かない。
 | --- | --- | --- |
 | `$DREAM/harvest/YYYY-MM-DD.jsonl` | `dream harvest` | 1 セッション 1 行の集約 (session_id で dedup、last-wins)。日付は `ts_start` の UTC |
 | `$DREAM/harvest-state.json` | `dream harvest` | `--incremental` の前回実行時刻 |
+| `$DREAM/candidates/<project-slug>-YYYY-MM-DD.jsonl` | `dream mine` | 候補 |
+| `${XDG_STATE_HOME:-~/.local/state}/agents-daemon/logs/dream-harvest.log` | Stop hook が起こした `dream harvest` | 失敗の stderr (成功時は無音) |
 
 `--date` と `--project` はファイル名とパスの 1 要素になるので、`--date` は実在する日付の `YYYY-MM-DD`、
 `--project` の canonical name はパスの区切りを含まない値だけを受け付ける。
-| `$DREAM/candidates/<project-slug>-YYYY-MM-DD.jsonl` | `dream mine` | 候補 |
-| `$DREAM/replays/<candidate-id>.json` | skill の Replay phase (LLM) | 旧新の挙動予測 |
-| `$DREAM/verdicts/<candidate-id>.json` | skill の Gate phase (LLM) | 3 judge の最終 verdict |
-| `${XDG_STATE_HOME:-~/.local/state}/agents-daemon/logs/dream-harvest.log` | Stop hook が起こした `dream harvest` | 失敗の stderr (成功時は無音) |
 
-`harvest/` `candidates/` `replays/` `verdicts/` の 90 日より古いファイルは `dream harvest` が書き込みの前に
+`harvest/` `candidates/` の 90 日より古いファイルは `dream harvest` が書き込みの前に
 mtime で消す (`dream` パッケージの `Prune`)。daemon の housekeeping は rex の外では走らないので、
 Stop のたびに起きる harvest が書き手として掃除する。
 

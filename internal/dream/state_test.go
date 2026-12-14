@@ -65,8 +65,6 @@ func TestPrune_RemovesOnlyExpiredFilesInEachDir(t *testing.T) {
 	old := writeAged(t, fsys, filepath.Join(root, "harvest"), "2026-06-01.jsonl", now, retention+time.Hour)
 	fresh := writeAged(t, fsys, filepath.Join(root, "harvest"), "2026-10-17.jsonl", now, time.Hour)
 	oldCand := writeAged(t, fsys, filepath.Join(root, "candidates"), "p-2026-06-01.jsonl", now, retention+time.Hour)
-	oldReplay := writeAged(t, fsys, filepath.Join(root, "replays"), "c-001.json", now, retention+time.Hour)
-	oldVerdict := writeAged(t, fsys, filepath.Join(root, "verdicts"), "c-001.json", now, retention+time.Hour)
 	// 直下の harvest-state.json と、対象外のサブディレクトリは古くても触らない。
 	state := writeAged(t, fsys, root, "harvest-state.json", now, retention+time.Hour)
 	other := writeAged(t, fsys, filepath.Join(root, "other"), "x.json", now, retention+time.Hour)
@@ -75,10 +73,10 @@ func TestPrune_RemovesOnlyExpiredFilesInEachDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prune: %v", err)
 	}
-	if removed != 4 {
-		t.Errorf("removed = %d; want 4", removed)
+	if removed != 2 {
+		t.Errorf("removed = %d; want 2", removed)
 	}
-	for _, p := range []string{old, oldCand, oldReplay, oldVerdict} {
+	for _, p := range []string{old, oldCand} {
 		if _, err := fsys.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("%s が消えていない", p)
 		}

@@ -1,4 +1,4 @@
-// Package mine は dream 7-phase pipeline の Phase 2 Mine を提供する。
+// Package mine は dream 5-phase pipeline の Phase 2 Mine を提供する。
 //
 // harvest の出力と対象 project の feedback memory・skill 本体を
 // 突き合わせて、skill 本体反映の migration 候補と重複 memory 削除候補を

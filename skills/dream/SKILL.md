@@ -49,7 +49,7 @@ consolidation は fine-tune ではなく記憶の再編。モデルや skill の
 | skill (SKILL.md と description) | body への受け入れ、description の増減、変更の検証 | [layer-skills](references/layer-skills.md) |
 
 階層そのものの地図 (パスとロード順、dream の対象範囲) は
-[memory-layers](references/memory-layers.md)。実行系 (7-phase pipeline、`agents-daemon dream` の
+[memory-layers](references/memory-layers.md)。実行系 (5-phase pipeline、`agents-daemon dream` の
 呼び方、実体パスの解決) は [pipeline](references/pipeline.md)。背景は
 [why-consolidate](references/why-consolidate.md)。
 

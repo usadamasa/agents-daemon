@@ -74,7 +74,7 @@ daemon が担わないもの:
 | `$STATE/logs/build.log` | `hooks/build-daemon.sh`、`hooks/build-gui.sh` | 消さない | `hooks/lib/daemon-bin.sh` |
 | `$STATE/build.failed`、`$STATE/build-gui.failed` | 同上 | 同じ script が建てられたとき | `hooks/lib/go-build.sh` |
 | `$STATE/logs/dream-harvest.log` | `dream harvest` (Stop hook) | 消さない | `dream/harvest` |
-| `$STATE/dream/harvest/<YYYY-MM-DD>.jsonl`、`…/candidates/`、`…/replays/`、`…/verdicts/` | `dream harvest`、`dream mine`、`agents-daemon:dream` skill | `dream harvest` (90 日) | `dream` |
+| `$STATE/dream/harvest/<YYYY-MM-DD>.jsonl`、`…/candidates/` | `dream harvest`、`dream mine` | `dream harvest` (90 日) | `dream` |
 | `$STATE/dream/harvest-state.json` | `dream harvest` | 上書き | `dream` |
 | `${XDG_CACHE_HOME:-~/.cache}/agents-daemon/bin/agents-daemon`、`….version` | `hooks/build-daemon.sh`、`task install` | 消さない | `hooks/lib/daemon-bin.sh` |
 | `${XDG_CACHE_HOME:-~/.cache}/agents-daemon/bin/agent-tasks`、`….version` | `hooks/build-gui.sh` | 消さない | `hooks/build-gui.sh` |

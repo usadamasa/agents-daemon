@@ -19,8 +19,8 @@ dream の実行系。どのレイヤーを触るかではなく、どの順に�
 `excludedCommands` に当たっても sandbox に残り、`forget` が消せなくなる)。各 subcommand の flag は `--help` を参照。
 以下の表と references では `agents-daemon dream <phase>` と略記する。
 
-state は `${XDG_STATE_HOME:-~/.local/state}/agents-daemon/dream/` に置く (`harvest/`、`candidates/`、
-Replay と Gate が書く `replays/`、`verdicts/`)。90 日より古いファイルは `harvest` が消す。
+state は `${XDG_STATE_HOME:-~/.local/state}/agents-daemon/dream/` に置く (`harvest/`、`candidates/`)。
+90 日より古いファイルは `harvest` が消す。
 
 `dream forget` は sandbox の保護下にある auto memory を消すので、settings の `sandbox.excludedCommands` に
 登録して sandbox の外で動かす。登録する行と確かめ方は `agents-daemon:setup` skill の「dream forget の sandbox 除外」。
@@ -28,17 +28,15 @@ Replay と Gate が書く `replays/`、`verdicts/`)。90 日より古いファ�
 
 出力 schema・PII 規則・repo 判定などの実装詳細は [cli.md](cli.md) にある。
 
-## 7-phase pipeline
+## 5-phase pipeline
 
 | Phase | 実行方法 | 手動実行コマンド |
 |-------|---------|--------------|
 | 1 Harvest | Stop hook で自動 (plugin の `hooks/dream-harvest.sh`) | `agents-daemon dream harvest` |
 | 2 Mine | Go CLI (grep-based coverage) | `agents-daemon dream mine` |
-| 3 Replay | LLM subagent ([layer-skills](layer-skills.md)) | — |
-| 4 Consolidate | 手動 (SKILL.md の「進め方」) | memory 削除のみ `agents-daemon dream forget` |
-| 5 Gate | LLM 3-judge majority vote ([layer-skills](layer-skills.md)) | — |
-| 6 Stage | Go CLI (Markdown 承認レポート、`./tmp/dream/<date>-<slug>.md`) | `agents-daemon dream stage` |
-| 7 Adopt | Go CLI (branch 作成 + LLM 向け指示文) | `agents-daemon dream adopt` |
+| 3 Consolidate | 手動 (SKILL.md の「進め方」) | memory 削除のみ `agents-daemon dream forget` |
+| 4 Stage | Go CLI (Markdown 承認レポート、`./tmp/dream/<date>-<slug>.md`) | `agents-daemon dream stage` |
+| 5 Adopt | Go CLI (branch 作成 + LLM 向け指示文) | `agents-daemon dream adopt` |
 
 **ワンパス実行**: Harvest → Mine → Stage を順に実行する。Adopt は candidate 単位で個別に実行する。
 

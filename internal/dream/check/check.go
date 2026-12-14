@@ -25,8 +25,6 @@ const (
 	KindDanglingLink = "dangling_link"
 	// KindIndexTooLong は MEMORY.md が indexMaxLines 行以上あること。
 	KindIndexTooLong = "index_too_long"
-	// KindMemoryTooLong は memory 1 ファイルが memoryMaxLines 行を超えること。
-	KindMemoryTooLong = "memory_too_long"
 
 	KindMissingPath  = "missing_path"
 	KindRelativeDate = "relative_date"
@@ -36,13 +34,9 @@ const (
 	SeverityWarning = "warning"
 )
 
-const (
-	// indexMaxLines は MEMORY.md の行数の上限 (この行数以上で落ちる)。Claude Code がセッション開始時に読み込むのは
-	// MEMORY.md の先頭 200 行 (か 25KB) までで、その先は落ちる (dream skill のトリガー条件)。
-	indexMaxLines = 200
-	// memoryMaxLines は memory 1 ファイルの行数の目安 (超えたら警告)。細分化か剪定かを人が決める合図で、上限ではない。
-	memoryMaxLines = 100
-)
+// indexMaxLines は MEMORY.md の行数の上限 (この行数以上で落ちる)。Claude Code がセッション開始時に読み込むのは
+// MEMORY.md の先頭 200 行 (か 25KB) までで、その先は読み込まれない (dream skill のトリガー条件)。
+const indexMaxLines = 200
 
 // Opts は check サブコマンドの実行パラメータ。
 type Opts struct {
@@ -179,7 +173,7 @@ func checkIndex(path string) ([]Finding, error) {
 	}), nil
 }
 
-// checkMemory は memory 1 ファイルの行数、names に無い [[name]]、相対日付、入っている plugin に無い skill 名を見る。
+// checkMemory は memory 1 ファイルの names に無い [[name]]、相対日付、入っている plugin に無い skill 名を見る。
 func checkMemory(path string, names map[string]bool, pl plugins) ([]Finding, error) {
 	out, err := checkRelativeDates(path)
 	if err != nil {
@@ -190,16 +184,6 @@ func checkMemory(path string, names map[string]bool, pl plugins) ([]Finding, err
 		return nil, err
 	}
 	out = append(out, refs...)
-	n, err := countLines(path)
-	if err != nil {
-		return nil, err
-	}
-	if n > memoryMaxLines {
-		out = append(out, Finding{
-			Kind: KindMemoryTooLong, Severity: SeverityWarning, Path: path,
-			Message: fmt.Sprintf("%d 行ある (%d 行を超えたら細分化か剪定を決める)", n, memoryMaxLines),
-		})
-	}
 	links, err := corpus.WikiLinks(statefs.OS(), path)
 	if err != nil {
 		return nil, err

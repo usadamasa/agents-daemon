@@ -33,6 +33,6 @@ dream で特に見るのは **本文の変更が description に染み出して�
 
 ## 変更の検証
 
-skill 本体を書き換える候補 (`kind: skill_body`) は、skill を書く規範の skill (利用者の規約の `skillGuides`) の
-うち、範囲が対象の skill と合うものに従って書き、その規範が求める検証を通す。
+skill 本体を書き換える候補 (`kind: skill_body`) は、skill を書く規範の skill に従って書く。
+使う規範は、利用者の規約の `skillGuides` のうち範囲が対象の skill と合うもので、その規範が求める検証も通す。
 採用は、ほかの候補と同じく diff をユーザーが読んで決める ([pipeline](pipeline.md) の「本環境での実施モデル」)。

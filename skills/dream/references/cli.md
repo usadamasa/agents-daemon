@@ -240,8 +240,8 @@ adopt の Edit の後、commit の前に回す機械の点検。read-only で、
 
 | 点検 | kind | severity | 落ちる条件 |
 | --- | --- | --- | --- |
-| `MEMORY.md` の行数 | `index_too_long` | error | 200 行以上 (SKILL.md のチェックリストの「200 行未満」) |
-| memory 1 ファイルの行数 | `memory_too_long` | warning | 100 行超 (SKILL.md のトリガー条件。細分化か剪定かを決める) |
+| `MEMORY.md` の行数 | `index_too_long` | error | 200 行以上 (Claude Code が読み込む先頭 200 行を超える。SKILL.md のトリガー条件) |
+| memory 1 ファイルの行数 | `memory_too_long` | warning | 100 行超 (細分化か剪定かを人が決める合図) |
 | auto memory の `[[name]]` | `dangling_link` | warning | どの memory の frontmatter の `name` にも当たらない |
 | auto memory (本体と `MEMORY.md`) の相対日付 | `relative_date` | error | 昨日・先週・今月などの語がコードの外にある |
 | SKILL.md の相対パス | `missing_path` | error | `references/`・`scripts/`・`prompts/` で始まるパスが skill のディレクトリに無い。`../` で始まるリンクの指す先を skill のディレクトリから解けない |

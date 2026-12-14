@@ -50,7 +50,7 @@ func writeLines(t *testing.T, path string, n int) {
 	}
 }
 
-// MEMORY.md は 200 行未満に保つ (dream skill のチェックリスト)。200 行以上は落ちる。
+// MEMORY.md は 200 行未満に保つ (dream skill のトリガー条件)。200 行以上は落ちる。
 func TestRun_IndexLineLimit(t *testing.T) {
 	for _, tc := range []struct {
 		lines int

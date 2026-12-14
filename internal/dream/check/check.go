@@ -37,9 +37,10 @@ const (
 )
 
 const (
-	// indexMaxLines は MEMORY.md の行数の上限 (この行数以上で落ちる)。dream skill のチェックリストの「200 行未満」。
+	// indexMaxLines は MEMORY.md の行数の上限 (この行数以上で落ちる)。Claude Code がセッション開始時に読み込むのは
+	// MEMORY.md の先頭 200 行 (か 25KB) までで、その先は落ちる (dream skill のトリガー条件)。
 	indexMaxLines = 200
-	// memoryMaxLines は memory 1 ファイルの行数の目安 (超えたら警告)。dream skill のトリガー条件の「100 行超」。
+	// memoryMaxLines は memory 1 ファイルの行数の目安 (超えたら警告)。細分化か剪定かを人が決める合図で、上限ではない。
 	memoryMaxLines = 100
 )
 

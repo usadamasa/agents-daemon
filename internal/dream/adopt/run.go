@@ -1,4 +1,4 @@
-// Package adopt は dream 7-phase pipeline の Phase 7 Adopt を提供する。
+// Package adopt は dream 5-phase pipeline の Phase 5 Adopt を提供する。
 //
 // candidate ID を受け取り以下を行う:
 //  1. candidates.jsonl から candidate 情報を取得

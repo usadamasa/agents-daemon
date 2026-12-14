@@ -49,7 +49,7 @@ consolidation は fine-tune ではなく記憶の再編。モデルや skill の
 | skill (SKILL.md と description) | body への受け入れ、description の増減、変更の検証 | [layer-skills](references/layer-skills.md) |
 
 階層そのものの地図 (パスとロード順、dream の対象範囲) は
-[memory-layers](references/memory-layers.md)。実行系 (7-phase pipeline、`agents-daemon dream` の
+[memory-layers](references/memory-layers.md)。実行系 (5-phase pipeline、`agents-daemon dream` の
 呼び方、実体パスの解決) は [pipeline](references/pipeline.md)。背景は
 [why-consolidate](references/why-consolidate.md)。
 
@@ -125,58 +125,42 @@ ephemeral な作業ファイル。作業ファイルの例は、旧バージョ�
 - CLAUDE.md の剪定: [layer-claude-md](references/layer-claude-md.md)
 - skill の description: [layer-skills](references/layer-skills.md)
 
-## 成果ファイルの書き方 (重要)
+## 成果ファイルの書き方
 
-判断のメタと経緯は **この skill / commit message / PR 本文** に置き、**成果ファイル
-(CLAUDE.md / auto memory / SKILL.md) には書かない**。成果ファイルから除くものは次のとおり。
+判断のメタと経緯はこの skill / commit message / PR 本文に置き、成果ファイル
+(CLAUDE.md / auto memory / SKILL.md) には書かない。成果ファイルから除くものは次のとおり。
 
 - **重複回避の注記**: 「これは X が定める、ここでは重複させない／再掲しない」等のメタ説明。
-  重複は黙って消すだけでよい。
+  重複は注記を残さずに消す。
 - **経緯・履歴**: 失敗談、「ユーザーに指摘された」「繰り返し外している」「同じ指摘を N 回受けた」、
   学習日 (`[2026-01-15]` 等のマーカー)、「PR #N で revert 済み」のような時限注記。frontmatter の
   `originSessionId` は Claude Code 本体が管理する自動項目なので、dream の手動削除対象には含めない。
 
   auto memory の `**Why:**` / `**How to apply:**` 句そのものは Claude Code の memory 仕様が要求する
-  構造なので**消さない**。消すのは Why の中身に混ざった incident narrative の方で、行動を変える
+  構造なので消さない。消すのは Why の中身に混ざった incident narrative の方で、行動を変える
   技術的因果だけを残して書き直す。
 - **過去判断の上書き注記**: 「以前は X だったが今は不要」のような経緯注記。
 
-結果として残すのは、**現行で正しい知見・ルール・再現手順** だけ。
+残すのは、現行で正しい知見・ルール・再現手順だけ。
 
-**例外として残してよいもの**: 行動を変える技術的因果 (「A だと B が壊れるので C する」)。これは
-知見の本体。ただし「誰がいつ何を指摘したか」までは残さない。
+行動を変える技術的因果 (「A だと B が壊れるので C する」) は経緯に見えても残す。これは知見の本体。
+ただし「誰がいつ何を指摘したか」までは残さない。
 
-## チェックリスト
+## 完了条件
 
-dream を実施したセッションで以下を確認する。終わったらユーザーにチェック結果を提示する。
-
-- [ ] 日付への依存を落とした (削れない日付だけ絶対日付へ直した)
-- [ ] 上位が定めるルールを下位から削った (重複回避の注記自体も残していない)
-- [ ] CLAUDE.md から auto memory を名指しする記述がない (あれば直書きまたは skill 化に変換した)
-- [ ] グローバル CLAUDE.md が特定リポジトリのファイルを名指ししていない
-- [ ] 成果ファイルから経緯・履歴 (失敗談 / 指摘された旨 / 再発回数 / 学習日) を除いた (auto memory の `**Why:**` 句の構造と、Claude Code 本体管理の `originSessionId` / `node_type` は対象外)
-- [ ] 矛盾を最新値で解決した (曖昧ならユーザー確認した)
-- [ ] 存在しないファイル / シンボル / PR への参照を除去 or 現存確認した
-- [ ] ネイティブ機能と被って役目を終えた自作ユーティリティへの言及を整理した
-- [ ] `MEMORY.md` が lean (200 行未満・1 ファイル 1 行フック)
-- [ ] グローバル/プロジェクト CLAUDE.md が「世界のルール」と「プロジェクト固有」で適切に切り分けされている
-- [ ] CLAUDE.md へ昇格させた分の剪定を同じ dream の中で行った (追記だけで終わっていない)
-- [ ] スキルと CLAUDE.md の重複が解消されている (CLAUDE.md が「スキルに従う」と参照する形)
-- [ ] stage レポートの全 memory 行に行き先が入っている (`unhomed` を空欄のまま残していない)
-- [ ] 表記・手順の規範と文章の規範に当たる memory を、統合先の候補の skill と並べて別の一覧でユーザーへ示した (統合はその skill に任せた)
-- [ ] memory に残したもの (行き先の skill が無い文章の規範を除く) は、その知見が必要になる場面を skill の description に書けないことを確認し、本文へ失効条件を書いた
-- [ ] 変更を論理単位ごとに commit し、ユーザーが diff レビュー可能 (push は保留)
-- [ ] 採用前に diff レビューを依頼した (dream 出力は hallucination 混入の懸念があるため鵜呑み禁止)
+stage の行き先表の全 memory 行に行き先が入り、変更を論理単位ごとに commit し、`agents-daemon dream check` が
+通ったら dream を終える。ユーザーへは行き先表、記憶階層の外へ渡す memory の一覧、diff を示してレビューを頼む。
 
 ## トリガー条件 (いつ実施するか)
 
 - **大規模リファクタ直後** (リネーム多数・ツール移行・ディレクトリ再編・ハーネスバージョンアップ)。
   古いエントリが混乱を増やすため最優先。
-- **セッション数の蓄積時** (Anthropic Dreams のデフォルト目安は 24h + 5 セッション、実務的には
-  20〜30 セッションでノイズ化する)。
-- **記憶ファイルが特定の閾値を超えたとき**:
-  - `MEMORY.md` が 200 行超
-  - 1 つの auto memory ファイルが 100 行超 (細分化するか剪定するか判断)
+- **セッション数の蓄積時** (Anthropic Dreams のデフォルト目安は 24h + 5 セッション)。
+- **記憶ファイルが肥大化したとき**:
+  - `MEMORY.md` が 200 行か 25KB に近づいた。セッション開始時に読み込まれるのは、先頭 200 行と 25KB の
+    先に達した方までになる
+    <!-- cc-premise: 2.1.346 memory MEMORY.md は先頭 200 行か 25KB の先に達した方までを読み込む (code.claude.com/docs/en/memory) -->
+  - 1 つの auto memory ファイルに複数の話題が混ざった (細分化と剪定のどちらにするかを決める)
   - CLAUDE.md がスクロールしないと全体を見渡せない
 - **ユーザーが明示指示** (「記憶を整理して」「dream」「memory consolidation」「auto memory 棚卸し」)。
 

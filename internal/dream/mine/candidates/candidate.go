@@ -1,4 +1,4 @@
-// Package candidates は dream 7-phase pipeline の Mine 出力 (candidates.jsonl) の書式と読み書きを持つ。
+// Package candidates は dream 5-phase pipeline の Mine 出力 (candidates.jsonl) の書式と読み書きを持つ。
 // 書き手の mine の下に置き、読み手の stage / adopt もこのパッケージを使う。
 //
 // candidates.jsonl は 1 行 1 レコードで、各行は Candidate の JSON エンコード。

@@ -1,4 +1,4 @@
-// Package harvest は dream 7-phase pipeline の Phase 1 Harvest を提供する。
+// Package harvest は dream 5-phase pipeline の Phase 1 Harvest を提供する。
 //
 // Claude Code の session JSONL を走査し、PII を除去して state ディレクトリ配下に
 // 1 行 1 セッションの harvest jsonl として集約する。

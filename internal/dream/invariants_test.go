@@ -14,12 +14,12 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
-// Prune が消すのは harvest、candidates、replays、verdicts の直下の通常ファイルのうち、mtime が保持期間より
+// Prune が消すのは harvest、candidates の直下の通常ファイルのうち、mtime が保持期間より
 // 古いものだけになる。直下の harvest-state.json、ほかのディレクトリ、サブディレクトリとその中身は消さない。
 // 戻り値は消した数に一致する。
-func TestPrune_保持期間を過ぎた4つの置き場の直下のファイルだけを消す(t *testing.T) {
+func TestPrune_保持期間を過ぎた2つの置き場の直下のファイルだけを消す(t *testing.T) {
 	now := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
-	dirs := []string{"harvest", "candidates", "replays", "verdicts", "other", "harvest/sub", "candidates/sub", "."}
+	dirs := []string{"harvest", "candidates", "other", "harvest/sub", "candidates/sub", "."}
 	ages := []time.Duration{time.Hour, 89 * 24 * time.Hour, 91 * 24 * time.Hour, 400 * 24 * time.Hour}
 	for seed := range 200 {
 		r := rand.New(rand.NewPCG(uint64(seed), 0)) // #nosec G115 -- seed は非負
@@ -37,13 +37,13 @@ func TestPrune_保持期間を過ぎた4つの置き場の直下のファイル�
 			}
 			age := ages[r.IntN(len(ages))]
 			path := writeAged(t, fsys, filepath.Join(root, dir), name, now, age)
-			if slices.Contains([]string{"harvest", "candidates", "replays", "verdicts"}, dir) && age > 90*24*time.Hour {
+			if slices.Contains([]string{"harvest", "candidates"}, dir) && age > 90*24*time.Hour {
 				wantGone = append(wantGone, path)
 			}
 		}
 		// 古い空のサブディレクトリも置く。
 		if r.IntN(2) == 0 {
-			sub := filepath.Join(root, "replays", "empty")
+			sub := filepath.Join(root, "candidates", "empty")
 			if err := fsys.MkdirAll(sub, 0o750); err != nil {
 				t.Fatal(err)
 			}

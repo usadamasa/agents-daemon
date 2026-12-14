@@ -178,6 +178,7 @@ rg -n -o 'cc-premise: [0-9.]+ [a-z0-9-]+.*' --glob '!tmp/**' . | sort -t' ' -k3,
 | `cli` | `spawn` が組む `claude` の引数 (`--session-id`、`--model`、最初のターンの本文、`--resume` と `--fork-session`) | --session-id, --resume, --fork-session, --model, --name, prompt argument |
 | `remote-control` | セッションの再起動 (restarting-session skill) で Remote Control がどのプロセスに付くか | Remote Control, remote-control, bridge |
 | `desktop` | Desktop で始めたセッションを rex で続ける (`desktop list` / `resume`): 登録簿の `entrypoint`、transcript の置き場と `cwd`、`--resume` と `/desktop` での行き来 | Desktop, claude-desktop, entrypoint, --resume, /desktop, --desktop, teleport, sessions |
+| `memory` | dream skill が auto memory の索引 (`MEMORY.md`) を剪定する目安: セッション開始時に読み込まれる量 | auto memory, MEMORY.md, memory directory, autoMemory |
 | `input-line` | `tell` が送る前に読む入力欄 (`❯` の行、空なら NBSP、複数行は bracketed paste、次の prompt の提案は薄字で打つと消える) | prompt input, input box, placeholder, paste, bracketed paste, multiline, suggestion, suggested prompt, ghost text, dim |
 
 ## やらないこと

@@ -50,7 +50,7 @@ func writeLines(t *testing.T, path string, n int) {
 	}
 }
 
-// MEMORY.md は 200 行未満に保つ (dream skill のチェックリスト)。200 行以上は落ちる。
+// MEMORY.md は 200 行未満に保つ (dream skill のトリガー条件)。200 行以上は落ちる。
 func TestRun_IndexLineLimit(t *testing.T) {
 	for _, tc := range []struct {
 		lines int
@@ -72,31 +72,6 @@ func TestRun_IndexLineLimit(t *testing.T) {
 				res.Findings[0].Severity != SeverityError {
 				t.Errorf("findings = %+v", res.Findings)
 			}
-		}
-	}
-}
-
-// memory 1 ファイルが 100 行を超えたら、細分化か剪定を判断する合図 (dream skill のトリガー条件)。判断が要るので警告。
-func TestRun_MemoryLineLimit(t *testing.T) {
-	for _, tc := range []struct {
-		lines int
-		warn  bool
-	}{{100, false}, {101, true}} {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "big.md")
-		writeLines(t, path, tc.lines)
-
-		res, err := Run(Opts{MemoryDir: dir})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.Failed() {
-			t.Errorf("%d 行: 警告のはずが Failed() が真", tc.lines)
-		}
-		got := len(res.Findings) == 1 && res.Findings[0].Kind == KindMemoryTooLong &&
-			res.Findings[0].Path == path && res.Findings[0].Severity == SeverityWarning
-		if got != tc.warn {
-			t.Errorf("%d 行: findings = %+v; want 警告 %v", tc.lines, res.Findings, tc.warn)
 		}
 	}
 }

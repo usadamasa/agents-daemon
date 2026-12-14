@@ -1,4 +1,4 @@
-// Package forget は dream Phase 4 Prune のうち、auto memory ファイルの削除を提供する。
+// Package forget は dream Phase 3 Consolidate のうち、auto memory ファイルの削除を提供する。
 //
 // memory ディレクトリ (<Claude Code の設定ディレクトリ>/projects/<project>/memory) は Claude Code 組み込みの
 // sandbox 保護により bash の rm では消せない。`agents-daemon dream forget` を sandbox.excludedCommands に

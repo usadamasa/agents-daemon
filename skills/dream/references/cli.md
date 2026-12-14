@@ -32,15 +32,13 @@ XDG の state に置き、`~/.claude/` には書かない。
 | --- | --- | --- |
 | `$DREAM/harvest/YYYY-MM-DD.jsonl` | `dream harvest` | 1 セッション 1 行の集約 (session_id で dedup、last-wins)。日付は `ts_start` の UTC |
 | `$DREAM/harvest-state.json` | `dream harvest` | `--incremental` の前回実行時刻 |
+| `$DREAM/candidates/<project-slug>-YYYY-MM-DD.jsonl` | `dream mine` | 候補 |
+| `${XDG_STATE_HOME:-~/.local/state}/agents-daemon/logs/dream-harvest.log` | Stop hook が起こした `dream harvest` | 失敗の stderr (成功時は無音) |
 
 `--date` と `--project` はファイル名とパスの 1 要素になるので、`--date` は実在する日付の `YYYY-MM-DD`、
 `--project` の canonical name はパスの区切りを含まない値だけを受け付ける。
-| `$DREAM/candidates/<project-slug>-YYYY-MM-DD.jsonl` | `dream mine` | 候補 |
-| `$DREAM/replays/<candidate-id>.json` | skill の Replay phase (LLM) | 旧新の挙動予測 |
-| `$DREAM/verdicts/<candidate-id>.json` | skill の Gate phase (LLM) | 3 judge の最終 verdict |
-| `${XDG_STATE_HOME:-~/.local/state}/agents-daemon/logs/dream-harvest.log` | Stop hook が起こした `dream harvest` | 失敗の stderr (成功時は無音) |
 
-`harvest/` `candidates/` `replays/` `verdicts/` の 90 日より古いファイルは `dream harvest` が書き込みの前に
+`harvest/` `candidates/` の 90 日より古いファイルは `dream harvest` が書き込みの前に
 mtime で消す (`dream` パッケージの `Prune`)。daemon の housekeeping は rex の外では走らないので、
 Stop のたびに起きる harvest が書き手として掃除する。
 
@@ -242,8 +240,7 @@ adopt の Edit の後、commit の前に回す機械の点検。read-only で、
 
 | 点検 | kind | severity | 落ちる条件 |
 | --- | --- | --- | --- |
-| `MEMORY.md` の行数 | `index_too_long` | error | 200 行以上 (SKILL.md のチェックリストの「200 行未満」) |
-| memory 1 ファイルの行数 | `memory_too_long` | warning | 100 行超 (SKILL.md のトリガー条件。細分化か剪定かを決める) |
+| `MEMORY.md` の行数 | `index_too_long` | error | 200 行以上 (Claude Code が読み込む先頭 200 行を超える。SKILL.md のトリガー条件) |
 | auto memory の `[[name]]` | `dangling_link` | warning | どの memory の frontmatter の `name` にも当たらない |
 | auto memory (本体と `MEMORY.md`) の相対日付 | `relative_date` | error | 昨日・先週・今月などの語がコードの外にある |
 | SKILL.md の相対パス | `missing_path` | error | `references/`・`scripts/`・`prompts/` で始まるパスが skill のディレクトリに無い。`../` で始まるリンクの指す先を skill のディレクトリから解けない |

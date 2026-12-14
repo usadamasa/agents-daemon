@@ -1,4 +1,4 @@
-// Package stage は dream 7-phase pipeline の Phase 6 Stage を提供する。
+// Package stage は dream 5-phase pipeline の Phase 4 Stage を提供する。
 //
 // mine が出力した candidates.jsonl を読み、user 承認 gate 用の Markdown レポートを
 // cwd の tmp/dream/YYYY-MM-DD-<slug>.md として生成する。

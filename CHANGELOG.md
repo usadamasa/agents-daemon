@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026.1219.0](https://github.com/usadamasa/agents-daemon/compare/2026.1214.0...2026.1219.0) - 2026-12-19
+
+### Dependencies
+- Bump nixpkgs from `c555305` to `39b5f66` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/839
+
 ## [2026.1214.0](https://github.com/usadamasa/agents-daemon/compare/2026.1205.0...2026.1214.0) - 2026-12-14
 
 ### Features

@@ -130,19 +130,23 @@ function isolateToEnd(g, layers, linked) {
 // 同じ並びのうち、辺でつながる枠を互いに遠い端へ置いたものに留まることがある。
 // 子の左右の順がどの段でも同じ親だけを扱う。その順で隣り合う 2 つは、両方が載る段で続いて並ぶので、段ごとに 2 つの
 // 区間を入れ替えれば枠の中身が左右の境界の間に続いて並ぶ前提を崩さない。
+// p の子を入れ替えても、ほかの親の子の左右の順は変わらない。横の長さは p の分だけを比べ、組ごとに全部の親を数え直さない。
 function swapBlocks(g, layers) {
   const parents = [undefined, ...g.nodes().filter((v) => (g.children(v) ?? []).length > 0)];
-  let score = scoreOrder(g, layers, parents);
+  const owners = new Map(parents.map((p) => [p, ownerMap(g, layers, p)]));
+  const { crossings, spans } = orderScore(g, layers);
+  let crossed = crossings();
   for (let changed = true; changed; ) {
     changed = false;
     for (const p of parents) {
-      const owner = ownerMap(g, layers, p);
+      const owner = owners.get(p);
       if (!siblingOrder(layers, owner)) continue;
+      const span = spans(owner);
       for (const [x, y] of adjacentPairs(layers, owner)) {
         const undo = swapPair(g, layers, owner, x, y);
-        const next = scoreOrder(g, layers, parents);
-        if (next.crossings < score.crossings || (next.crossings === score.crossings && next.length < score.length)) {
-          score = next;
+        const next = crossings();
+        if (next < crossed || (next === crossed && spans(owner) < span)) {
+          crossed = next;
           changed = true;
           // 入れ替えで隣り合う組が変わるので、組を取り直す。
           break;
@@ -234,38 +238,38 @@ function swapPair(g, layers, owner, x, y) {
   };
 }
 
-// scoreOrder は隣の段どうしの辺の交差の数 (辺の weight の積) と、辺の横の長さを数える。
-// 横の長さは、辺の両端を含む兄弟 (同じ親の子) が左右の順でいくつ離れているかの和。段の中の order の差では測らない。
-// 段ごとに載るノードの数が違うので、order の差は枠の並びを映さず、辺でつながる枠を離す入れ替えを短くなったと数える。
-// 枠の境界どうしを縦に結ぶ辺は図の辺ではないので入れない。
-function scoreOrder(g, layers, parents) {
-  let crossings = 0;
-  let length = 0;
-  const border = (v) => g.node(v).dummy === "border";
-  const links = layers.flatMap((row) => (row ?? []).flatMap((v) => g.outEdges(v) ?? [])).filter((e) => !border(e.v) && !border(e.w));
-  for (const p of parents) {
-    const owner = ownerMap(g, layers, p);
-    const seq = siblingOrder(layers, owner);
-    if (!seq) continue;
-    const at = new Map(seq.map((c, i) => [c, i]));
-    for (const e of links) {
-      const [x, y] = [owner.get(e.v), owner.get(e.w)];
-      if (x !== undefined && y !== undefined && x !== y) length += Math.abs(at.get(x) - at.get(y));
-    }
-  }
-  for (const row of layers) {
-    const edges = (row ?? []).flatMap((v) => g.outEdges(v) ?? []);
-    for (let i = 0; i < edges.length; i++) {
-      const a = edges[i];
-      for (let j = i + 1; j < edges.length; j++) {
-        const b = edges[j];
-        const dv = g.node(a.v).order - g.node(b.v).order;
-        const dw = g.node(a.w).order - g.node(b.w).order;
-        if (dv * dw < 0) crossings += (g.edge(a).weight ?? 1) * (g.edge(b).weight ?? 1);
+// orderScore は今の order を数える 2 つの関数を返す。crossings は隣の段どうしの辺の交差の数 (辺の weight の積)、
+// spans は、owner の子 (同じ親の兄弟) のうち辺の両端を含む 2 つが、左右の順でいくつ離れているかの和。段の中の order の
+// 差では測らない。段ごとに載るノードの数が違うので、order の差は枠の並びを映さず、辺でつながる枠を離す入れ替えを短く
+// なったと数える。枠の境界どうしを縦に結ぶ辺は図の辺ではないので spans に入れない。
+function orderScore(g, layers) {
+  const rows = layers.map((row) => (row ?? []).flatMap((v) => (g.outEdges(v) ?? []).map((e) => ({ e, v: g.node(e.v), w: g.node(e.w), weight: g.edge(e).weight ?? 1 }))));
+  const links = rows.flat().filter((l) => l.v.dummy !== "border" && l.w.dummy !== "border");
+  const crossings = () => {
+    let n = 0;
+    for (const row of rows) {
+      for (let i = 0; i < row.length; i++) {
+        const a = row[i];
+        for (let j = i + 1; j < row.length; j++) {
+          const b = row[j];
+          if ((a.v.order - b.v.order) * (a.w.order - b.w.order) < 0) n += a.weight * b.weight;
+        }
       }
     }
-  }
-  return { crossings, length };
+    return n;
+  };
+  const spans = (owner) => {
+    const seq = siblingOrder(layers, owner);
+    if (!seq) return 0;
+    const at = new Map(seq.map((c, i) => [c, i]));
+    let n = 0;
+    for (const { e } of links) {
+      const [x, y] = [owner.get(e.v), owner.get(e.w)];
+      if (x !== undefined && y !== undefined && x !== y) n += Math.abs(at.get(x) - at.get(y));
+    }
+    return n;
+  };
+  return { crossings, spans };
 }
 
 // pairCrossings は left を right のすぐ左に置いたときの、left の辺と right の辺どうしの交差の数 (辺の weight の積)。

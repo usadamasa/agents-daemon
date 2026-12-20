@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GROUP_W, TONES, fitLimit, frameTree, groupByRex, groupHeight, heads, partition, placeGroups, placeRefs, rexTones } from "../src/column.js";
+import { GROUP_W, TONES, fitGroups, fitLimit, frameTree, groupByRex, groupHeight, groupSize, heads, partition, placeGroups, placeRefs, rexTones, spread } from "../src/column.js";
 
 const keys = (nodes) => nodes.map((n) => n.key);
 
@@ -366,6 +366,35 @@ test("fitLimit は下限の拡大率でも収まらない図でも、縦横の�
   const limit = fitLimit(groups, { left: 64, top: 24, bottom: 24, graph: { width: 0, height: 0 }, view: { width: 150, height: 100 } });
   // どの列の数も下限の 30% で止まる。下限で切った値を比べると全部が並び、横 1 行 (6 列) を選んでしまう。
   assert.ok(columns(groups, limit) < 6, `列の数 ${columns(groups, limit)}`);
+});
+
+// tall は小見出しごとのカードの数から作る枠。
+const tall = (...sizes) => {
+  const parts = sizes.map((n, p) => ({ label: `w${p}`, nodes: Array.from({ length: n }, (_, i) => ({ key: `${p}-${i}` })) }));
+  return { parts, nodes: parts.flatMap((p) => p.nodes) };
+};
+
+test("spread は区切りごとのカードを rows 段までに収める列の数を付け、枠の幅と高さを列の数で決める", () => {
+  assert.deepEqual([7, 4, 3, 1].map((rows) => spread(tall(7), rows).cols), [1, 2, 3, 7]);
+  assert.deepEqual(groupSize(tall(7)), { width: GROUP_W, height: groupHeight(7, 1) });
+  assert.deepEqual(groupSize(spread(tall(7), 3)), { width: 3 * 240 + 2 * 10 + 26, height: groupHeight(3, 1) });
+  // 区切りは列を共有せず、次の行から始まる。
+  assert.deepEqual(groupSize(spread(tall(5, 1), 3)), { width: 2 * 240 + 10 + 26, height: groupHeight(3 + 1, 2) });
+});
+
+test("fitGroups は広い図の下の縦に長い枠を、複数の列にして全体表示の拡大率を上げる", () => {
+  const opts = { left: 64, top: 820, bottom: 24, graph: { width: 3580, height: 820 }, view: { width: 1193, height: 440 } };
+  const { groups, limit } = fitGroups([tall(7)], opts);
+  const { right, bottom } = placeGroups(groups, 64, 820, limit);
+  const zoom = Math.min(1193 / Math.max(3580, right + 64), 440 / (bottom + 24));
+  assert.ok(groups[0].cols > 1);
+  // 枠の高さで決まらず、線のある図の幅で決まるところまで上がる。
+  assert.ok(Math.abs(zoom - 1193 / 3580) < 1e-12, `拡大率 ${zoom}`);
+});
+
+test("fitGroups は 1 列のままで拡大率が変わらない枠を、複数の列にしない", () => {
+  const opts = { left: 64, top: 24, bottom: 24, graph: { width: 0, height: 0 }, view: { width: 2000, height: 900 } };
+  assert.deepEqual(fitGroups([tall(3), tall(1)], opts).groups.map((g) => g.cols), [1, 1]);
 });
 
 test("placeGroups は limit より広い枠でも 1 つは行に置く", () => {

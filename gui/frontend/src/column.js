@@ -171,6 +171,22 @@ export function groupHeight(cards, subheads = 0) {
   return GROUP_CHROME + GROUP_STEP * cards + HEAD_STEP * subheads;
 }
 
+// CARD_W と CARD_GAP は枠の中のカードの幅と、列の間。
+export const CARD_W = 240;
+const CARD_GAP = 10;
+
+// spread は、どの区切りのカードも rows 段までに収まる最も少ない列の数 (cols) を付けた枠を返す。
+export function spread(group, rows) {
+  return { ...group, cols: Math.max(1, ...group.parts.map((p) => Math.ceil(p.nodes.length / rows))) };
+}
+
+// groupSize は枠の幅と高さ。cols の無い枠はカードを 1 列に積む。区切りは行を共有せず、次の行から始まる。
+export function groupSize(group) {
+  const cols = group.cols ?? 1;
+  const rows = cols === 1 ? group.nodes.length : group.parts.reduce((n, p) => n + Math.ceil(p.nodes.length / cols), 0);
+  return { width: GROUP_W + (cols - 1) * (CARD_W + CARD_GAP), height: groupHeight(rows, heads(group)) };
+}
+
 // placeGroups は枠を left から右へ並べ、右端と左の余白を足して limit を超える枠を次の行へ送る。行の先頭の枠は
 // 超えても置く。places は groups と同じ順の左上で、right と bottom は置いた枠の右端と下端。
 export function placeGroups(groups, left, top, limit) {
@@ -180,32 +196,54 @@ export function placeGroups(groups, left, top, limit) {
   let rowH = 0;
   let right = left;
   for (const g of groups) {
-    if (x > left && x + GROUP_W + left > limit) {
+    const { width, height } = groupSize(g);
+    if (x > left && x + width + left > limit) {
       x = left;
       y += rowH + GROUP_GAP;
       rowH = 0;
     }
     places.push({ x, y });
-    right = Math.max(right, x + GROUP_W);
-    rowH = Math.max(rowH, groupHeight(g.nodes.length, heads(g)));
-    x += GROUP_W + GROUP_GAP;
+    right = Math.max(right, x + width);
+    rowH = Math.max(rowH, height);
+    x += width + GROUP_GAP;
   }
   return { places, right, bottom: y + rowH };
 }
 
-// fitLimit は placeGroups に渡す limit を、図全体を view に収める拡大率がいちばん大きくなる列の数から決める。
+// fitGroups は、枠の中のカードを何段までに収めるか (spread) と placeGroups に渡す limit を、図全体を view に収める
+// 拡大率がいちばん大きくなるものから決める。同じ拡大率なら列の少ないほうを採る。opts は fitLimit と同じ。
+export function fitGroups(groups, opts) {
+  let best = { zoom: -1 };
+  for (let rows = Math.max(1, ...groups.flatMap((g) => g.parts.map((p) => p.nodes.length))); rows >= 1; rows--) {
+    const wide = groups.map((g) => spread(g, rows));
+    const { zoom, limit } = bestLimit(wide, opts);
+    if (zoom > best.zoom) best = { zoom, limit, groups: wide };
+  }
+  return { groups: best.groups, limit: best.limit };
+}
+
+// fitLimit は placeGroups に渡す limit を、図全体を view に収める拡大率がいちばん大きくなる折り返しから決める。
 // left と bottom は枠の外の余白、top は枠を置き始める高さ、graph は枠の上にある線のある図の大きさ。
 // 同じ拡大率なら列を多くして行を減らす (100% で収まる図は view の幅いっぱいまで並べる)。拡大率は下限 (MIN_ZOOM) で
 // 切らずに比べ、下限でも収まらない図でも縦横の釣り合う並べ方を選ぶ。
-export function fitLimit(groups, { left, top, bottom, graph, view }) {
+export function fitLimit(groups, opts) {
+  return bestLimit(groups, opts).limit;
+}
+
+// bestLimit は limit と、そのときの拡大率を返す。行の幅は続いて並ぶ枠の幅の和なので、その全部を候補にする。
+function bestLimit(groups, { left, top, bottom, graph, view }) {
+  const limits = new Set();
+  for (let i = 0; i < groups.length; i++) {
+    let width = 2 * left - GROUP_GAP;
+    for (const g of groups.slice(i)) limits.add((width += groupSize(g).width + GROUP_GAP));
+  }
   let best = { zoom: -1, limit: 0 };
-  for (let k = 1; k <= groups.length; k++) {
-    const limit = 2 * left + k * GROUP_W + (k - 1) * GROUP_GAP;
+  for (const limit of [...limits].sort((a, b) => a - b)) {
     const placed = placeGroups(groups, left, top, limit);
     const width = Math.max(graph.width, placed.right + left);
     const height = Math.max(graph.height, placed.bottom + bottom);
     const zoom = Math.min(1, view.width / width, view.height / height);
     if (zoom >= best.zoom) best = { zoom, limit };
   }
-  return best.limit;
+  return best;
 }

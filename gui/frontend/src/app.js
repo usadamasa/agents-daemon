@@ -2,7 +2,7 @@
 // dagre で配置して箱 (HTML) と線 (SVG) を描く。段と下流の数と原因の鎖はバイナリが数えて渡すので、ここは並べるだけ。
 // オブジェクトはタスク (図の箱) とメモ (下の一覧の行)。選ぶとそのそばにポップアップで単体ビューが開く。
 import { Graph } from "./graph.js";
-import { GROUP_W, fitLimit, frameTree, groupByRex, groupHeight, heads, partition, placeGroups, placeRefs, rexTones } from "./column.js";
+import { CARD_W, fitGroups, frameTree, groupByRex, groupSize, partition, placeGroups, placeRefs, rexTones, spread } from "./column.js";
 import { MARGIN_X, MARGIN_Y, NODE_H, NODE_W, scene } from "./layout.js";
 import { findJumps, jumpPath } from "./jumps.js";
 import { PR_STAGE, STATE_LABEL, cardHint, cardText, emphasis, kindWord, leadStage, markClass, mentionLabel, mentionLines, toneOf } from "./card.js";
@@ -373,8 +373,8 @@ function renderGraph() {
   const canvas = document.createElement("div");
   canvas.className = "canvas";
   const view = { width: host.clientWidth, height: host.clientHeight - CONTROLS_BAND };
-  // 線のある図の折り返しを選ぶときは、下の枠が 1 行に並ぶとみて、いちばん高い枠の高さを数える。
-  const below = Math.max(0, ...groupByRex(tree.free, state.data.rex_placement, state.refs).map((g) => groupHeight(g.nodes.length, heads(g)) + MARGIN_Y));
+  // 線のある図の折り返しを選ぶときは、下の枠が 1 行に並び、どの区切りもカードを 1 段に広げるとみて高さを数える。
+  const below = Math.max(0, ...groupByRex(tree.free, state.data.rex_placement, state.refs).map((g) => groupSize(spread(g, 1)).height + MARGIN_Y));
   const graphSize = connected.length > 0 ? renderLinked(canvas, tree, tones, links, depth, graph, highlight, { ...view, below }) : { width: 0, height: 0 };
   const groups = renderGroups(canvas, tree.free, tones, highlight, graphSize, view);
   canvas.style.width = `${Math.ceil(Math.max(graphSize.width, groups.width))}px`;
@@ -461,13 +461,13 @@ function renderFrames(canvas, frames, tones, boxes) {
 }
 
 // renderGroups は辺の無い動いているノードを rex の session の枠にして (中は window の小見出しで区切る)、線のあるかたまりの
-// 下に並べる。折り返しは、図全体を見える領域 (view) に収める拡大率がいちばん大きくなる列の数で決める (fitLimit)。
+// 下に並べる。枠の中の列の数と枠の折り返しは、図全体を見える領域 (view) に収める拡大率がいちばん大きくなるように
+// 決める (fitGroups)。
 // 全体表示がオフでも同じ折り返しにし、拡大縮小で並びを動かさない。枠が無ければ大きさは 0。
 function renderGroups(canvas, free, tones, highlight, graphSize, view) {
   if (free.length === 0) return { width: 0, height: 0 };
-  const groups = groupByRex(free, state.data.rex_placement, state.refs);
   const top = graphSize.height > 0 ? graphSize.height : MARGIN_Y;
-  const limit = fitLimit(groups, { left: MARGIN_X, top, bottom: MARGIN_Y, graph: graphSize, view });
+  const { groups, limit } = fitGroups(groupByRex(free, state.data.rex_placement, state.refs), { left: MARGIN_X, top, bottom: MARGIN_Y, graph: graphSize, view });
   const { places, right, bottom } = placeGroups(groups, MARGIN_X, top, limit);
   groups.forEach((g, i) => {
     const section = document.createElement("section");
@@ -475,7 +475,8 @@ function renderGroups(canvas, free, tones, highlight, graphSize, view) {
     section.setAttribute("aria-label", g.label);
     section.style.left = `${places[i].x}px`;
     section.style.top = `${places[i].y}px`;
-    section.style.width = `${GROUP_W}px`;
+    section.style.width = `${groupSize(g).width}px`;
+    section.style.gridTemplateColumns = `repeat(${g.cols}, ${CARD_W}px)`;
     const head = document.createElement("h2");
     head.textContent = g.label;
     head.title = g.label;
@@ -487,7 +488,10 @@ function renderGroups(canvas, free, tones, highlight, graphSize, view) {
         sub.title = part.label;
         section.append(sub);
       }
-      section.append(...part.nodes.map((n) => nodeCard(n, highlight, true)));
+      const list = part.nodes.map((n) => nodeCard(n, highlight, true));
+      // 小見出しの無い区切りも、前の区切りの行の続きに入れず行の先頭から始める (groupSize の高さの数え方)。
+      list[0].style.gridColumnStart = "1";
+      section.append(...list);
     }
     canvas.append(section);
   });

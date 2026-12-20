@@ -45,7 +45,14 @@ func TestIngest_TaskCreateの記録は乱択の交錯で失われない(t *testi
 		var created []string
 		var calls []string
 		var hooks [][]byte
-		for range 2 + r.IntN(8) {
+		for step := range 2 + r.IntN(8) {
+			// 呼び出しの間に、届いていない hook を 1 つ先に届ける (目印より前に記録を書く create の hook を作る)。
+			if len(hooks) > 0 && r.IntN(3) == 0 {
+				i := r.IntN(len(hooks))
+				calls = append(calls, "hook")
+				mustIngestAt(t, s, hooks[i], t0)
+				hooks = slices.Delete(hooks, i, i+1)
+			}
 			if r.IntN(2) == 0 && len(created) < taskLogMaxTasks {
 				id := strconv.Itoa(len(created) + 1)
 				created = append(created, id)
@@ -60,8 +67,14 @@ func TestIngest_TaskCreateの記録は乱択の交錯で失われない(t *testi
 			for _, id := range created {
 				listed = append(listed, map[string]any{"id": id, "subject": "task " + id, "status": "pending", "blockedBy": []string{}})
 			}
-			calls = append(calls, fmt.Sprintf("list %v", created))
-			hooks = append(hooks, withTool(t, base, "TaskList", nil, map[string]any{"tasks": listed}))
+			// TaskList の PreToolUse の hook は tool より前に済む。落ちて目印が無い回も混ぜる。
+			id := "toolu_" + strconv.Itoa(step)
+			marked := r.IntN(4) != 0
+			if marked {
+				mustIngestAt(t, s, listStartHook(t, base, id), t0)
+			}
+			calls = append(calls, fmt.Sprintf("list %v (目印 %t)", created, marked))
+			hooks = append(hooks, withFields(t, withTool(t, base, "TaskList", nil, map[string]any{"tasks": listed}), map[string]any{"tool_use_id": id}))
 		}
 		r.Shuffle(len(hooks), func(i, j int) { hooks[i], hooks[j] = hooks[j], hooks[i] })
 
@@ -134,11 +147,204 @@ func listHook(t *testing.T, base []byte, statuses map[string]string) []byte {
 	return withTool(t, base, "TaskList", map[string]any{}, map[string]any{"tasks": listed})
 }
 
+// listStartHook は TaskList の PreToolUse の hook の入力。toolUseID は同じ呼び出しの PostToolUse と同じ値。
+func listStartHook(t *testing.T, base []byte, toolUseID string) []byte {
+	t.Helper()
+	return withFields(t, withTool(t, base, "TaskList", map[string]any{}, nil), map[string]any{"hook_event_name": "PreToolUse", "tool_use_id": toolUseID, "tool_response": nil})
+}
+
+// withFields は hook の入力の一番上の欄を差し替える。nil は欄を消す。
+func withFields(t *testing.T, input []byte, fields map[string]any) []byte {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(input, &m); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range fields {
+		if v == nil {
+			delete(m, k)
+			continue
+		}
+		m[k] = v
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // TaskList の tool が一覧を取った後に TaskUpdate が status を変えると、2 つの hook がどちらの順で届いても、記録の status は
 // TaskUpdate の後の値になる (古い一覧が status を巻き戻さない)。
 func TestIngest_古いTaskListの一覧が後のTaskUpdateのstatusを巻き戻さない(t *testing.T) {
-	t.Skip("一覧を取った後の TaskUpdate (status=completed) の hook が先に書き、古い一覧 (pending) の TaskList の hook が後から書くと、sync が一覧の status で上書きして completed を pending に巻き戻す。PostToolUse の hook の入力に、一覧を取った時点と更新の前後を比べる材料 (時刻、連番、順序のある tool_use_id) が無い (Claude Code の公式 docs の hooks で確認) ので、古い一覧を見分けられない")
 	checkStaleList(t, []string{"in_progress", "completed"})
+}
+
+// ccTask は Claude Code が持つタスク 1 つ。
+type ccTask struct {
+	status  string
+	blocked []string
+}
+
+// TaskUpdate と TaskList の hook がどの順で届いても、届き終えた時点の記録は Claude Code の持つタスクと同じになる
+// (models/handoff の TaskUpdate.tla の StatusConverges、BlockedConverges、DeletedStays)。TaskList の PreToolUse の hook だけは
+// 一覧を取る前に済ませる。status の変更はタスクごとに 1 回で、blocker は完了しない (モデルの前提と同じ)。
+func TestIngest_hookが届き終えた記録は本体のタスクと一致する(t *testing.T) {
+	base := fixture(t, "task-create-alpha")
+	// 一覧より後の更新が一覧の hook より先に届いた回数。0 なら古い一覧を一度も通していない。
+	stale := 0
+	for seed := range 2000 {
+		r := rand.New(rand.NewPCG(uint64(seed), 41)) // #nosec G115 -- seed は非負
+		s := quietStore()
+		cc := map[string]*ccTask{}
+		created := 1 + r.IntN(3)
+		for i := range created {
+			id := strconv.Itoa(i + 1)
+			mustIngestAt(t, s, createHook(t, base, id), t0)
+			cc[id] = &ccTask{status: "pending"}
+		}
+		type pending struct {
+			name  string
+			input []byte
+			// ranAt は tool が動いた順番。
+			ranAt int
+			list  bool
+		}
+		var hooks []pending
+		var started []string // 目印を置いて、まだ一覧を取っていない TaskList
+		var calls []string
+		step, lastUpdate := 0, 0
+		deliver := func() {
+			i := r.IntN(len(hooks))
+			h := hooks[i]
+			hooks = slices.Delete(hooks, i, i+1)
+			calls = append(calls, "hook "+h.name)
+			step++
+			if h.list && lastUpdate > h.ranAt {
+				stale++
+			}
+			if !h.list {
+				lastUpdate = max(lastUpdate, h.ranAt)
+			}
+			mustIngestAt(t, s, h.input, t0.Add(time.Duration(step)*time.Second))
+		}
+		for range 4 + r.IntN(10) {
+			step++
+			switch r.IntN(4) {
+			case 0:
+				id := strconv.Itoa(1 + r.IntN(created))
+				task, ok := cc[id]
+				if !ok {
+					continue
+				}
+				input := map[string]any{"taskId": id}
+				switch op := r.IntN(5); {
+				case op == 0:
+					input["status"] = "deleted"
+					delete(cc, id)
+				case op <= 2 && task.status == "pending":
+					input["status"] = "completed"
+					task.status = "completed"
+				default:
+					blocker := []string{"a", "b"}[r.IntN(2)]
+					input["addBlockedBy"] = []string{blocker}
+					if !slices.Contains(task.blocked, blocker) {
+						task.blocked = append(task.blocked, blocker)
+					}
+				}
+				name := fmt.Sprintf("update %v", input)
+				calls = append(calls, name)
+				hooks = append(hooks, pending{name: name, input: updateHook(t, base, input), ranAt: step})
+			case 1:
+				id := "toolu_" + strconv.Itoa(step)
+				calls = append(calls, "start "+id)
+				mustIngestAt(t, s, listStartHook(t, base, id), t0.Add(time.Duration(step)*time.Second))
+				started = append(started, id)
+			case 2:
+				if len(started) == 0 {
+					continue
+				}
+				id := started[0]
+				started = started[1:]
+				listed := []map[string]any{}
+				for i := range created {
+					if task, ok := cc[strconv.Itoa(i+1)]; ok {
+						listed = append(listed, map[string]any{"id": strconv.Itoa(i + 1), "subject": "task " + strconv.Itoa(i+1), "status": task.status, "blockedBy": slices.Clone(task.blocked)})
+					}
+				}
+				calls = append(calls, "list "+id)
+				input := withFields(t, withTool(t, base, "TaskList", map[string]any{}, map[string]any{"tasks": listed}), map[string]any{"tool_use_id": id})
+				hooks = append(hooks, pending{name: "list " + id, input: input, ranAt: step, list: true})
+			default:
+				if len(hooks) > 0 {
+					deliver()
+				}
+			}
+		}
+		for len(hooks) > 0 {
+			deliver()
+		}
+		got := byID(t, s)
+		for id, want := range cc {
+			if got[id].Status != want.status {
+				t.Fatalf("seed %d: StatusConverges: タスク %s の status = %q, want %q\n%s", seed, id, got[id].Status, want.status, strings.Join(calls, "\n"))
+			}
+			have, blocked := slices.Sorted(slices.Values(got[id].BlockedBy)), slices.Sorted(slices.Values(want.blocked))
+			if !slices.Equal(have, blocked) {
+				t.Fatalf("seed %d: BlockedConverges: タスク %s の blocked_by = %v, want %v\n%s", seed, id, have, blocked, strings.Join(calls, "\n"))
+			}
+		}
+		for id := range got {
+			if _, ok := cc[id]; !ok {
+				t.Fatalf("seed %d: DeletedStays: 消したタスク %s の記録がある\n%s", seed, id, strings.Join(calls, "\n"))
+			}
+		}
+	}
+	if stale == 0 {
+		t.Error("一覧より後の更新が先に届く順を一度も引かなかった (入力の生成を見直す)")
+	}
+}
+
+// 壊れた目印があっても TaskUpdate は記録でき、ほかの目印への書き足しも続く。
+func TestIngest_壊れた目印はTaskUpdateの記録を妨げない(t *testing.T) {
+	base := fixture(t, "task-create-alpha")
+	s := quietStore()
+	mustIngestAt(t, s, createHook(t, base, "1"), t0)
+	mustIngestAt(t, s, listStartHook(t, base, "toolu_b"), t0)
+	if err := afero.WriteFile(s.FS, filepath.Join(s.Dir, fixtureSession, "toolu_a"+listingExt), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustIngestAt(t, s, updateHook(t, base, map[string]any{"taskId": "1", "status": "completed"}), t0.Add(time.Second))
+	stale := withFields(t, listHook(t, base, map[string]string{"1": "pending"}), map[string]any{"tool_use_id": "toolu_b"})
+	mustIngestAt(t, s, stale, t0.Add(2*time.Second))
+	if got := byID(t, s)["1"].Status; got != "completed" {
+		t.Fatalf("status = %q, want completed", got)
+	}
+}
+
+// 目印を置いた後に TaskList が実行されなくても (拒否、失敗)、記録は増えず、目印は保持期間の後に消える。
+func TestIngest_一覧を取らなかったTaskListの目印はPruneが消す(t *testing.T) {
+	base := fixture(t, "task-create-alpha")
+	s := quietStore()
+	res, err := s.Ingest(listStartHook(t, base, "toolu_x"), t0)
+	if err != nil || res != (Result{}) {
+		t.Fatalf("Ingest(PreToolUse) = %+v, %v, want 空の Result", res, err)
+	}
+	dir := filepath.Join(s.Dir, fixtureSession)
+	marks, err := afero.ReadDir(s.FS, dir)
+	if err != nil || len(marks) != 1 {
+		t.Fatalf("目印 = %v, %v, want 1 つ", marks, err)
+	}
+	if got := byID(t, s); len(got) != 0 {
+		t.Fatalf("目印がタスクの一覧に混ざった: %v", keys(got))
+	}
+	setMtime(t, s, filepath.Join(dir, marks[0].Name()), t0)
+	if _, err := s.Prune(t0.Add(Retention+time.Hour), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FS.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("目印だけのセッションのディレクトリが残った: %v", err)
+	}
 }
 
 // TaskList の tool が一覧を取った後に TaskUpdate がタスクを消すと、2 つの hook がどちらの順で届いても、消したタスクの記録は
@@ -161,6 +367,7 @@ func checkStaleList(t *testing.T, statuses []string) {
 			mustIngestAt(t, s, createHook(t, base, id), t0)
 			cc[id] = "pending"
 		}
+		mustIngestAt(t, s, listStartHook(t, base, "toolu_list"), t0)
 		listed := maps.Clone(cc) // TaskList の tool が取った一覧
 		id := strconv.Itoa(1 + r.IntN(len(cc)))
 		status := statuses[r.IntN(len(statuses))]
@@ -172,7 +379,7 @@ func checkStaleList(t *testing.T, statuses []string) {
 		} else {
 			cc[id] = status
 		}
-		hooks := [][]byte{updateHook(t, base, map[string]any{"taskId": id, "status": status}), listHook(t, base, listed)}
+		hooks := [][]byte{updateHook(t, base, map[string]any{"taskId": id, "status": status}), withFields(t, listHook(t, base, listed), map[string]any{"tool_use_id": "toolu_list"})}
 		order := "update, list"
 		if seed%2 == 1 {
 			hooks[0], hooks[1] = hooks[1], hooks[0]
@@ -220,9 +427,9 @@ func TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る(
 	}
 }
 
-// TaskList の一覧を取った時点で記録にあり、一覧に無いタスクは、sync の後に残らない。
+// TaskList の目印を置いた時点で記録にあり、一覧に無いタスク (TaskUpdate の削除の hook が届かずに本体から消えた) は、
+// sync の後に残らない (models/handoff の TaskLog.tla の UnlistedRemoved)。一覧の最大の id より大きい id の記録と、空の一覧も含む。
 func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消える(t *testing.T) {
-	t.Skip("一覧が空 (または一覧の最大の id より大きい id の記録がある) と、sync は一覧の最大の id より大きい記録を一覧の後に作られたものとみなして残す。空の一覧では newest=0 になり、どの記録も消えない。PostToolUse の hook の入力に順序の材料が無い (Claude Code の公式 docs の hooks で確認) ので、一覧の後に作られた記録と一覧の前からあって一覧に無い記録を見分けられず、消すと TaskCreate の記録が失われない性質 (TestIngest_TaskCreateの記録は乱択の交錯で失われない、models/handoff の RecordsComplete) が破れる")
 	base := fixture(t, "task-create-alpha")
 	emptyListed := false
 	defer func() {
@@ -242,7 +449,8 @@ func TestIngest_一覧の時点で記録にあり一覧に無いタスクは消�
 			}
 		}
 		emptyListed = emptyListed || len(listed) == 0
-		mustIngestAt(t, s, listHook(t, base, listed), t0.Add(time.Second))
+		mustIngestAt(t, s, listStartHook(t, base, "toolu_list"), t0.Add(time.Second))
+		mustIngestAt(t, s, withFields(t, listHook(t, base, listed), map[string]any{"tool_use_id": "toolu_list"}), t0.Add(time.Second))
 		got := byID(t, s)
 		for id := range got {
 			if _, ok := listed[id]; !ok {

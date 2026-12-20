@@ -1,6 +1,6 @@
 #!/bin/bash
-# PostToolUse hook (matcher: TaskCreate|TaskUpdate|TaskList|TodoWrite): `agents-daemon ingest-task` に stdin を
-# そのまま渡す。
+# PostToolUse hook (matcher: TaskCreate|TaskUpdate|TaskList|TodoWrite) と PreToolUse hook (matcher: TaskList):
+# `agents-daemon ingest-task` に stdin をそのまま渡す。
 #
 # セッションのタスクを XDG state の tasks/ に記録する (#121、tasklog)。hook 入力の読み取り、
 # 判定、書き込みはバイナリ側が持つ。この hook が担うのはバイナリの場所の解決だけで、無ければ何もしない

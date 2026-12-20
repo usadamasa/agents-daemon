@@ -22,6 +22,8 @@
 | `handoff` | `AtMostOneDelivery` | `HandoffTyped.cfg` | test | `parking/invariants_test.go` の `TestHandoff_不変条件を乱択の交錯で破らない`、`parkhand/invariants_test.go` の `TestRunner_Run_文面を打った後に止まったtellではメモをopenに戻さない` |
 | `handoff` | `AtMostOneSession` | `HandoffTyped.cfg` | test | `parking/invariants_test.go` の `TestHandoff_不変条件を乱択の交錯で破らない`、`parkhand/parkhand_test.go` の `TestRunner_Run_toRepo_unknown` (起きたか分からなければ戻さない) |
 | `handoff` | `BindOnce` | `EdgeBind.cfg` | test | `edge/bind_invariants_test.go` の `TestBind_交錯しても結び直さず辺は組ごとに1本` |
+| `handoff` | `BlockedConverges` | `TaskUpdate.cfg` | test | `tasklog/invariants_test.go` の `TestIngest_hookが届き終えた記録は本体のタスクと一致する` と `TestIngest_同じタスクへの並列のaddBlockedByはどちらも残る` |
+| `handoff` | `DeletedStays` | `TaskUpdate.cfg` | test | `tasklog/invariants_test.go` の `TestIngest_hookが届き終えた記録は本体のタスクと一致する` と `TestIngest_古いTaskListの一覧が消したタスクを作り直さない` |
 | `handoff` | `DeliveredWhereRecorded` | `HandoffTyped.cfg` | test | `parking/invariants_test.go` の `TestHandoff_不変条件を乱択の交錯で破らない` |
 | `handoff` | `HandedHasDestination` | `HandoffTyped.cfg` | test | `parking/invariants_test.go` の `TestHandoff_不変条件を乱択の交錯で破らない` |
 | `handoff` | `HandedWhenDelivered` | `HandoffTyped.cfg` | test | `parking/invariants_test.go` の `TestHandoff_不変条件を乱択の交錯で破らない` |
@@ -37,7 +39,9 @@
 | `handoff` | `OnlyHandedHasDestination` | `HandoffTyped.cfg` | test | `parking/invariants_test.go` の `TestHandoff_不変条件を乱択の交錯で破らない` |
 | `handoff` | `PeerNotMissed` | `NoticeOverlap.cfg` | test | `peer-notice.test.tsx` の `メモを添えた結果にはセッションの知らせを重ねず、次の結果で伝える (models/handoff の NoticeOverlap)` と `メモを読めなくても、セッションの知らせは同じ結果で伝える` |
 | `handoff` | `RecordsComplete` | `TaskLog.cfg` | test | `tasklog/invariants_test.go` の `TestIngest_TaskCreateの記録は乱択の交錯で失われない` |
+| `handoff` | `StatusConverges` | `TaskUpdate.cfg` | test | `tasklog/invariants_test.go` の `TestIngest_hookが届き終えた記録は本体のタスクと一致する` と `TestIngest_古いTaskListの一覧が後のTaskUpdateのstatusを巻き戻さない` |
 | `handoff` | `ToldIsShown` | `NoticeOverlap.cfg` | test | `peer-notice.test.tsx` の `並列の tool でも 1 つの結果に添える知らせは 1 つで、どちらの知らせも落とさない` |
+| `handoff` | `UnlistedRemoved` | `TaskLog.cfg` | test | `tasklog/invariants_test.go` の `TestIngest_一覧の時点で記録にあり一覧に無いタスクは消える` |
 | `harvest` | `NoLostRecord` | `HarvestLocked.cfg` | test | `record/invariants_test.go` の `TestWrite_並行のWriteでrecordを失わない` |
 | `logrotate` | `NoLostLine` | `LogRotateExcl.cfg` | test | `applog/invariants_test.go` の `TestLogger_日付の境目で並行に書いても行を失わない` |
 | `logrotate` | `RotatedKept` | `LogRotateExcl.cfg` | test | `applog/invariants_test.go` の `TestLogger_日付の境目で並行に書いても行を失わない` (前日の行が残ることを見る) |

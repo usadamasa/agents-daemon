@@ -15,8 +15,8 @@ import (
 
 // newIngestTaskCmd は `agents-daemon ingest-task` を組み立てる。
 //
-// PostToolUse hook (hooks/ingest-task.sh) が Task 系ツールと TodoWrite の呼び出しのたびに stdin を
-// そのまま渡してくる。失敗しても nil を返して exit 0 にするのは、記録の失敗でセッションの作業に
+// PostToolUse hook (hooks/ingest-task.sh) が Task 系ツールと TodoWrite の呼び出しのたびに、PreToolUse hook が TaskList の
+// 前に、stdin をそのまま渡してくる。失敗しても nil を返して exit 0 にするのは、記録の失敗でセッションの作業に
 // 割り込まないため。理由は stderr に 1 行だけ出す。stdout には何も出さない (Claude Code が読む) ので --json には
 // 対応しない。
 func newIngestTaskCmd() *cobra.Command {

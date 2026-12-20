@@ -11,9 +11,6 @@
 | `card` | `EventuallyLeaves` | liveness。作業の記録が消えた後に完了タスクも消えてカードが抜けるまでを、通しで見るテストが無い |
 | `daemonlife` | `PidFileNamesDaemon` | `stop` の読むと消すの間に daemon が起動する交錯を、テストで順序付けられない |
 | `daemonlife` | `StopMeansStopped` | lock の受け渡しの途中に `stop` が入る交錯を、テストで順序付けられない。後継まで止めることは `handover_test.go` が見る |
-| `handoff` | `BlockedConverges` | `TaskUpdate.cfg` は sync が blockedBy の和を取る案で、実装は一覧の値で置き換える。update どうしの交錯だけは `tasklog/invariants_test.go` が見る |
-| `handoff` | `DeletedStays` | 実装済みの形 (墓標を残し、sync は置き換える) の cfg が無い。実装の側は `tasklog/invariants_test.go` が見る |
-| `handoff` | `StatusConverges` | 成り立たない。古い一覧の sync が後の completed を巻き戻す。反例を skip のテストに残している |
 | `harvest` | `FinalComplete` | `--incremental` で次の harvest が拾い直すところまでを、並行の実行で見るテストが無い |
 | `reapcount` | `NoKillAddedTab` | 成り立たない。rex に条件付きの kill が無い。反例を skip のテストに残している |
 | `reapcount` | `NoReaperKillAddedTab` | 成り立たない。同上 |

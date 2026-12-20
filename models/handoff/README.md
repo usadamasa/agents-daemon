@@ -8,7 +8,7 @@
 | モジュール | 写しているもの |
 | ---- | ---- |
 | `Handoff.tla` | メモ 1 つを mod が取って渡す (peer / self / spawn)、戻す、捨てる。セッションの終了と daemon の見え方、終了したセッションのタスクを adopt する |
-| `TaskLog.tla` | TaskCreate と TaskList の PostToolUse hook がタスクの記録を書く・同期する |
+| `TaskLog.tla` | TaskCreate と TaskList の hook がタスクの記録を書く・同期する。本体のタスクが、記録に届く hook 無しに消えることもある |
 | `FileNotice.tla` | ファイルを触った tool の結果に、そのファイルに関係するメモを model 向けに添える。並列の tool の hook、呼び出しごとに `park list` で読んだ写しが update までに古くなること、compact と SessionStart の hook が記録する compact の回数 |
 | `NoticeOverlap.tla` | 1 つの tool の結果に、メモの知らせと同じ repo のセッションの知らせのどちらを添えるか。並列の tool の hook |
 | `MemoFix.tla` | 通知で同じメモを受け取った複数のセッションが、着手を取ってからメモの件を直す。セッションの終了と daemon の見え方、アプリの手渡しと捨てる |
@@ -40,7 +40,9 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | | `OnlyHandedHasDestination`: handed でないメモは宛先を持たない | 戻す・捨てる `park set` は宛先を空にする |
 | | `DeliveredWhereRecorded`: 届いたメモの宛先は届いた先と同じ | mod は取ったときの宛先へ送り、spawn は起こす先の repo のまま書き直さない |
 | `HandoffSplit.cfg` | `HandedHasDestination` が破れる (`violated` を期待) | 取るのと宛先を書くのを別の `park set` にすると、宛先の無い handed が見える。1 回の `park set` にした根拠 |
-| `TaskLog.cfg` | `RecordsComplete`: TaskCreate の記録は失われない | TaskList の sync は、一覧の最大の id より大きい id の記録 (一覧の後に作られた) を消さない |
+| `TaskLog.cfg` | `RecordsComplete`: TaskCreate の記録は失われない | TaskList の PreToolUse の hook が目印を置き、create は記録を書いたタスクを目印に書き足す。sync は一覧に無い記録のうち、目印に載ったもの (一覧の後に作られたかもしれない) を消さない |
+| | `UnlistedRemoved`: 一覧を取る前に本体から消え、hook も届き終えていたタスクの記録は、その一覧の hook の後に残らない | 同上。一覧に無く目印にも載らない記録は消す。TaskUpdate の削除の hook が落ちた記録も、次の TaskList で消える |
+| `TaskLogNewest.cfg` | `UnlistedRemoved` が破れる (`violated` を期待) | 目印を入れる前の実装。一覧の最大の id より大きい id の記録を一覧の後に作られたものとして残すので、空の一覧や最大の id のタスクが消えた一覧では、消えたタスクの記録が残る。目印が無いときの実装もこの形 |
 | `FileNotice.cfg` | `AtMostOnce`: 1 つのメモを添えるのは 1 つの context の中で高々 1 回 | 添えるメモを選ぶのと told に足すのを 1 回の `update` の中で行う。読んだ一覧が古くても、選ぶときに told を見る |
 | | `NoneMissed`: 触ったファイルに関係するメモは、hook が済んだ時点で伝わっている | 読んだ一覧にあって told に無いものは全部添える。読んだ後に置かれたメモは次に触ったときに伝える |
 | | `Informed`: compact の後に触ったファイルのメモを model が知っている | SessionStart の hook (source=compact) が compact の回数を進め、tool の hook が told の回数と違う回数を読んだら told を空にして伝え直す |
@@ -67,12 +69,12 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | `EdgeBindRaceRemove.cfg` | `NoResurrect` が破れる (`violated` を期待) | ロック無しで結びつけが読んでから書くと、間に `edge rm` で消した辺を作り直す。ロックを取った根拠 |
 | `HandoffTyped.cfg` | `Handoff.cfg` の不変条件 | 実装済み。文面を打った後の失敗は、spawn の `foreground=false` と同じく戻さず handed のまま残す (`tell` が error と一緒に pane を返したとき、`parkhand` が戻さない) |
 | `HandoffTypedRevert.cfg` | `AtMostOneDelivery` が破れる (`violated` を期待) | 以前の実装。文面を打った後の失敗も open に戻すので、取り直した mod の送信と、利用者が残った文面に押す Enter で 2 回届く。`HandoffTyped.cfg` と `TypedMode` だけが違う |
-| `TaskUpdate.cfg` | `StatusConverges`: hook が動き終わった時点で、消していないタスクの記録は本体と同じ status を持つ | 直し方の案。sync は status を進める向きにだけ書く。update はセッションのロックの中で読んで書く。update のロックは実装済み。sync の「進める向き」と「blockedBy の和」は入れていない (status を戻す TaskUpdate を拾えなくなるため。今の sync は一覧の値で置き換える) |
-| | `BlockedConverges`: 同じく blockedBy が本体と同じ | sync は blockedBy の和を取り、update はロックの中で読んで書く |
+| `TaskUpdate.cfg` | `StatusConverges`: hook が動き終わった時点で、消していないタスクの記録は本体と同じ status を持つ | 実装済み。TaskList の PreToolUse の hook が目印を置き、update は記録を書いたタスクを目印に書き足す。sync は目印に載ったタスクを一覧で置き換えない |
+| | `BlockedConverges`: 同じく blockedBy が本体と同じ | 同上。update はセッションのロックの中で読んで書く |
 | | `DeletedStays`: 同じく、消したタスクの記録が無い | 消した記録の墓標を残し、sync も update も墓標を作り直さない。実装済み (`<task_id>.deleted`) |
-| `TaskUpdateStaleList.cfg` | `StatusConverges` が破れる (`violated` を期待) | 今の sync。TaskList の後の TaskUpdate (completed) の hook が先に書き、古い一覧の sync が pending で置き換える。PostToolUse の入力に順序の材料が無いので残る |
+| `TaskUpdateStaleList.cfg` | `StatusConverges` が破れる (`violated` を期待) | 目印を入れる前の実装。TaskList の後の TaskUpdate (completed) の hook が先に書き、古い一覧の sync が pending で置き換える。PostToolUse の入力に順序の材料が無いので、PreToolUse で目印を置く根拠 |
 | `TaskUpdateResurrect.cfg` | `DeletedStays` が破れる (`violated` を期待) | 墓標を入れる前の実装。TaskList の後に消したタスクの記録を、古い一覧の sync が作り直す。`UpdateMode = "locked"` にすると、消す前に呼んだ TaskUpdate の hook が削除の hook の後に動き、記録が無いので base から作り直す経路も出る |
-| `TaskUpdateRace.cfg` | `BlockedConverges` が破れる (`violated` を期待) | update をロック無しで読んで書く、以前の実装 (sync は案のまま)。同じタスクへの並列の TaskUpdate が、片方の blocker を失う。`TaskUpdate.cfg` と `UpdateMode` だけが違う |
+| `TaskUpdateRace.cfg` | `BlockedConverges` が破れる (`violated` を期待) | update をロック無しで読んで書く、以前の実装 (sync は今の実装)。同じタスクへの並列の TaskUpdate が、片方の blocker を失う。`TaskUpdate.cfg` と `UpdateMode` だけが違う |
 | `TaskDirLock.cfg` | `NoLostWrite`: hook が書こうとした記録を落とさない | 実装済み。セッションのディレクトリの外のロック (`tasks/` のディレクトリへの flock) を hook の `MkdirAll` から rename までは共有で、掃除は排他で取る |
 | `TaskDirNone.cfg` | `NoLostWrite` が破れる (`violated` を期待) | 以前の実装。`MkdirAll` の後、`CreateTemp` の前に掃除が空のディレクトリを消すと、hook は記録を落として exit 0 で終える。`TaskDirLock.cfg` と `Mode` だけが違う |
 | `TaskDirRetry.cfg` | `NoLostWrite` | やり直しの案 (ENOENT で `MkdirAll` から 1 回やり直す)。1 回の書き込みの間に掃除が 1 回しか走らない (`MaxPrunes = 1`) ときだけ成り立つ |
@@ -111,11 +113,15 @@ spawn で前景にならなければ戻さない) は `parkhand/parkhand_test.go
 - `HandoffTyped.tla` は、打ちかけの文がある宛先へ tell が打たない (`tell` の `typedRemainder`) ことを写す。Enter の送信が
   失敗と返ったのに届いていた場合は、文面が残った場合と同じ結果 (後から届きうる) に含める。`tell` は文面を打ち終えた後の
   失敗のときだけ error と一緒に `PaneID` を返し、`SendText` の失敗では返さない。`parkhand` はこれで打ち終えたかを見分ける。
+- `TaskLog.tla` はタスク 3 つ、TaskList 2 回で探す。`UnlistedRemoved` が言うのは、目印を置く前にそのタスクの hook が
+  届き終えていた場合だけ。目印の後に届いた create の hook の記録は、一覧の後に作られたタスクの記録と見分けられず残る。
+  次の TaskList で消える。
 - `TaskUpdate.tla` はタスク 2 つ、TaskUpdate 3 回、TaskList 2 回で探す。本体のタスクは作成済みで記録もある状態から
   始める (作成の取りこぼしは `TaskLog.tla` が持つ)。status は pending から completed へ進むだけで、blocker の a と b は
-  完了しない。sync の案 (進める向きと和) はこの 2 つに頼る。status を戻す TaskUpdate があると sync はその戻しを拾えず、
-  TaskList の blockedBy は完了した blocker を載せない (`tasklog` の `sync` のコメントによる。ここでは確かめていない)
-  ので、和を取ると完了した blocker が記録に残り続ける。
+  完了しない。TaskList の PreToolUse の hook は、tool が一覧を取る前に済むとしている (`tasklog` の cc-premise の実測)。
+  同じタスクの status を並列に 2 回変える形は置いていない。その hook の順が入れ替わると、先に変えた値が残る。
+  実装では blocker が完了しうる。目印に載ったタスクは一覧で置き換えないので、完了した blocker は次の TaskList まで
+  blockedBy に残る。
 - `TaskDir.tla` は書き込み 2 回、掃除 2 回 (`TaskDirRetry.cfg` は 1 回) で探す。期限の過ぎた記録のファイルを消す段は
   「始まりの時点でディレクトリは空」に縮める。
 - TLC の結果は cfg の定数での有界の検査で、証明ではない。

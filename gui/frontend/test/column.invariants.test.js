@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GROUP_W, TONES, fitLimit, frameTree, groupHeight, heads, partition, placeGroups, placeRefs, rexTones } from "../src/column.js";
+import { GROUP_W, TONES, fitGroups, fitLimit, frameTree, groupHeight, groupSize, heads, partition, placeGroups, placeRefs, rexTones } from "../src/column.js";
 import { SEEDS, forSeeds } from "./random.js";
 
 // randomGroups は placeGroups に渡す枠の並び (カードの数と小見出しの有無)。
@@ -94,6 +94,30 @@ function fit(groups, limit, { left, top, bottom, graph, view }) {
   const height = Math.max(graph.height, placed.bottom + bottom);
   return Math.min(view.width / width, view.height / height);
 }
+
+// fitGroups は枠もカードも落とさず、どの枠も重ねず、枠の中を 1 列に積んだ並びより拡大率を下げない。
+test("fitGroups: 枠とカードを保ち、枠は重ならず、1 列に積んだ並びより拡大率が下がらない", () => {
+  forSeeds(SEEDS, (r) => {
+    const groups = Array.from({ length: r.int(1, 6) }, (_, g) => {
+      const parts = Array.from({ length: r.int(1, 3) }, (_, p) => ({ label: r.bool() ? `w${p}` : "", nodes: Array.from({ length: r.int(1, 8) }, (_, i) => ({ key: `${g}-${p}-${i}` })) }));
+      return { parts, nodes: parts.flatMap((p) => p.nodes) };
+    });
+    const graph = r.bool() ? { width: 0, height: 0 } : { width: r.int(300, 4000), height: r.int(100, 2000) };
+    const opts = { left: 64, top: graph.height > 0 ? graph.height : 24, bottom: 24, graph, view: { width: r.int(100, 3000), height: r.int(100, 2000) } };
+    const input = JSON.stringify({ groups: groups.map((g) => g.parts.map((p) => p.nodes.length)), opts });
+    const got = fitGroups(groups, opts);
+    assert.deepEqual(got.groups.map((g) => g.nodes), groups.map((g) => g.nodes), input);
+    const { places } = placeGroups(got.groups, opts.left, opts.top, got.limit);
+    const rects = places.map((p, i) => ({ ...p, ...groupSize(got.groups[i]) }));
+    for (const [i, a] of rects.entries()) {
+      for (const b of rects.slice(i + 1)) {
+        assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `枠が重なる ${input}`);
+      }
+    }
+    const zoom = (gs, limit) => Math.min(1, fit(gs, limit, opts));
+    assert.ok(zoom(got.groups, got.limit) >= zoom(groups, fitLimit(groups, opts)) - 1e-12, input);
+  });
+});
 
 // fitLimit で折り返した枠の並びは、列の数をどう選んだ並びよりも、図全体を見える領域に収める拡大率が小さくない
 // (100% を超える分は同じとみる)。全体表示は線の有無に依らずこの並びを縮めて収める (#535、#536)。

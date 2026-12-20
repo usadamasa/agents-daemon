@@ -681,6 +681,32 @@ test("1 つのカードへ集まるカードの多い図: 列に積んで枠で�
   }
 });
 
+test("線の無いカードの多い session: 枠の中を窓に合わせて複数の列にし、区切りは行の先頭から始め、縦長の窓では 1 列に戻す", async () => {
+  const data = JSON.parse(fixtureDeps);
+  const base = data.graph.nodes.find((m) => m.key === "task:beta/2");
+  for (let i = 1; i <= 9; i++) {
+    const w = i <= 7 ? "a" : "b";
+    const key = `task:idle-${w}/${i}`;
+    const rex = { session_id: "session:idle", session_label: "idle", window_id: `window:${w}`, window_label: `${w}-tab` };
+    data.graph.nodes.push({ ...base, key, task_id: String(i), session_id: `sid-${w}`, session: w, session_name: w, rex, depth: 0, downstream: 0, blocked_by: [], stuck: false });
+    data.graph.folded.nodes.push({ key, depth: 0 });
+  }
+  await loadDeps(JSON.stringify(data));
+  const idle = () => q('#graph .group[aria-label="idle"]');
+  const columns = () => Number(idle().style.gridTemplateColumns.match(/repeat\((\d+)/)[1]);
+  try {
+    assert.ok(columns() > 1, idle().style.cssText);
+    assert.equal(parseFloat(idle().style.width), columns() * 240 + (columns() - 1) * 10 + 26);
+    assert.deepEqual([...idle().querySelectorAll(".node")].filter((n) => n.style.gridColumnStart === "1").map((n) => n.dataset.key), ["task:idle-a/1", "task:idle-b/8"]);
+    await snapshot("graph-group-columns");
+    resize({ width: 400, height: 3000 });
+    assert.equal(columns(), 1);
+  } finally {
+    resize(HOST);
+    await loadDeps(fixtureDeps);
+  }
+});
+
 test("動いているカードが無い図: 図の領域にその旨を出し、終わったカードは右の列に残す", async () => {
   const data = JSON.parse(fixtureDeps);
   const onlyEnded = (n) => n.key === "sid:gamma";

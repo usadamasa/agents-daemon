@@ -504,34 +504,40 @@ func (s Store) Touch(sessionIDs []string, now time.Time) error {
 }
 
 // Prune は Retention のあいだ更新されなかった記録 (と壊れたファイル、消し損ねた一時ファイル) を mtime で消し、消した数を
-// 返す。lock は消さない。
+// 返す。mtime を読んでから消すまでを lock の中で行い、その間に resume の hook が書いた記録を消さない。lock は消さない。
 func (s Store) Prune(now time.Time) (int, error) {
 	if s.Dir == "" {
 		return 0, nil
 	}
-	entries, err := afero.ReadDir(s.FS, s.Dir)
-	if err != nil {
+	if _, err := s.FS.Stat(s.Dir); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil
 		}
-		return 0, fmt.Errorf("work の走査に失敗: %w", err)
+		return 0, err
 	}
-	cutoff := now.Add(-Retention)
 	removed := 0
-	var errs []error
-	for _, e := range entries {
-		if e.IsDir() || e.Name() == lockFile || e.ModTime().After(cutoff) {
-			continue
+	err := s.locked(func() error {
+		entries, err := afero.ReadDir(s.FS, s.Dir)
+		if err != nil {
+			return fmt.Errorf("work の走査に失敗: %w", err)
 		}
-		if err := s.FS.Remove(filepath.Join(s.Dir, e.Name())); err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				errs = append(errs, err)
+		cutoff := now.Add(-Retention)
+		var errs []error
+		for _, e := range entries {
+			if e.IsDir() || e.Name() == lockFile || e.ModTime().After(cutoff) {
+				continue
 			}
-			continue
+			if err := s.FS.Remove(filepath.Join(s.Dir, e.Name())); err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					errs = append(errs, err)
+				}
+				continue
+			}
+			removed++
 		}
-		removed++
-	}
-	return removed, errors.Join(errs...)
+		return errors.Join(errs...)
+	})
+	return removed, err
 }
 
 // locked は work/ を作り、ロックを取って fn を呼ぶ。

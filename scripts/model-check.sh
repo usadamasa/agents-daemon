@@ -119,6 +119,8 @@ run models/work Work WorkRace.cfg violated
 run models/work Work WorkRaceEnded.cfg violated
 # 同じく、UserPromptSubmit と Stop が交錯して turns の更新を失う (NoLostUpdate の反例)。
 run models/work Work WorkRaceTurns.cfg violated
+# 掃除が期限を見てから別のステップで消すと、間に resume した hook が書いた記録ごと消す (WrittenKeptByPrune の反例、以前の実装)。
+run models/work Work WorkPruneSplit.cfg violated
 # 外部の参照の状態を daemon が gh で引いて写しに書き、依存図が merged / closed を完了にする形 (#416)。
 run models/refstate RefState RefState.cfg holds
 # gh の失敗を closed として写しに書くと、済んでいない参照を完了と見せる (NoFalseComplete の反例)。

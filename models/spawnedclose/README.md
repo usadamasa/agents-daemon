@@ -31,14 +31,7 @@ daemon の reaper、利用者の交錯を TLA+ に写したもの (#596)。
 | `CRecount` | `killOrGone` の数え直し |
 | `Found`、`CountFails` | `SessionBlocks` が target not found のときだけ `found=false`、ほかの失敗は error |
 
-同じ性質を実装に対して `parkcli/spawned_test.go` が持つ。
-
-| 性質 | テスト |
-| ---- | ---- |
-| `NoKillUnmarked` | `TestCloseSpawnedSession_RefusesUnmarked` |
-| `FoldedIsOk` | `TestCloseSpawnedSession_AlreadyGone`、`TestCloseSpawnedSession_UnmarkedAlreadyGone` |
-| `ErrOnlyWhenDownOrRefused` | `TestCloseSpawnedSession_KillRaceGone` |
-| `OkMeansGone` | `TestCloseSpawnedSession_UnmarkedCountErr`、`TestCloseSpawnedSession_FailureKeepsMark` |
+性質を実装で担保するテストは [conformance.md](../conformance.md) が持つ。
 
 ## 前提
 

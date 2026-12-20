@@ -80,21 +80,8 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 
 `violated` を期待する cfg は、`model-check.sh` の登録の行に書いた期待が持つ。期待と違えば `model-check.sh` は exit 1 にする。
 
-同じ不変条件を、実物の Store を goroutine で交錯させる乱択テストが実装に対して持つ (`task test` で回る)。
-モデルは設計を変えるときに先に反例を探す場所で、実装の正しさはテストが持つ。
-
-| 不変条件 | テスト |
-| ---- | ---- |
-| `AtMostOneDelivery` / `AtMostOneSession` / `HandedWhenDelivered` / `HandedHasDestination` / `OnlyHandedHasDestination` / `DeliveredWhereRecorded` と Claim の排他 | `parking/invariants_test.go` |
-| `LiveTaskKept` / `AdoptLeavesOne` (実物の `daemonstate.SessionExited` で daemon の pid と status.json を読む) | `parking/adopt_invariants_test.go` |
-| `OneFixer` / `NotStuck` | `parking/take_test.go` |
-| `RecordsComplete` | `tasklog/invariants_test.go` |
-| `BindOnce` / `NoResurrect` と、書いたときの参照の組・今の参照の組ごとに辺が 1 本 | `edge/bind_invariants_test.go` |
-
-mod の側 (取る → 送る → 届かなければ戻す、spawn で前景にならなければ戻さない、Discard は from open) は
-`hooks/deps.test.tsx` が `park` と `spawn` の呼び出しの列で固定する。`AtMostOnce` / `NoneMissed` / `Informed` は
-`hooks/notice.test.tsx` が並列の `tool.call` と `work get` の compact の回数で固定し、`NoticeOverlap.cfg` の不変条件は `hooks/peer-notice.test.tsx` が固定する。回数を数える側は
-`worklog/worklog_test.go` が固定する。
+性質を実装で担保するテストは [conformance.md](../conformance.md) が持つ。渡す手順の順序 (取る → 送る → 届かなければ戻す、
+spawn で前景にならなければ戻さない) は `parkhand/parkhand_test.go` が固定する。
 
 ## 前提
 

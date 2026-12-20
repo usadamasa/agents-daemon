@@ -28,6 +28,7 @@ components:
       - "internal/statefs"
       - "internal/statefs/statefsmem"
       - "internal/statefile"
+      - "internal/modeltest"
       - "internal/applog"
       - "internal/gitrepo"
       - "internal/ref"

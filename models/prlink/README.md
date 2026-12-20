@@ -107,19 +107,7 @@ A の終了後にも辺を導く daemon、終了した A の作業をメモへ�
 | PRRepoKey の `Adopt` (`AdoptKey = "record"`) | `parking` の `Store.AdoptWork` と `Store.Adopt` (タスク)。記録の `repo` をメモの repo にし、メモを書いてから記録を消す |
 | PRRepoKey の `Placed` (`PlaceKey = "record"`) | `deps` の `locator.row`。cwd を git で引けなければ、作業の記録とタスクの記録の cwd → `repo` の表から引く |
 
-同じ性質を実装に対してテストが持つ。
-
-| 性質 | テスト |
-| ---- | ---- |
-| `PRKept` | `refpoll/refpoll_test.go` の `TestRefresh_マージ済みのPRも掃除の前に導く` と `TestRefresh_branchを切り替えた直後に初めて引いたマージ済みのPRも導く` |
-| `NoDaemonLoop` / `LoopResolved` | `edge/anchor_test.go` の `TestAnchor_自分のPRを待つセッションには導かない` と `TestAnchor_自分のPRを待つ形になったら導いた辺を消す` |
-| `EventuallyAnchored` | `refpoll/refpoll_test.go` の `TestRefresh_PRのbranchのセッションからPRへ辺を導く` |
-| `EventuallyShown` | `refpoll/refpoll_test.go` の `TestRefresh_辺に無いPRも出した生きているセッションから導く` と `TestRefresh_自分の待ちがマージで消えたら記録から1本だけ導き直す`、`edge/anchor_test.go` の `TestAnchorAlone_辺に出ていないPRへ導く` |
-| `IssuerKept` / `NoWrongAnchor` | `refpoll/refpoll_test.go` の `TestRefresh_PRを出した記録のセッションへ導く`、`worklog/worklog_test.go` の `TestIngest_ghprcreateが出したPRを記録に残す`、`TestIngest_ghstacksubmitが作ったPRだけを記録に残す`、`TestIngest_ghprcreateでなければPRを残さない` |
-| `AnchoredRepo` | `worklog/worklog_test.go` の `TestIngest_cwdのrepoの鍵を残しworktreeが消えても上書きしない` と `TestIngest_無くなったcwdからはrepoの鍵を求め直さない`、`daemon/refs_test.go` の `TestPRIssuers_worktreeが消えても本来のrepoの鍵で導く`。タスクの記録は `tasklog/repo_test.go` |
-| `MemoRepo` | `parking/work_test.go` の `TestAdoptWork_worktreeが消えても記録のrepoの鍵でメモを置く` と `TestAdoptWork_repoの鍵の無い記録は移さない`、`parking/place_test.go` の `TestAdopt_movesTaskToParking` と `TestAdopt_rejects` |
-| `PlacedRepo` | `deps/place_test.go` の `TestBuild_worktreeが消えた終了セッションを記録のrepoの鍵の列へ置く` と `TestBuild_worktreeが消えた終了セッションのタスクをタスクの記録のrepoの鍵の列へ置く` |
-| `NoRederive` | `edge/decline_test.go` の `TestAnchor_人が消した組には導き直さない`、`TestAdd_人が書き直したら導かないの記録を外す`、`TestPrune_導かないの記録は飛ばした回から保持期間で消える` |
+性質を実装で担保するテストは [conformance.md](../conformance.md) が持つ。
 
 ## 前提
 

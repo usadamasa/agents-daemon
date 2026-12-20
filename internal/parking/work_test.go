@@ -25,7 +25,7 @@ func writeWork(t *testing.T, s worklog.Store, sessionID, cwd, prompt string) wor
 	return s
 }
 
-// 終了したセッションの作業は、見せる題を title、最後の要約を detail にした kind scope、出自 adopted のメモにしてから記録を消す。
+// 終了したセッションの作業は、見せる題を title、最後の要約を detail にした出自 adopted のメモにしてから記録を消す。
 func TestAdoptWork_movesWorkToParking(t *testing.T) {
 	fsys := statefsmem.New()
 	cwd := t.TempDir()
@@ -40,7 +40,7 @@ func TestAdoptWork_movesWorkToParking(t *testing.T) {
 		t.Fatalf("AdoptWork() error = %v", err)
 	}
 	item := added.Item
-	if !added.Created || item.Kind != KindScope || item.Origin != OriginAdopted || item.Title != "README の表の修正" || item.Detail != "表の列を直した" || item.Repo != cwd {
+	if !added.Created || item.Origin != OriginAdopted || item.Title != "README の表の修正" || item.Detail != "表の列を直した" || item.Repo != cwd {
 		t.Errorf("item = %+v", item)
 	}
 	if len(item.Sources) != 1 || item.Sources[0].SessionID != "dead" || item.Sources[0].TaskID != "" || item.Sources[0].CWD != cwd {

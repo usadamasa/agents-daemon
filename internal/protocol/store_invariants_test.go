@@ -49,7 +49,6 @@ func decodeDir(t *testing.T, dir, def string, v any) int {
 // def を満たす (必須の配列を null で書かない、enum の外の語を書かない)。メモの置き直し、status の書き換え、辺の
 // 書き直しと導いた辺を乱択で混ぜる。
 func TestStore_書いた記録はスキーマを満たす(t *testing.T) {
-	kinds := []string{parking.KindAside, parking.KindScope, parking.KindPreference}
 	statuses := []string{parking.StatusOpen, parking.StatusHanded, parking.StatusDiscarded}
 	refs := []string{"sid:s1", "sid:s2", "session:n", "pr:o/r#1", "issue:o/r#2", "task:s1/1"}
 	for seed := range uint64(4) {
@@ -71,7 +70,7 @@ func TestStore_書いた記録はスキーマを満たす(t *testing.T) {
 					files = []string{"a.go", "b/c.md"}
 				}
 				req := parking.Request{
-					Entry:     parking.Entry{Kind: kinds[r.IntN(3)], Title: []string{"題", " 題 ", "別"}[r.IntN(3)], Detail: []string{"", "d", "e"}[r.IntN(3)], Files: files},
+					Entry:     parking.Entry{Title: []string{"題", " 題 ", "別"}[r.IntN(3)], Detail: []string{"", "d", "e"}[r.IntN(3)], Files: files},
 					SessionID: []string{"s1", "s2"}[r.IntN(2)],
 				}
 				added, err := memos.Park(req, dir, tasks, now)

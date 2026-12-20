@@ -46,15 +46,15 @@ func TestParkEvents(t *testing.T) {
 	p := tasklog.New(dir)
 	now := time.Now()
 
-	memo := parking.Entry{Kind: parking.KindAside, Title: "秘密の題", Detail: "秘密の詳細"}
+	memo := parking.Entry{Title: "秘密の題", Detail: "秘密の詳細"}
 	added, err := parkAdd(dir, s, protocol.ParkAddRequest{SessionID: "s1", Memo: memo}, "/src/a", p, now)
 	if err != nil || !added.Created {
 		t.Fatalf("parkAdd = %+v, %v", added, err)
 	}
-	if _, err := parkAdd(dir, s, protocol.ParkAddRequest{SessionID: "s2", Memo: parking.Entry{Kind: parking.KindAside, Title: "秘密の題"}}, "/src/a", p, now); err != nil {
+	if _, err := parkAdd(dir, s, protocol.ParkAddRequest{SessionID: "s2", Memo: parking.Entry{Title: "秘密の題"}}, "/src/a", p, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := parkAdd(dir, s, protocol.ParkAddRequest{SessionID: "s3", Memo: parking.Entry{Kind: parking.KindAside}}, "/src/a", p, now); err == nil {
+	if _, err := parkAdd(dir, s, protocol.ParkAddRequest{SessionID: "s3", Memo: parking.Entry{}}, "/src/a", p, now); err == nil {
 		t.Fatal("title の無いメモが通った")
 	}
 	if _, err := parkSet(dir, s, "viewer", added.Item.ID, parking.StatusDiscarded, "", "", now); err != nil {
@@ -76,8 +76,8 @@ func TestParkEvents(t *testing.T) {
 	id := added.Item.ID
 	got := eventLines(t, dir)
 	equalLines(t, got, []string{
-		"park.add session=s1 memo=" + id + " kind=aside created=true",
-		"park.add session=s2 memo=" + id + " kind=aside created=false",
+		"park.add session=s1 memo=" + id + " created=true",
+		"park.add session=s2 memo=" + id + " created=false",
 		`park.failed op=add session=s3 reason="title が空"`,
 		"park.set session=viewer memo=" + id + " from=open to=discarded",
 		`park.failed op=set session=viewer memo=missing reason="メモ missing が無い"`,
@@ -94,7 +94,7 @@ func TestParkWithdrawEvents(t *testing.T) {
 	dir := t.TempDir()
 	s := parking.New(dir)
 	now := time.Now()
-	added, err := parkAdd(dir, s, protocol.ParkAddRequest{SessionID: "s1", Memo: parking.Entry{Kind: parking.KindScope, Title: "秘密の題"}}, "/src/a", tasklog.New(dir), now)
+	added, err := parkAdd(dir, s, protocol.ParkAddRequest{SessionID: "s1", Memo: parking.Entry{Title: "秘密の題"}}, "/src/a", tasklog.New(dir), now)
 	if err != nil {
 		t.Fatal(err)
 	}

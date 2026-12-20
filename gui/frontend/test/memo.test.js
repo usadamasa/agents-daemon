@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isStale, kindLabel, lastPlacedAt, stamp } from "../src/memo.js";
+import { isStale, lastPlacedAt, originMark, stamp } from "../src/memo.js";
 
-const memo = (sources, extra = {}) => ({ id: "m1", kind: "aside", origin: "placed", title: "t", sources, ...extra });
+const memo = (sources, extra = {}) => ({ id: "m1", origin: "placed", title: "t", sources, ...extra });
 
 test("stamp は RFC 3339 を JST の MM/DD HH:MM にし、読めない文字列はそのまま返す", () => {
   assert.equal(stamp("2026-11-05T05:20:00Z"), "11/05 14:20");
@@ -22,7 +22,7 @@ test("isStale は最後に置かれてから days 日より経ったか", () => 
   assert.equal(isStale(memo([]), now, 14), false);
 });
 
-test("kindLabel は adopted のときだけ添える", () => {
-  assert.equal(kindLabel(memo([], { kind: "scope" })), "scope");
-  assert.equal(kindLabel(memo([], { kind: "scope", origin: "adopted" })), "scope · adopted");
+test("originMark は終了したセッションから移したメモにだけ付く", () => {
+  assert.equal(originMark(memo([])), "");
+  assert.equal(originMark(memo([], { origin: "adopted" })), "adopted");
 });

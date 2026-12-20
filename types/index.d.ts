@@ -248,8 +248,6 @@ export type EventLogField = {
 
 // パーキングロットに置くメモの中身。park の tool の入力でもある
 export type Memo = {
-  // メモの種類
-  kind: 'aside' | 'scope' | 'preference'
   // メモを 1 行で。同じ repo に同じ title の open のメモがあれば 1 つにまとまる
   title: string
   // 後で取り出した人が文脈を復元できる説明
@@ -265,7 +263,6 @@ export type ParkingItem = {
   id: string
   // 置いたときの cwd の main worktree のパス (git の外なら cwd)。依存図の repo の鍵と同じ
   repo: string
-  kind: 'aside' | 'scope' | 'preference'
   title: string
   detail?: string
   files?: string[]
@@ -406,7 +403,6 @@ export type DepsSession = {
 // メモ 1 つ。DepsRepo.memos では open のメモ、HandedMemo.memo では渡したメモ
 export type ParkingCard = {
   id: string
-  kind: 'aside' | 'scope' | 'preference'
   origin: 'placed' | 'adopted'
   title: string
   detail?: string

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
@@ -30,7 +32,7 @@ func memStoreOn(fsys statefs.FS) Store {
 }
 
 func aside(title string) Entry {
-	return Entry{Kind: KindAside, Title: title, Detail: "detail", Files: []string{"a.go"}, DefaultTaken: "やらない"}
+	return Entry{Title: title, Detail: "detail", Files: []string{"a.go"}, DefaultTaken: "やらない"}
 }
 
 func source(sessionID, taskID string) Source {
@@ -51,7 +53,7 @@ func TestAdd_writesOneFilePerItem(t *testing.T) {
 	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("保持期間の根拠が無い"), source("s1", "3"))
 
-	if item.Status != StatusOpen || item.Repo != testRepo || item.Kind != KindAside {
+	if item.Status != StatusOpen || item.Repo != testRepo {
 		t.Errorf("item = %+v", item)
 	}
 	if len(item.Sources) != 1 || item.Sources[0].TaskID != "3" {
@@ -63,6 +65,32 @@ func TestAdd_writesOneFilePerItem(t *testing.T) {
 	got, err := s.list()
 	if err != nil || len(got) != 1 || got[0].ID != item.ID || got[0].Title != "保持期間の根拠が無い" {
 		t.Errorf("List() = %+v, %v", got, err)
+	}
+}
+
+// 書き済みのメモのファイルに残る kind は読み飛ばし、status を書き換えると消える。
+func TestReadItem_ignoresKind(t *testing.T) {
+	s := memStore()
+	const id = "20261019T010000-abcd1234"
+	if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.Dir, id+".json")
+	body := `{"id":"` + id + `","repo":"` + testRepo + `","kind":"scope","title":"t","origin":"placed","sources":[{"session_id":"s1","cwd":"` + testRepo + `","at":"2026-10-19T01:00:00Z"}],"status":"open"}`
+	if err := afero.WriteFile(s.FS, path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	open, err := s.Find(testRepo, StatusOpen)
+	if err != nil || len(open) != 1 || open[0].ID != id || open[0].Title != "t" {
+		t.Fatalf("Find() = %+v, %v", open, err)
+	}
+	if _, _, err := s.Set(id, StatusDiscarded, StatusOpen, ""); err != nil {
+		t.Fatalf("Set() error = %v", err)
+	}
+	data, err := afero.ReadFile(s.FS, path)
+	if err != nil || strings.Contains(string(data), "kind") {
+		t.Errorf("書き直したファイルに kind が残った: %s, %v", data, err)
 	}
 }
 
@@ -323,16 +351,8 @@ func TestAdd_concurrentSameItem(t *testing.T) {
 
 func TestAdd_rejectsInvalidEntry(t *testing.T) {
 	s := memStore()
-	cases := map[string]Entry{
-		"kind が無い":    {Title: "t"},
-		"kind が範囲外":   {Kind: "decision", Title: "t"},
-		"kind が task": {Kind: "task", Title: "t"},
-		"title が空":    {Kind: KindScope, Title: "  "},
-	}
-	for name, e := range cases {
-		if _, err := s.add(testRepo, e, OriginPlaced, source("s1", "")); err == nil {
-			t.Errorf("%s: add() error = nil", name)
-		}
+	if _, err := s.add(testRepo, Entry{Title: "  "}, OriginPlaced, source("s1", "")); err == nil {
+		t.Errorf("空の title を通した")
 	}
 	if _, err := s.add(testRepo, aside("t"), OriginPlaced, source("../x", "")); err == nil {
 		t.Errorf("ファイル名に使えない session ID を通した")

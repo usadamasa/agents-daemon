@@ -6,7 +6,7 @@ import { CARD_W, fitGroups, frameTree, groupByRex, groupSize, partition, placeGr
 import { MARGIN_X, MARGIN_Y, NODE_H, NODE_W, scene } from "./layout.js";
 import { findJumps, jumpPath } from "./jumps.js";
 import { PR_STAGE, STATE_LABEL, cardHint, cardText, emphasis, kindWord, leadStage, markClass, mentionLabel, mentionLines, toneOf } from "./card.js";
-import { isStale, kindLabel, lastPlacedAt, stamp } from "./memo.js";
+import { isStale, lastPlacedAt, originMark, stamp } from "./memo.js";
 import { bulkDismissable, canAdopt, canDismiss, canRename, canTell, candidates, isOwnTask, lastSeenAgo, memoDestinations, paneOwner, pathDestination, peerDestinations, spawnDestinations } from "./ops.js";
 import { addBlocker, adopt, askUnlink, discard, discardStale, dismissAll, dismissOne, handOff, handOffTask, instruct, rename, setStatus, showPane, start, toParking, unlink } from "./actions.js";
 import { openTarget, pickFolder } from "./daemon.js";
@@ -546,9 +546,6 @@ function memoRow({ memo, repo }) {
     e.stopPropagation();
     select(state.selected?.type === "memo" && state.selected.id === memo.id ? null : { type: "memo", id: memo.id });
   });
-  const k = document.createElement("span");
-  k.className = "k";
-  k.textContent = memo.kind;
   const t = document.createElement("span");
   t.className = "t";
   t.textContent = memo.sources.length > 1 ? `${memo.title} ×${memo.sources.length}` : memo.title;
@@ -558,7 +555,7 @@ function memoRow({ memo, repo }) {
   const w = document.createElement("span");
   w.className = "w";
   w.textContent = stamp(lastPlacedAt(memo));
-  b.append(k, t, s, w);
+  b.append(t, s, w);
   return b;
 }
 
@@ -1168,7 +1165,7 @@ function nodePopup(n) {
   // 途中で置いたメモは open のものだけが repos に載る (parked の数と同じ)。
   const parked = memos().filter(({ memo }) => memo.sources.some((s) => s.task_ref === n.key));
   if (parked.length > 0) {
-    parts.push(group("Memos placed", parked.length, parked.map(({ memo }) => memoRowInPopup(memo.id, memo.title, memo.kind, true))));
+    parts.push(group("Memos placed", parked.length, parked.map(({ memo }) => memoRowInPopup(memo.id, memo.title, originMark(memo), true))));
   }
   // このノードのセッションへ渡したメモ。宛先のノードは daemon が 1 つに決めてある。
   const received = handedMemos().filter((h) => h.to.node === n.key);
@@ -1186,7 +1183,7 @@ function sessionChip(n) {
   return linkChip(n.session, () => select({ type: "node", key: to }));
 }
 
-// memoRowInPopup はタスクの単体ビューに並ぶメモの 1 行。open のメモは押すとそのメモを選ぶ。
+// memoRowInPopup はタスクの単体ビューに並ぶメモの 1 行。open のメモは押すとそのメモを選ぶ。mark が空なら chip を置かない。
 function memoRowInPopup(id, title, mark, selectable) {
   const row = document.createElement("div");
   row.className = "lk";
@@ -1196,7 +1193,8 @@ function memoRowInPopup(id, title, mark, selectable) {
   b.title = title;
   b.disabled = !selectable;
   b.addEventListener("click", () => select({ type: "memo", id }));
-  row.append(b, chip(mark, "guess"));
+  row.append(b);
+  if (mark !== "") row.append(chip(mark, "guess"));
   return row;
 }
 
@@ -1207,8 +1205,8 @@ function memoPopup({ memo, repo, handed }) {
   head.className = "head";
   const ph = document.createElement("span");
   ph.className = "ph";
-  // 一覧の行を押して開くので、メモであることは書かない。repo と種類だけを出す。
-  ph.textContent = `${repo.title} · ${kindLabel(memo)}`;
+  // 一覧の行を押して開くので、メモであることは書かない。repo と出自の印だけを出す。
+  ph.textContent = [repo.title, originMark(memo)].filter(Boolean).join(" · ");
   const title = document.createElement("span");
   title.className = "title";
   title.textContent = memo.title;

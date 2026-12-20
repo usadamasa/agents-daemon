@@ -39,7 +39,7 @@ func TestDecode_整数の欄はどの書き方でもGoの型へ読める(t *test
 func FuzzDecode_スキーマを通る入力はGoの型へ読める(f *testing.F) {
 	// seed の i 番目は fuzzDefs の i 番目の def の形にする。
 	for i, s := range []string{
-		`{}`, `{"cwd":"/w","session_id":"s","memo":{"kind":"scope","title":"t","detail":"d","files":["a"],"default_taken":"x"}}`,
+		`{}`, `{"cwd":"/w","session_id":"s","memo":{"title":"t","detail":"d","files":["a"],"default_taken":"x"}}`,
 		`{"id":"x","status":"handed","from":"open","to_session":"s","session_id":"a"}`, `{"cwd":"/w","here":true,"status":"open"}`,
 		`{"days":30,"session_id":"a"}`, `{"id":"x","session_id":"s"}`, `{"ref":"sid:x","session_id":"a"}`,
 		`{"session_id":"s","subject":"題","inferred":"推定"}`, `{"session_id":"s"}`,

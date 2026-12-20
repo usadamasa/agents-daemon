@@ -160,7 +160,7 @@ func text(item parking.Item, intent, target, note string, names map[string]strin
 		head = fmt.Sprintf("パーキングロットのメモ「%s」を GitHub の issue にしてください。repo: %s。", item.Title, filepath.Base(target)) +
 			premiseCheck + "成り立つときは起票し、URL を返してください。" + premiseGone + issueCleanup
 	} else {
-		head = fmt.Sprintf("パーキングロットのメモ「%s」(種類: %s) をタスクにしてください。", item.Title, kindLabel(item)) +
+		head = fmt.Sprintf("パーキングロットのメモ「%s」%sをタスクにしてください。", item.Title, originMark(item)) +
 			premiseCheck +
 			fmt.Sprintf("成り立つときは TaskCreate で作り、タスクの description にメモの id (%s) を入れてください。", item.ID) +
 			"既にこのメモを扱うタスクがあれば、新しく作らずにその description に id を書き足すだけで構いません。" +
@@ -173,12 +173,12 @@ func text(item parking.Item, intent, target, note string, names map[string]strin
 	return body
 }
 
-// kindLabel はメモの種類の語。終了したセッションから移したメモ (origin adopted) は adopted を添える。
-func kindLabel(item parking.Item) string {
+// originMark は題の後に添える印。終了したセッションから移したメモ (origin adopted) にだけ付ける。
+func originMark(item parking.Item) string {
 	if item.Origin == parking.OriginAdopted {
-		return item.Kind + "・adopted"
+		return " (adopted) "
 	}
-	return item.Kind
+	return ""
 }
 
 // contextLines は詳細、置いたセッションの補足、ファイル、置いたときの既定、メモの id。

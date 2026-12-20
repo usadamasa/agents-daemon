@@ -29,7 +29,6 @@ agents-daemon park hand < request.json         # メモを取って渡し、届�
 agents-daemon spawn < request.json             # 本文を最初のターンにした Claude Code を repo を cwd にして rex に起こす (アプリと peer-sessions skill が呼ぶ)。足し先の既定は起こす側の block の居る session のタブ、rex の block の外なら新しい session
 agents-daemon tell < request.json              # 生きているセッションの入力欄に文面を打つ (アプリが呼ぶ)
 agents-daemon focus < request.json             # 生きているセッションの pane の居る window を Rex.app に表示させる (アプリが呼ぶ。Rex.app の Remote Control が要る)
-agents-daemon desktop list|resume              # Desktop で始めたセッションを rex で続ける (下の「Desktop のセッションを rex で続ける」)
 ```
 
 アプリと mod が呼ぶコマンドは、入力を stdin の JSON で受ける。対象は `deps`、`park`、`edge add` / `rm`、
@@ -90,26 +89,6 @@ Claude Code の sandbox は `~/.cache/agents-daemon` に書けないので、`!`
 
 `<plugin の置き場>` はメッセージに出るパスを使う。建てられたら失敗の印は消え、`build-daemon.sh` は daemon も起こす。
 動いている daemon は差し替えを次の tick で検知して入れ替わる。
-
-### Desktop のセッションを rex で続ける
-
-Claude Code Desktop で始めたセッションは rex の外で動くので、daemon の pane 一覧にも peer の手順にも載らない。
-rex の画面で続けたいときは、Desktop で閉じてから rex の新しい session で resume し直す (#130)。同じセッションを
-Desktop と rex の 2 つで開くと transcript に両方の発言が混ざるので、Desktop で開いたままのものは開かない。
-
-```sh
-! ~/.cache/agents-daemon/bin/agents-daemon desktop list                        # Desktop で開いているセッション
-! ~/.cache/agents-daemon/bin/agents-daemon desktop resume --wait 10m <session_id>  # Desktop で閉じるのを待って開く
-! ~/.cache/agents-daemon/bin/agents-daemon desktop resume <session_id>         # もう閉じたものを開く
-```
-
-- cwd は `--cwd`、Desktop で開いていれば登録簿、閉じていれば transcript (`projects/<project>/<session_id>.jsonl`) から決める。
-  閉じたセッションは `desktop list` に出ないので、session ID は Desktop を閉じる前に `list` で控えるか、`--wait` を使う。
-- Desktop へ戻すときは、rex で開いたセッションで `/desktop` を打つ。rex で開いている間に `claude --desktop --resume <id>` を
-  打つと、CLI 本体が「open in another terminal」で止める。
-- process の生存を signal 0 で確かめる。sandbox の中では全部の pid が `operation not permitted` で「開いている」と読めて
-  しまうので、`!` で sandbox の外から打つ。
-<!-- cc-premise: 2.1.325 desktop Desktop で閉じたセッションは CLI の claude --resume で続きが開き、/desktop で戻せる (#130 で実測) -->
 
 ### セッションをまたぐ辺を書く
 

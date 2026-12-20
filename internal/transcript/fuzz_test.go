@@ -47,29 +47,3 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
-
-// ProjectDirName はバイト長を保ち、出力は英数字と `-` だけで、英数字のバイトは同じ位置に残る。2 回当てても変わらない。
-func FuzzProjectDirName(f *testing.F) {
-	for _, s := range []string{"", "/Users/x/src/github.com/a", "C:\\work\\プロジェクト", "a-b_c.d e", "\x00\xff", "/tmp/0123456789/AZaz"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, cwd string) {
-		got := ProjectDirName(cwd)
-		if len(got) != len(cwd) {
-			t.Fatalf("ProjectDirName(%q) = %q: バイト長が %d から %d に変わった", cwd, got, len(cwd), len(got))
-		}
-		for i := range len(got) {
-			c, in := got[i], cwd[i]
-			isAlnum := func(b byte) bool { return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' }
-			switch {
-			case isAlnum(in) && c != in:
-				t.Fatalf("ProjectDirName(%q) = %q: 位置 %d の英数字 %q が %q になった", cwd, got, i, in, c)
-			case !isAlnum(in) && c != '-':
-				t.Fatalf("ProjectDirName(%q) = %q: 位置 %d の英数字でない %q が `-` でなく %q になった", cwd, got, i, in, c)
-			}
-		}
-		if again := ProjectDirName(got); again != got {
-			t.Fatalf("ProjectDirName は冪等でない: %q → %q → %q", cwd, got, again)
-		}
-	})
-}

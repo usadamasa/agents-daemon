@@ -131,8 +131,38 @@ func (m models) checkCovered(c row, tests testFiles) []string {
 	}
 	bodies, evidenceProblems := tests.resolve(evidence)
 	problems = append(problems, evidenceProblems...)
-	if method == "generated" && len(bodies) > 0 && !slices.ContainsFunc(bodies, func(b string) bool { return strings.Contains(b, "modeltest.Replay(") }) {
-		problems = append(problems, "挙げたテストが modeltest.Replay を呼ばない")
+	if method == "generated" {
+		problems = append(problems, checkGenerated(bodies)...)
+	}
+	return problems
+}
+
+var (
+	runsModel = regexp.MustCompile(`modeltest\.(Replay|GenerateCases)\(`)
+	caseTable = regexp.MustCompile(`\w+Gen\.json`)
+)
+
+// checkGenerated は、挙げたテストがどれもモデルの入力と答えを使うことを見る。モデルを回さずに表 (<Module>Gen.json) を読む
+// テストには、その表を今のモデルと突き合わせるテストも要る。
+func checkGenerated(bodies []string) []string {
+	var problems []string
+	fresh := map[string]bool{}
+	for _, b := range bodies {
+		if runsModel.MatchString(b) {
+			for _, table := range caseTable.FindAllString(b, -1) {
+				fresh[table] = true
+			}
+		}
+	}
+	for _, b := range bodies {
+		table := caseTable.FindString(b)
+		switch {
+		case runsModel.MatchString(b):
+		case table == "":
+			problems = append(problems, "挙げたテストがモデルの入力と答えを使わない (modeltest を呼ぶか、Gen.json の表を読む)")
+		case !fresh[table]:
+			problems = append(problems, table+" を今のモデルと突き合わせるテストを挙げていない")
+		}
 	}
 	return problems
 }

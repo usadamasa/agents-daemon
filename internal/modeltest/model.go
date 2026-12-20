@@ -63,8 +63,7 @@ func Generate(dir, module string) (Model, error) {
 func parse(out string) (Model, error) {
 	m := Model{after: map[string]map[string]State{}}
 	for line := range strings.Lines(out) {
-		// PrintT は文字列を引用符で囲み、中の引用符を \ で逃がす。値の中の引用符は要らないので落とす。
-		f := strings.Split(strings.NewReplacer(`"`, "", `\`, "").Replace(strings.TrimSpace(line)), ";")
+		f := splitLine(line)
 		switch {
 		case f[0] == "step" && len(f) == 4:
 			if err := m.addStep(Step{Op: f[1], Before: parseState(f[2]), After: parseState(f[3])}); err != nil {
@@ -81,6 +80,12 @@ func parse(out string) (Model, error) {
 		return Model{}, fmt.Errorf("モデルの書き出しを読めない (step %d、pair %d):\n%s", len(m.Steps), len(m.Pairs), out)
 	}
 	return m, nil
+}
+
+// splitLine は PrintT の 1 行を欄に分ける。PrintT は文字列を引用符で囲み、中の引用符を \ で逃がす。値の中の引用符は
+// 要らないので落とす。
+func splitLine(line string) []string {
+	return strings.Split(strings.NewReplacer(`"`, "", `\`, "").Replace(strings.TrimSpace(line)), ";")
 }
 
 func (m *Model) addStep(s Step) error {

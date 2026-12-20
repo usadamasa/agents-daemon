@@ -33,7 +33,7 @@ func repo() fstest.MapFS {
 		"models/m/MGen.cfg":               "SPECIFICATION GenSpec\nCONSTRAINT\n  Emit\nINVARIANTS\n  A\n",
 		"internal/m/model_test.go":        "package m\n\nfunc TestModel(t *testing.T) {\n\tmodeltest.Replay(m, s)\n}\n",
 		"internal/m/m_test.go":            "package m\n\nfunc TestB(t *testing.T) {\n\tif x {\n\t\tt.Skip(\"条件付き\")\n\t}\n}\n\nfunc TestSkipped(t *testing.T) {\n\tt.Skip(\"反例\")\n}\n",
-		"hooks/m.test.tsx":                "test('b の性質', async () => {\n})\n",
+		"hooks/m.test.tsx":                "test('b の性質', async () => {\n})\n\ntest('表を解く', () => {\n  load('MGen.json')\n})\n",
 		"tests/m.bats":                    "@test \"b を守る\" {\n  true\n}\n",
 		CoveredFile:                       coveredHead + "| `m` | `A` | `M.cfg` | generated | `m/model_test.go` の `TestModel` |\n| `m` | `B` | `M.cfg` | test | `m/m_test.go` の `TestB`、`m.test.tsx` の `b の性質`、`m.bats` の `b を守る` |\n",
 		TodoFile:                          todoHead + "| `m` | `C` | liveness のテストが無い |\n",
@@ -57,6 +57,13 @@ func edit(name, old, replacement string) func(fstest.MapFS) {
 	}
 }
 
+func both(a, b func(fstest.MapFS)) func(fstest.MapFS) {
+	return func(m fstest.MapFS) {
+		a(m)
+		b(m)
+	}
+}
+
 func TestCheck(t *testing.T) {
 	const b = "| `m` | `B` | `M.cfg` | test |"
 	tests := []struct {
@@ -77,7 +84,12 @@ func TestCheck(t *testing.T) {
 		{"テストを挙げない", edit(CoveredFile, "`m/m_test.go` の `TestB`、`m.test.tsx` の `b の性質`、`m.bats` の `b を守る`", "なんとなく"), "テストが無い"},
 		{"反例の出るcfg", edit(CoveredFile, "| `A` | `M.cfg`", "| `A` | `MBad.cfg`"), "MBad.cfg は holds でない"},
 		{"性質を持たないcfg", edit(CoveredFile, b, "| `m` | `B` | `MBad.cfg` | test |"), "MBad.cfg は B を並べていない"},
-		{"モデルから作っていないテスト", edit(CoveredFile, "`m/model_test.go` の `TestModel`", "`m/m_test.go` の `TestB`"), "modeltest.Replay を呼ばない"},
+		{"モデルから作っていないテスト", edit(CoveredFile, "`m/model_test.go` の `TestModel`", "`m/m_test.go` の `TestB`"), "モデルの入力と答えを使わない"},
+		{"モデルの表を解くjsのテスト", both(
+			edit("internal/m/model_test.go", "modeltest.Replay(m, s)", "modeltest.GenerateCases(d, m)\n\tread(\"MGen.json\")"),
+			edit(CoveredFile, "`m/model_test.go` の `TestModel`", "`m/model_test.go` の `TestModel`、`m.test.tsx` の `表を解く`")), ""},
+		{"表を今のモデルと突き合わせないjsのテスト", edit(CoveredFile, "`m/model_test.go` の `TestModel`", "`m/model_test.go` の `TestModel`、`m.test.tsx` の `表を解く`"), "MGen.json を今のモデルと突き合わせるテストを挙げていない"},
+		{"モデルの表を読まないjsのテスト", edit(CoveredFile, "`m/model_test.go` の `TestModel`", "`m/model_test.go` の `TestModel`、`m.test.tsx` の `b の性質`"), "モデルの入力と答えを使わない"},
 		{"書き出すcfgに無い性質", edit(CoveredFile, "| `M.cfg` | test | `m/m_test.go` の `TestB`、`m.test.tsx` の `b の性質`、`m.bats` の `b を守る` |", "| `M.cfg` | generated | `m/model_test.go` の `TestModel` |"), "Gen.cfg に B が無い"},
 		{"知らない方法", edit(CoveredFile, b, "| `m` | `B` | `M.cfg` | 目視 |"), "方法 目視"},
 		{"model-check.shに無いcfg", edit("scripts/model-check.sh", "run models/m M MBad.cfg violated\n", ""), "MBad.cfg が scripts/model-check.sh に無い"},

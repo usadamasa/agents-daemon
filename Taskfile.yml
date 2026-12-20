@@ -116,6 +116,16 @@ tasks:
     cmds:
       - scripts/model-check.sh
 
+  conformance:
+    desc: models/ の性質が実装で担保されているかの対応表 (models/conformance.md) を点検し、担保の内訳を出す
+    cmds:
+      - go run ./tools/conformance
+
+  conformance:todo:
+    desc: 担保がまだ無い性質の一覧 (models/conformance_todo.md) を作り直す。書いてある理由は残す
+    cmds:
+      - go run ./tools/conformance todo
+
   shellcheck:
     desc: hook、script、bats の helper と代役の sh を shellcheck にかける
     cmds:

@@ -23,16 +23,7 @@
 | `CardRestart.cfg` | `Card.cfg` の不変条件と `LiveWorkKept`: 生きているセッションの作業の記録を保持期間で消さない | daemon の停止と起動を足した `CardRestart.tla`。起動後の掃除を最初の tick の後に限る。実装済み (housekeep は直前の tick が pane を一覧できたときだけ消す) |
 | `CardRestartPruneFirst.cfg` | `LiveWorkKept` が破れる (`violated` を期待) | 以前の実装の形。7 日以上止めた後の起動で、掃除が最初の tick (生きているセッションの mtime を進める) より先に走る。`CardRestart.cfg` と `TickFirst` だけが違う |
 
-同じ性質を実装に対してテストが持つ。
-
-| 性質 | テスト |
-| ---- | ---- |
-| `LivePlace` | `deps/work_test.go` の `TestBuild_liveSessionWithoutInProgressWork` |
-| `NoResurrectedExited` / `SatisfiedStays` | `daemon/housekeeping_test.go` の `TestHousekeep_keepsCompletedTasksOfExitedSession`、`tasklog/prune_test.go` の `TestPrune_keepCompleted` |
-| `LiveTaskKept` / `LiveEdgeKept` | `daemon/housekeeping_test.go` の `TestHousekeep_keepsTasksAndEdgesOfLiveSession`、`tasklog/prune_test.go` の `TestTouch`、`edge/prune_test.go` の `TestTouchSessions` |
-| `OpenRefEdgeKept` | `refpoll/refpoll_test.go` の `TestRefresh_openの参照の辺の保持期間を数え直す`、`edge/prune_test.go` の `TestTouchBefore` |
-| `EndpointTaskKept` | `daemon/housekeeping_test.go` の `TestHousekeep_keepsCompletedTaskOfEdgeEndpoint`、`tasklog/prune_test.go` の `TestPrune_edgeEndpoint` |
-| `LiveWorkKept` (`CardRestart`) | `daemon/housekeeping_invariants_test.go` の `TestStartup_長く止まった後の起動で生きているセッションの記録を消さない` |
+性質を実装で担保するテストは [conformance.md](../conformance.md) が持つ。
 
 ## 前提
 

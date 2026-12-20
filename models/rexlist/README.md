@@ -10,11 +10,7 @@ rex の全列挙 (`rex` の `snapshot`) と、その途中の session の close 
 | | `OkCoversListed`: 成功した全列挙は `session.list` が返した session を全部打ち終えている | 読み飛ばしても残りの session へ進む |
 | `PaneListNoSkip.cfg` | `FailOnlyWhenDown` が破れる (`violated` を期待) | `session_not_found` を全列挙の失敗にすると、session を閉じただけで失敗する。読み飛ばす根拠 |
 
-同じ性質を実装に対して `rex/exec_test.go` が持つ。
-
-| 性質 | テスト |
-| ---- | ---- |
-| `FailOnlyWhenDown` / `OkCoversListed` | `TestExecClient_PaneList_SkipsClosedSession` (閉じた session を飛ばして残りを打つ)、`TestExecClient_PaneList_FailureIsError` (not found 以外の失敗は全列挙の失敗) |
+性質を実装で担保するテストは [conformance.md](../conformance.md) が持つ。
 
 ## 前提
 

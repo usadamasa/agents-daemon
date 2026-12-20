@@ -21,15 +21,7 @@
 | `RefStateNoRefetch.cfg` | `EventuallyCompleted` が破れる (`violated` を期待) | 写しが open の参照を引き直さないと、マージされた PR がいつまでも待ち (`waiting`) のまま。open を間引いて引き直す根拠 |
 | `RefStateSweepOnTransition.cfg` | `EdgeRemoved` が破れる (`violated` を期待) | 写しが済んだ状態に変わった引き直しのときだけ消すと、済んだ PR へ後から書いた辺が残り続ける (merged は引き直さない)。毎回掃く根拠 |
 
-同じ性質を実装に対してテストが持つ。
-
-| 性質 | テスト |
-| ---- | ---- |
-| `NoFalseComplete` | `refpoll/refpoll_test.go` の `TestRefresh_ghの失敗` (失敗した参照の写しを書かない)、`TestGHState` (閉じた理由で分ける)、`deps/graph_test.go` の `TestGraph_refStates` |
-| `CacheSound` | `refstate/refstate_test.go` の `TestStore_Put_知らない状態は書かない` |
-| `OnlyDoneRemoved` | `refpoll/refpoll_test.go` の `TestRefresh_済んでいない参照の辺は残す` (取りやめを含む) |
-| `EventuallyCompleted` / `EventuallyDropped` | `refpoll/refpoll_test.go` の `TestRefresh_間引きと引き直し` と `refstate/refstate_test.go` の `TestDue` |
-| `EdgeRemoved` | `refpoll/refpoll_test.go` の `TestRefresh_済んだ参照の辺を消す` (済んだ後に書いた辺を含む) |
+性質を実装で担保するテストは [conformance.md](../conformance.md) が持つ。
 
 ## 前提
 

@@ -34,6 +34,7 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 | `tools/` | 保守用の Go の道具。daemon のバイナリにも plugin にも入れない |
 | `tests/` | hook と script の bats テスト |
 | `ci/mod-types/` | `task typecheck` が使う mod の型の写し (`task mod-types:sync`) |
+| `models/README.md`、`models/conformance*.md` | モデルの性質と、それを実装で担保するテストの対応。担保がまだ無い性質は `conformance_todo.md` に置く。直す手順は `maintaining-model-conformance` skill |
 | `models/handoff/`、`models/work/` | メモの受け渡しとセッションの作業の記録の TLA+ のモデル (`task model-check`) |
 | `models/refstate/` | 外部の参照 (issue / PR) の状態を引いて依存図へ写し、済んだ参照の辺を消す TLA+ のモデル |
 | `models/rexlist/` | rex の全列挙と、その途中の session の close の交錯の TLA+ のモデル |
@@ -58,6 +59,8 @@ task test:go                                # go test -race ./... (-trimpath で
 task test:bats                              # bats tests/ を CPU の数で並列に回す (BATS_JOBS)
 task fuzz                                   # go の fuzz target を 1 つずつ回す (FUZZTIME で時間)
 task model-check                            # models/ の TLA+ を TLC で回す (CI は models/ に触れる PR で回す)
+task conformance                            # モデルの性質と実装の担保の対応を点検する (task test:go にも入る)
+task conformance:todo                       # 担保がまだ無い性質の一覧 (models/conformance_todo.md) を作り直す
 task lint                                   # Go の全静的解析 (go vet を含む)。devShell のツールが要る
 task vulncheck                              # govulncheck の symbol モード (task lint が呼ぶ)
 task typecheck                              # mod の型検査 (tsc)

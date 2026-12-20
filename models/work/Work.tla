@@ -8,7 +8,9 @@
    - companion (mod) は turns が InferAfter 以上で推定の題が無い記録に、推定の題 (inferred) を書く (`work set`)。推定は時間が
      かかり、その間にほかの hook や人の編集が入る。
    - 人は `work set` で subject を直す (origin human)。hook も companion も human の subject を書き換えない。
-   - prune は終了したセッションの記録を消す (housekeeping)。
+   - prune は保持期間を過ぎた記録を消す (housekeeping)。過ぎたか (expired) はファイルの mtime で決まり、書き込みで戻る。
+     生きている間は daemon が mtime を進めるので、期限は終了した後にだけ切れる。期限が切れた後に resume すると、その hook と
+     掃除が重なりうる。PruneSplit が TRUE なら、期限を見るのと消すのが別のステップになる。
    - Locked が TRUE なら、hook と companion の書き込みは work/.lock の中で読んでから書くまでを 1 ステップにし、自分の欄だけを
      書き換える。FALSE なら読むのと書くのが別のステップになり、読んだ写しをそのまま書く。
    - ファイルの書き込みは statefile.WriteJSONAtomic なので 1 回の書き込みを 1 ステップにしている。
@@ -25,7 +27,8 @@ CONSTANTS
   MaxResumes,  \* resume する回数の上限
   MaxInfers,   \* companion を起こす回数の上限 (失敗した推定のやり直しを含む)
   InferAfter,  \* companion が起きるのに要る記録の turns
-  Locked       \* 書き込みを work/.lock の中で読んでから書く (自分の欄だけを書き換える) か
+  Locked,      \* 書き込みを work/.lock の中で読んでから書く (自分の欄だけを書き換える) か
+  PruneSplit   \* 掃除が期限を見るのと消すのを別のステップで行うか
 
 None == "none"
 
@@ -44,9 +47,13 @@ VARIABLES
   inferring, \* companion が推定中か
   isnap,     \* companion が起きたときに読んだ写し
   humanSet,  \* 人が subject を直した (記録が消えるまで)
-  endedSet   \* SessionEnd の hook が ended を書いた (resume の hook か prune まで)
+  endedSet,  \* SessionEnd の hook が ended を書いた (resume の hook か prune まで)
+  expired,   \* 記録が保持期間を過ぎたか
+  pruning,   \* PruneSplit の掃除が期限切れを見て、まだ消していないか
+  written    \* 生きているセッションの hook が記録を書いた (終了するまで)
 
-vars == <<alive, prompts, stops, resumes, work, hooks, nextId, infers, inferring, isnap, humanSet, endedSet>>
+age == <<expired, pruning, written>>
+vars == <<alive, prompts, stops, resumes, work, hooks, nextId, infers, inferring, isnap, humanSet, endedSet, expired, pruning, written>>
 
 Record == [present : BOOLEAN, subject : Subjects, inferred : BOOLEAN, ended : BOOLEAN, turns : Nat]
 
@@ -66,6 +73,9 @@ TypeOK ==
   /\ isnap \in Record
   /\ humanSet \in BOOLEAN
   /\ endedSet \in BOOLEAN
+  /\ expired \in BOOLEAN
+  /\ pruning \in BOOLEAN
+  /\ written \in BOOLEAN
 
 \* 起動直後。SessionStart の hook が動く前。
 Init ==
@@ -76,6 +86,7 @@ Init ==
   /\ nextId = 1
   /\ infers = 0 /\ inferring = FALSE /\ isnap = Absent
   /\ humanSet = FALSE /\ endedSet = FALSE
+  /\ expired = FALSE /\ pruning = FALSE /\ written = FALSE
 
 Enqueue(kind) ==
   /\ hooks' = hooks \cup {[id |-> nextId, kind |-> kind, pc |-> "pending", snap |-> Absent]}
@@ -91,9 +102,15 @@ Apply(kind, w) ==
     [] kind = "stop" -> base
     [] kind = "end" -> IF w.present THEN [w EXCEPT !.ended = TRUE] ELSE w
 
+\* hook の kind が記録を書くか。w は読んだ記録。
+Writes(kind, w) == kind \in {"prompt", "stop"} \/ (kind \in {"resume", "end"} /\ w.present)
+
 \* 書いた後の印。SessionEnd が ended を書けば endedSet、resume の hook が消せば落とす。記録が無くて書かなかったときは
-\* 変えない。
+\* 変えない。書けば mtime が今になる。
 Marks(kind, w) ==
+  /\ expired' = (expired /\ ~Writes(kind, w))
+  /\ written' = (written \/ (alive /\ Writes(kind, w)))
+  /\ UNCHANGED pruning
   /\ endedSet' = CASE kind = "end" /\ w.present -> TRUE [] kind = "resume" /\ w.present -> FALSE [] OTHER -> endedSet
 
 --------------------------------------------------------------------------------
@@ -103,13 +120,13 @@ Prompt ==
   /\ alive /\ prompts < MaxPrompts
   /\ prompts' = prompts + 1
   /\ Enqueue("prompt")
-  /\ UNCHANGED <<alive, stops, resumes, work, infers, inferring, isnap, humanSet, endedSet>>
+  /\ UNCHANGED <<alive, stops, resumes, work, infers, inferring, isnap, humanSet, endedSet, age>>
 
 Stop ==
   /\ alive /\ stops < prompts
   /\ stops' = stops + 1
   /\ Enqueue("stop")
-  /\ UNCHANGED <<alive, prompts, resumes, work, infers, inferring, isnap, humanSet, endedSet>>
+  /\ UNCHANGED <<alive, prompts, resumes, work, infers, inferring, isnap, humanSet, endedSet, age>>
 
 \* hook はセッションの process の中で同期に走り切る (SessionStart は会話に入る前、UserPromptSubmit と Stop はターンの
 \* 進みを止めて) ので、SessionEnd が走るときに残っている hook は無い。companion の推定だけは process の外の時間で進む。
@@ -117,7 +134,8 @@ Exit ==
   /\ alive /\ hooks = {}
   /\ alive' = FALSE
   /\ Enqueue("end")
-  /\ UNCHANGED <<prompts, stops, resumes, work, infers, inferring, isnap, humanSet, endedSet>>
+  /\ written' = FALSE
+  /\ UNCHANGED <<prompts, stops, resumes, work, infers, inferring, isnap, humanSet, endedSet, expired, pruning>>
 
 \* SessionEnd の hook が残っている間は resume しない (process が終わる前に走り切る)。
 Resume ==
@@ -126,7 +144,7 @@ Resume ==
   /\ alive' = TRUE
   /\ resumes' = resumes + 1
   /\ Enqueue("resume")
-  /\ UNCHANGED <<prompts, stops, work, infers, inferring, isnap, humanSet, endedSet>>
+  /\ UNCHANGED <<prompts, stops, work, infers, inferring, isnap, humanSet, endedSet, age>>
 
 --------------------------------------------------------------------------------
 \* hook の書き込み
@@ -143,7 +161,7 @@ RunHook(h) ==
 ReadHook(h) ==
   /\ ~Locked /\ h.pc = "pending"
   /\ hooks' = (hooks \ {h}) \cup {[h EXCEPT !.pc = "read", !.snap = work]}
-  /\ UNCHANGED <<alive, prompts, stops, resumes, work, nextId, infers, inferring, isnap, humanSet, endedSet>>
+  /\ UNCHANGED <<alive, prompts, stops, resumes, work, nextId, infers, inferring, isnap, humanSet, endedSet, age>>
 
 \* 別のステップで写しを書く。
 WriteHook(h) ==
@@ -165,7 +183,7 @@ InferStart ==
   /\ infers' = infers + 1
   /\ inferring' = TRUE
   /\ isnap' = work
-  /\ UNCHANGED <<alive, prompts, stops, resumes, work, hooks, nextId, humanSet, endedSet>>
+  /\ UNCHANGED <<alive, prompts, stops, resumes, work, hooks, nextId, humanSet, endedSet, age>>
 
 \* 推定が終わって `work set` で書く。Locked なら今の記録の inferred だけを書き換え、記録が消えていれば書かない。
 \* Locked でなければ起きたときの写しに inferred を立てて書く。
@@ -174,13 +192,14 @@ InferWrite ==
   /\ inferring' = FALSE
   /\ work' = IF Locked THEN (IF work.present THEN [work EXCEPT !.inferred = TRUE] ELSE work)
              ELSE [isnap EXCEPT !.inferred = TRUE]
-  /\ UNCHANGED <<alive, prompts, stops, resumes, hooks, nextId, infers, isnap, humanSet, endedSet>>
+  /\ expired' = FALSE
+  /\ UNCHANGED <<alive, prompts, stops, resumes, hooks, nextId, infers, isnap, humanSet, endedSet, pruning, written>>
 
 \* 推定が失敗して何も書かない (API error、nothing-to-fork)。回数は数えたまま。
 InferFail ==
   /\ inferring
   /\ inferring' = FALSE
-  /\ UNCHANGED <<alive, prompts, stops, resumes, work, hooks, nextId, infers, isnap, humanSet, endedSet>>
+  /\ UNCHANGED <<alive, prompts, stops, resumes, work, hooks, nextId, infers, isnap, humanSet, endedSet, age>>
 
 --------------------------------------------------------------------------------
 \* 人と daemon
@@ -190,21 +209,53 @@ Human ==
   /\ work.present /\ ~humanSet
   /\ work' = [work EXCEPT !.subject = "human"]
   /\ humanSet' = TRUE
-  /\ UNCHANGED <<alive, prompts, stops, resumes, hooks, nextId, infers, inferring, isnap, endedSet>>
+  /\ expired' = FALSE
+  /\ UNCHANGED <<alive, prompts, stops, resumes, hooks, nextId, infers, inferring, isnap, endedSet, pruning, written>>
 
-\* housekeeping が終了したセッションの記録を消す。hook が残っている間 (1 時間ごとの掃除に hook が跨ることは無い) は消さない。
-Prune ==
-  /\ ~alive /\ work.present /\ hooks = {} /\ ~inferring
+\* 終了したセッションの記録が、書かれないまま保持期間 (7 日) を過ぎる。hook と推定がこの期間を跨ぐことは無い。
+Expire ==
+  /\ ~alive /\ hooks = {} /\ ~inferring
+  /\ work.present /\ ~expired
+  /\ expired' = TRUE
+  /\ UNCHANGED <<alive, prompts, stops, resumes, work, hooks, nextId, infers, inferring, isnap, humanSet, endedSet, pruning, written>>
+
+Pending(kind) == Cardinality({h \in hooks : h.kind = kind})
+Min(a, b) == IF a < b THEN a ELSE b
+
+\* 記録を消す。記録の turns と見比べる数は、これから書く hook の分だけ残す。
+Erase ==
   /\ work' = Absent
-  /\ prompts' = 0 /\ stops' = 0
+  /\ prompts' = Pending("prompt")
+  /\ stops' = Min(Pending("stop"), prompts')
   /\ humanSet' = FALSE /\ endedSet' = FALSE
-  /\ UNCHANGED <<alive, resumes, hooks, nextId, infers, inferring, isnap>>
+  /\ expired' = FALSE
+  /\ UNCHANGED <<alive, resumes, hooks, nextId, infers, inferring, isnap, written>>
+
+\* housekeeping が保持期間を過ぎた記録を消す。期限を見てから消すまでを 1 ステップで行う。
+Prune ==
+  /\ ~PruneSplit
+  /\ work.present /\ expired
+  /\ Erase
+  /\ UNCHANGED pruning
+
+\* PruneSplit: 期限切れを見て、
+PruneSee ==
+  /\ PruneSplit /\ ~pruning
+  /\ work.present /\ expired
+  /\ pruning' = TRUE
+  /\ UNCHANGED <<alive, prompts, stops, resumes, work, hooks, nextId, infers, inferring, isnap, humanSet, endedSet, expired, written>>
+
+\* 別のステップで消す。間に書かれていても消す。
+PruneErase ==
+  /\ pruning
+  /\ pruning' = FALSE
+  /\ Erase
 
 Next ==
   \/ Prompt \/ Stop \/ Exit \/ Resume
   \/ HookStep
   \/ InferStart \/ InferWrite \/ InferFail
-  \/ Human \/ Prune
+  \/ Human \/ Expire \/ Prune \/ PruneSee \/ PruneErase
 
 \* hook と companion の書き込みはいずれ終わる。
 Spec == Init /\ [][Next]_vars /\ WF_vars(HookStep) /\ WF_vars(InferWrite \/ InferFail)
@@ -226,6 +277,9 @@ NoLostUpdate == (hooks = {} /\ ~inferring /\ work.present) => work.turns = promp
 
 \* companion は推定の題がある記録に重ねて走らず、回数の上限を越えない
 InferBounded == infers <= MaxInfers /\ ~(work.inferred /\ inferring /\ Locked)
+
+\* 生きているセッションの hook が書いた記録は、そのセッションが終了するまで掃除で消えない
+WrittenKeptByPrune == written => work.present
 
 \* 終了したセッションの記録は、生き返らなければいずれ ended になるか消える
 EventuallyEnded == (~alive) ~> (work.ended \/ ~work.present \/ alive)

@@ -24,7 +24,7 @@ owner/repo と番号)、before の参照の状態を daemon が引けたか、no
 | `NoteRepoFallbackBefore.cfg` | `NoWrongUnmatchedLink` が破れる (`violated` を期待) | 番号の合わない `#N` を before の端点の repo で補うと、書き手の repo の issue を指した note を別 repo へ送る |
 | `NoteRepoViaState.cfg` | `RefNoteResolves` が破れる (`violated` を期待) | 参照の repo を daemon が引いた状態から取ると、状態を引けない PR の番号を書いた note がリンクにならない |
 
-同じ性質を実装に対して `gui/frontend/test/links.test.js` の `edgeNoteRepo` のテストが持つ。
+性質を実装で担保するテストは [conformance.md](../conformance.md) が持つ。
 
 ## 前提
 

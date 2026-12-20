@@ -1,5 +1,6 @@
 // Package blockstate は rex の shell の block の状態を daemon の語彙へ写す。block の状態 (program_status と process) から
 // multiplexer.Pane への写像と、event を当てて保つ cache を持つ。応答と event の形は wire、rex を呼ぶのは親の rex。
+// 状況ごとの record と画面のモードの実測は program-status.md にある。
 package blockstate
 
 import (

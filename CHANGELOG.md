@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026.1220.3](https://github.com/usadamasa/agents-daemon/compare/2026.1220.2...2026.1220.3) - 2026-12-20
+
+### Features
+- 同じリポジトリで動くほかのセッションに、model が自分で気付けるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/862
+- 同じパーキングのメモを 2 つのセッションが直さないようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/863
+### Refactoring
+- docs: README を入口に絞り、詳細の実体を 1 箇所ずつに定める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/859
+- docs: 保守用の skill を解体し、ほかに無い説明だけを場面ごとに引けるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/860
+
 ## [2026.1220.2](https://github.com/usadamasa/agents-daemon/compare/2026.1220.1...2026.1220.2) - 2026-12-20
 
 ### Refactoring

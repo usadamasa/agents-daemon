@@ -9,40 +9,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"testing"
 )
-
-// Resume が受け付けた session ID は、claude の引数列で flag として読まれる位置に入らない (`-` で始まる値は、前に `--`
-// を置かない限り受け付けない)。
-func TestRunner_Resume_session_IDはflagとして読まれる位置に入らない(t *testing.T) {
-	const letters = "aZ09._-"
-	for seed := range 500 {
-		r := rand.New(rand.NewPCG(uint64(seed), 49)) // #nosec G115 -- seed は非負
-		var id string
-		if seed == 0 {
-			id = "-x"
-		} else {
-			b := make([]byte, 1+r.IntN(6))
-			for i := range b {
-				b[i] = letters[r.IntN(len(letters))]
-			}
-			id = string(b)
-		}
-		host := &fakeHost{}
-		if _, err := runner(host).Resume(context.Background(), ResumeRequest{SessionID: id, Cwd: repoHome}); err != nil {
-			continue
-		}
-		argv := host.runs[0].argv
-		at := slices.Index(argv, id)
-		if at < 0 {
-			t.Fatalf("seed %d: 引数列 %q に session ID %q が無い", seed, argv, id)
-		}
-		if strings.HasPrefix(id, "-") && !slices.Contains(argv[:at], "--") {
-			t.Fatalf("seed %d: session ID %q が flag として読まれる位置にある: %q", seed, id, argv)
-		}
-	}
-}
 
 // 起こす先は NewSession、Session、CallerBlock、新しい session の順で決まる。指した session にタブを足せないときと、
 // CallerBlock の居る session を引けないときは、ほかの先へ倒さず error にする。NewSession と Session の併用は

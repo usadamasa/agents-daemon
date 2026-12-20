@@ -58,7 +58,7 @@ plugin が持つもの:
 | `agents-daemon park add\|set\|list\|discard\|withdraw\|adopt` | パーキングロット (タスクの途中で見つけた脇のメモ) を `parking/` に置く・status を書き換える・一覧する・古い open のメモをまとめて捨てる・置いたセッションが取り下げる・終了したセッションのタスクをメモへ移す。同じメモは 1 つにまとめる (#121) |
 | `agents-daemon edge add\|rm\|list` | 作業を渡す側が、セッションをまたぐ作業の依存 (辺) を `edges/` に書く・消す・一覧する (#134。使い方は `skills/agents-daemon/references/operations.md`) |
 | `park` tool (mod、`hooks/park.tsx`) | model が聞かずに脇のことをメモとしてパーキングロットへ置く tool (#121) |
-| ファイルのメモの通知 (mod、`hooks/notice.ts`) | model が Read / Edit / Write で触ったファイルを files に持つ、ほかのセッションが置いたメモを、その tool の結果に添えて model へ 1 回だけ伝える (#89) |
+| ファイルのメモの通知 (mod、`hooks/notice.ts`) | model が Read / Edit / Write で触ったファイルを files に持つ、ほかのセッションが置いたメモを、その tool の結果に添えて model へ 1 回だけ伝える (#89)。編集中のファイルの中で済む小さな件は、一緒に直すよう頼む。model は直したか判断に使ったことを `memo_acted` tool で知らせ、`logs --events` の `mod.notice.acted` に残る |
 | 渡した宛先の辺の確かめ (mod、`hooks/handoff-notice.ts`) | model が `SendMessage` で送った生きているセッションに依存の辺が無ければ、その tool の結果に辺の書き方を添えて model へ伝える (#172) |
 | 作業の題の推定 (mod、`hooks/work-infer.ts`) | ターンを重ねたセッション (3 ターン以上) の会話から、作業の題を `$.model.fork` で 1 行に推定して作業の記録に添える (#368)。アプリでは「会話から自動で付けた題 · 直す」の chip で分かり、押すと直せる。人が直した題は上書きしない |
 

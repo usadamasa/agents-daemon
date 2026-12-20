@@ -387,8 +387,13 @@ function renderGraph() {
 // view は折り返しを選ぶための見える領域 (layout)。
 function renderLinked(canvas, tree, tones, links, depth, graph, highlight, view) {
   const connected = tree.nodes;
-  const { pos, boxes, edges: spread, width, height } = scene(tree, links, depth, view);
+  const chain = chainEdges(graph);
+  const onChain = (l) => chain.has(`${l.before}\u0000${l.after}`);
+  // 最長の鎖の辺は色が違うので、ほかの辺と 1 本の線に束ねないよう lane で分ける。
+  const laned = links.map((l) => ({ ...l, lane: onChain(l) ? "chain" : "" }));
+  const { pos, boxes, edges: spread, stacks, width, height } = scene(tree, laned, depth, view);
   renderFrames(canvas, tree.frames, tones, boxes);
+  renderStacks(canvas, stacks);
 
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "edges");
@@ -398,13 +403,12 @@ function renderLinked(canvas, tree, tones, links, depth, graph, highlight, view)
   defs.append(arrowMarker("arrow", ""), arrowMarker("arrow-chain", "chain"));
   svg.append(defs);
 
-  const chain = chainEdges(graph);
   const jumps = findJumps(spread.map((l) => l.points), { radius: JUMP_R, margin: JUMP_MARGIN });
+  const hintOf = (l) => (l.kind === "folded" ? foldedHint(l) : (l.edge?.note ?? ""));
   spread.forEach((l, i) => {
-    const onChain = chain.has(`${l.before}\u0000${l.after}`);
-    const cls = [l.kind === "task" ? "" : l.kind, onChain ? "chain" : ""].filter(Boolean).join(" ");
-    const hint = l.kind === "folded" ? foldedHint(l) : (l.edge?.note ?? "");
-    svg.append(edgePath(jumpPath(l.points, jumps[i], JUMP_R), cls, onChain ? "arrow-chain" : "arrow", hint));
+    const cls = [l.kind === "task" ? "" : l.kind, l.lane].filter(Boolean).join(" ");
+    const hint = [...new Set((l.links ?? [l]).map(hintOf).filter(Boolean))].join("\n");
+    svg.append(edgePath(jumpPath(l.points, jumps[i], JUMP_R), cls, l.lane === "chain" ? "arrow-chain" : "arrow", hint));
   });
   canvas.append(svg);
 
@@ -421,6 +425,19 @@ function renderLinked(canvas, tree, tones, links, depth, graph, highlight, view)
 // toneClass は rex の session の枠の色の class。rex の外と参照の枠は色を持たない。
 function toneClass(tones, rex) {
   return tones.has(rex) ? ` tone-${tones.get(rex)}` : "";
+}
+
+// renderStacks は縦に積んだ列を囲む枠を描く。線は列に 1 本なので、枠で列のどのカードの線かを示す。
+function renderStacks(canvas, stacks) {
+  for (const st of stacks) {
+    const box = document.createElement("div");
+    box.className = "stack";
+    box.style.left = `${Math.round(st.x - st.width / 2)}px`;
+    box.style.top = `${Math.round(st.y - st.height / 2)}px`;
+    box.style.width = `${Math.round(st.width)}px`;
+    box.style.height = `${Math.round(st.height)}px`;
+    canvas.append(box);
+  }
 }
 
 // renderFrames は線のある図の枠 (session は h2、window は h3 の見出し) を dagre の矩形に描く。親の枠を先に描き、

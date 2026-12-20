@@ -67,6 +67,36 @@ export function wideTree({ lone = 5 } = {}) {
   };
 }
 
+// 1 つのノードへ 9 個のノードから辺が集まる区切り fan と、鎖の区切り 3 つを持つ図。段と、辺の種類の混ざり方と、完了した
+// ノードの並びは実データの写し。つながらない区切りは無く、横に長い理由は fan の 9 個だけ。
+export function fanTree() {
+  const [s, t] = ["\0s", "\0t"];
+  const sources = Array.from({ length: 9 }, (_, i) => `f${i}`);
+  const members = [
+    ["a0", 0, `${s}\0A`],
+    ["a1", 1, `${s}\0A`],
+    ["b0", 1, `${s}\0B`],
+    ["b1", 2, `${s}\0B`],
+    ...sources.map((k) => [k, 0, `${s}\0fan`]),
+    ["sink", 1, `${s}\0fan`],
+    ["x0", 0, `${t}\0X`],
+    ["x1", 1, `${t}\0X`],
+  ];
+  const state = (k) => (/^f[1-7]$/.test(k) ? "completed" : "waiting");
+  const links = [["a0", "a1", "edge"], ["a0", "b0", "edge"], ["b0", "b1", "edge"], ["x0", "x1", "edge"], ...sources.map((k) => [k, "sink", k === "f0" ? "edge" : "task"])].map(([before, after, kind]) => ({ before, after, kind }));
+  const frame = (key, parent) => ({ key, label: key.split("\0").at(-1), level: parent ? "h3" : "h2", ...(parent ? { parent } : {}) });
+  return {
+    tree: {
+      nodes: members.map(([key]) => ({ key, state: state(key) })),
+      frames: [frame(s), frame(`${s}\0A`, s), frame(`${s}\0B`, s), frame(`${s}\0fan`, s), frame(t), frame(`${t}\0X`, t)],
+      parentOf: new Map(members.map(([key, , w]) => [key, w])),
+    },
+    links,
+    depth: new Map(members.map(([key, d]) => [key, d])),
+    sources,
+  };
+}
+
 // session の枠 1 つに window の区切りを 4 つ並べた図。区切りとノードと辺の並び、段は実データの写し。gh の a から
 // 隣の段の uc の u へ辺が出る。dagre の並べ替えは交差の数だけを見るので、交差の数が同じなら uc を gh から最も遠い
 // 端へ置き、a→u の線が間の 2 つの区切りの上を横切る。

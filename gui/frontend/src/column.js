@@ -3,7 +3,8 @@
 // 辺の無いノードも依存図の側へ引き入れる (frameTree)。
 // 並び順はバイナリの column_order が持ち、ここは見えているノードを分けてその順に並べるだけにする。
 
-const ENDED =new Set(["exited", "completed"]);
+// ENDED は終わったノードの state。
+export const ENDED = new Set(["exited", "completed"]);
 
 // partition は nodes を辺の端にあるもの (connected、受け取った順) と、辺の無い動いているもの (free)、辺の無い
 // 終わったもの (ended) に分ける。辺のある終わったノードは線の端を残すため connected に入る。free と ended は

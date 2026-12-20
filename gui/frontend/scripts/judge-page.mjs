@@ -55,7 +55,7 @@ function view(s, labels) {
   );
   return {
     box: [Math.round(x0), Math.round(y0), Math.round(w), Math.round(h)],
-    frames: s.boxes.map((f) => [f.x - f.width / 2, f.y - f.height / 2, f.width, f.height].map(Math.round)),
+    frames: [...s.boxes, ...(s.stacks ?? [])].map((f) => [f.x - f.width / 2, f.y - f.height / 2, f.width, f.height].map(Math.round)),
     nodes: Object.entries(s.pos).map(([k, p]) => [Math.round(p.x - NODE_W / 2), Math.round(p.y - NODE_H / 2), labels.get(k)]),
     paths: s.edges.map((e, i) => jumpPath(e.points, jumps[i], JUMP_R)),
   };

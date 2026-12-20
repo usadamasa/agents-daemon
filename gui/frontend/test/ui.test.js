@@ -636,6 +636,51 @@ test("辺の無い window の多い図: 窓に合わせて線のある箱の下�
   }
 });
 
+// withFanIn は fixture の beta-tab へ、最下流の task:beta/3 だけを待たせるタスクを n 個足した deps。1 個目から
+// 出る辺は最長の鎖に載せ、2 個目と 3 個目の辺には補足を付ける。
+function withFanIn(n) {
+  const data = JSON.parse(fixtureDeps);
+  const base = data.graph.nodes.find((m) => m.key === "task:beta/2");
+  for (let i = 1; i <= n; i++) {
+    const key = `task:beta/fan${i}`;
+    data.graph.nodes.push({ ...base, key, task_id: `fan${i}`, title: `集まるタスク ${i}`, depth: 0, downstream: 1, blocked_by: [], stuck: false });
+    data.graph.folded.nodes.push({ key, depth: 0 });
+    data.graph.links.push({ before: key, after: "task:beta/3", kind: "task", ...(i === 2 || i === 3 ? { edge: { note: `補足 ${i}` } } : {}) });
+  }
+  data.graph.longest_chain = ["task:beta/fan1", "task:beta/3"];
+  return data;
+}
+
+test("1 つのカードへ集まるカードの多い図: 列に積んで枠で囲み、線を束ね、鎖の線は束ねず、広い窓では積まない", async () => {
+  const before = count(EDGE);
+  await loadDeps(JSON.stringify(withFanIn(9)));
+  try {
+    const boxes = [...document.querySelectorAll("#graph .stack")];
+    assert.ok(boxes.length > 0);
+    assert.ok(count(EDGE) < before + 9, `線の数 ${count(EDGE)}`);
+    const rect = (e) => ["left", "top", "width", "height"].map((k) => parseFloat(e.style[k]));
+    const inStack = (key) => {
+      const c = cards("#graph").get(key);
+      return boxes.some((b) => {
+        const [l, t, w, h] = rect(b);
+        return c.left >= l && c.left + 240 <= l + w && c.top >= t && c.top + 72 <= t + h;
+      });
+    };
+    assert.equal(inStack("task:beta/fan1"), false);
+    for (let i = 2; i <= 9; i++) assert.equal(inStack(`task:beta/fan${i}`), true, `fan${i}`);
+    assert.equal(count("svg.edges path.chain[marker-end]"), 1);
+    const hints = [...document.querySelectorAll("svg.edges g.hint title")].map((t) => t.textContent);
+    assert.ok(hints.includes("補足 2\n補足 3"), JSON.stringify(hints));
+    await snapshot("graph-fan-in");
+    resize({ width: 6000, height: 2000 });
+    assert.equal(count("#graph .stack"), 0);
+    assert.equal(count(EDGE), before + 9);
+  } finally {
+    resize(HOST);
+    await loadDeps(fixtureDeps);
+  }
+});
+
 test("動いているカードが無い図: 図の領域にその旨を出し、終わったカードは右の列に残す", async () => {
   const data = JSON.parse(fixtureDeps);
   const onlyEnded = (n) => n.key === "sid:gamma";

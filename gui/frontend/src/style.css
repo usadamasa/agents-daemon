@@ -167,6 +167,8 @@ select { font: inherit; color: inherit; }
 }
 .frame > h2 { font-size: 12px; font-weight: 600; }
 .frame > h3 { font-size: 11px; font-weight: 500; }
+/* 同じカードを待たせるカードを積んだ列。カードより目立たないよう、縁はカードと同じ薄い灰にし、薄い塗りでまとまりを示す */
+.stack { position: absolute; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--row-hover); pointer-events: none; }
 .graph .canvas { position: relative; transform-origin: 0 0; }
 /* 拡大縮小した canvas を包む枠。transform はレイアウトの大きさを変えないので、拡大率を掛けた大きさを枠に持たせて
    スクロールの範囲を図に合わせる (WKWebView では CSS の zoom が文字の大きさに効かなかった) */

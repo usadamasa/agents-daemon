@@ -1,6 +1,7 @@
 // 線のある図の配置。dagre で箱と枠と辺の経路を決める。段はバイナリが数えた depth をそのまま使う。
 import * as dagre from "./vendor/dagre.esm.js";
 import { fitEdges, spreadPorts } from "./ports.js";
+import { cut, fanGroups } from "./stacks.js";
 
 export const NODE_W = 240;
 export const NODE_H = 72;
@@ -11,6 +12,11 @@ const GAP_Y = 44;
 // FRAME_PAD は枠をまたぐ辺を枠の線から真っすぐ伸ばす長さ。実アプリで、段の間 (辺のラベル用に倍にした段の 1 つ分、
 // GAP_Y / 2) の半分では曲がり点が枠の線に近く見えたので、それより 2px 長くする。
 export const FRAME_PAD = GAP_Y / 4 + 2;
+// STACK_PAD は積んだ列の縁とカードの間、カードどうしの間の余白。MAX_STACK は 1 列に積む数の上限で、描き直しのたびに
+// 試す配置の数を抑える。STACK_GAIN は積むのに要る拡大率の伸び。
+const STACK_PAD = 8;
+const MAX_STACK = 5;
+const STACK_GAIN = 1.1;
 
 // rankByDepth はバイナリの段 (前提をたどった最長の深さ、根が 0。完了を隠す図では folded で数え直したもの) を
 // そのまま段にする ranker。dagre の組み込みの
@@ -288,21 +294,37 @@ function pairCrossings(g, left, right) {
 // 沈めない配置を選んだ)。
 // view (見える領域の { width, height } と、図の下に並ぶ枠の高さ below) を渡すと、つながらない区切りを折り返して
 // (foldLone)、全体表示の拡大率がいちばん大きくなる並びを選ぶ。同じ拡大率なら折り返さず、次に行の少ないほうを採る。
+// それでも 100% で収まらなければ、同じノードだけを待たせるノードを縦に積む (stacks.js)。積むと同じ高さが同じ深さを
+// 表さなくなるので、拡大率が STACK_GAIN 倍以上になるときだけ選ぶ。積むと幅が縮むので、区切りの折り返しを選び直す。
 export function layout(tree, links, depth, view) {
   const flat = sinkFlanked(tree, links, depth);
   if (!view) return flat.placed;
   const zoom = (p) => Math.min(1, view.width / p.width, view.height / (p.height + (view.below ?? 0)));
-  let best = flat.placed;
+  const better = (a, b) => (zoom(b.placed) > zoom(a.placed) ? b : a);
   const units = loneUnits(tree, links);
   const most = Math.max(0, ...[...units.values()].map((us) => us.length));
-  let rows = 0;
-  for (let per = most; per > 0 && zoom(flat.placed) < 1; per--) {
-    if (Math.ceil(most / per) === rows) continue;
-    rows = Math.ceil(most / per);
-    const folded = place(tree, links, foldLone(tree, flat.depth, units, per));
-    if (zoom(folded) > zoom(best)) best = { ...folded, folded: true };
+  // foldBest は from から、つながらない区切りを折り返した並びのうちいちばん良いものを選ぶ。
+  const foldBest = (from, stacks) => {
+    let best = from;
+    for (let per = most, rows = 0; per > 0 && zoom(best.placed) < 1; per--) {
+      if (Math.ceil(most / per) === rows) continue;
+      rows = Math.ceil(most / per);
+      const level = foldLone(tree, flat.depth, units, per);
+      best = better(best, { placed: { ...place(tree, links, level, stacks), folded: true }, depth: level });
+    }
+    return best;
+  };
+  const plain = foldBest(flat, []);
+  if (zoom(plain.placed) === 1) return plain.placed;
+  const groups = fanGroups(tree, links, depth);
+  const tallest = Math.min(MAX_STACK, Math.max(0, ...groups.map((g) => g.length)));
+  let stacked = plain;
+  for (let high = 2; high <= tallest; high++) {
+    const stacks = cut(groups, high);
+    stacked = better(stacked, { placed: { ...place(tree, links, plain.depth, stacks), folded: true }, depth: plain.depth, cut: stacks });
   }
-  return best;
+  if (stacked.cut) stacked = foldBest(stacked, stacked.cut);
+  return zoom(stacked.placed) >= STACK_GAIN * zoom(plain.placed) ? stacked.placed : plain.placed;
 }
 
 // loneUnits は session の枠の key → その直の子のうち、中身がどの辺ともつながらないもの (区切りか、session へ直に入る
@@ -354,55 +376,84 @@ function sinkFlanked(tree, links, depth) {
   return { placed: place(tree, links, moved), depth: moved };
 }
 
-function place(tree, links, depth) {
+// place は stacks (stacks.js の cut) の列を 1 つの高いノードとして dagre に渡し、列の中のノードの位置は後から決める。
+function place(tree, links, depth, stacks = []) {
   const connected = tree.nodes;
+  const stackOf = new Map(stacks.flatMap((st) => st.keys.map((k) => [k, st])));
+  // unitOf はノードを dagre に渡す key (積んだノードは列の key)。
+  const unitOf = (key) => stackOf.get(key)?.key ?? key;
+  const levels = new Map(depth);
+  for (const st of stacks) levels.set(st.key, depth.get(st.keys[0]) ?? 0);
   const g = new dagre.graphlib.Graph({ compound: true });
-  g.setGraph({ rankdir: "TB", ranker: rankByDepth(depth), nodesep: GAP_X, ranksep: GAP_Y, marginx: MARGIN_X, marginy: MARGIN_Y });
+  // 高さの違うノードが並ぶ段は上をそろえる。列の無い図はどのノードも同じ高さなので、そろえ方で変わらない。
+  g.setGraph({ rankdir: "TB", rankalign: "top", ranker: rankByDepth(levels), nodesep: GAP_X, ranksep: GAP_Y, marginx: MARGIN_X, marginy: MARGIN_Y });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const n of connected) g.setNode(n.key, { width: NODE_W, height: NODE_H });
+  for (const n of connected) {
+    const st = stackOf.get(n.key);
+    g.setNode(unitOf(n.key), st ? { width: NODE_W + 2 * STACK_PAD, height: st.keys.length * (NODE_H + STACK_PAD) + STACK_PAD } : { width: NODE_W, height: NODE_H });
+  }
   for (const f of tree.frames) g.setNode(f.key, {});
   for (const f of tree.frames) if (f.parent) g.setParent(f.key, f.parent);
-  for (const [key, parent] of tree.parentOf) g.setParent(key, parent);
+  for (const [key, parent] of tree.parentOf) g.setParent(unitOf(key), parent);
   const rest = [];
   for (const l of links) {
-    if (!g.hasNode(l.before) || !g.hasNode(l.after)) continue;
-    if ((depth.get(l.after) ?? 0) > (depth.get(l.before) ?? 0)) g.setEdge(l.before, l.after);
+    const before = unitOf(l.before);
+    if (!g.hasNode(before) || !g.hasNode(l.after)) continue;
+    if ((levels.get(l.after) ?? 0) > (levels.get(before) ?? 0)) g.setEdge(before, l.after);
     else rest.push(l);
   }
-  const linked = new Set(links.filter((l) => g.hasNode(l.before) && g.hasNode(l.after)).flatMap((l) => [l.before, l.after]));
+  const linked = new Set(links.filter((l) => g.hasNode(unitOf(l.before)) && g.hasNode(l.after)).flatMap((l) => [unitOf(l.before), l.after]));
   dagre.layout(g, { customOrder: (lg, order) => transposeOrder(lg, order, linked) });
   // renderGraph は connected が空なら layout を呼ばないので、ここでは空を見ない。
   fitEdges(g, MARGIN_X, MARGIN_Y);
-  const pos = new Map(connected.map((n) => [n.key, g.node(n.key)]));
+  const pos = new Map(
+    connected.map((n) => {
+      const c = g.node(unitOf(n.key));
+      const at = stackOf.get(n.key)?.keys.indexOf(n.key);
+      return [n.key, at === undefined ? c : { x: c.x, y: c.y - c.height / 2 + STACK_PAD + NODE_H / 2 + at * (NODE_H + STACK_PAD) }];
+    }),
+  );
   const boxes = new Map(tree.frames.map((f) => [f.key, g.node(f.key)]));
+  const columns = stacks.map((st) => {
+    const { x, y, width, height } = g.node(st.key);
+    return { ...st, x, y, width, height };
+  });
   const back = rest.map((l) => {
     const a = pos.get(l.before);
     const b = pos.get(l.after);
     return { ...l, points: [{ x: a.x, y: a.y }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { x: b.x, y: b.y }] };
   });
-  return { g, pos, boxes, back, width: g.graph().width, height: g.graph().height };
+  return { g, pos, boxes, back, stacks: columns, width: g.graph().width, height: g.graph().height };
 }
 
-// uprightEnds は中の点が 1 つの辺の中の点を、箱 from の下辺と to の上辺の間の 1/4 と 3/4 の高さの 2 点に分ける。1 つの点は
-// 両端が共有するので spreadPorts が端の真上・真下へ寄せられず、横に離れた箱へ寝たまま入る。dagre の端は箱の横の縁に
-// 乗ることがあるので、高さは箱から決める。折り返した図にだけ使う (人の評価で、折り返しの無い図は分けない線が選ばれた)。
+// uprightEnds は中の点が 1 つの辺の中の点を、段の間の 1/4 と 3/4 の高さの 2 点に分ける。1 つの点は両端が共有するので
+// spreadPorts が端の真上・真下へ寄せられず、横に離れた箱へ寝たまま入る。中の点は dagre が段の間の中央に置く。箱の縁から
+// 測ると、高い列と並ぶ低い箱から出る線が列の横で寝て、列の上を通る。折り返した図にだけ使う (人の評価で、折り返しの無い
+// 図は分けない線が選ばれた)。
 function uprightEnds(points, from, to) {
   if (points.length !== 3) return points;
-  const [top, bottom] = [from.y + NODE_H / 2, to.y - NODE_H / 2];
-  const gap = bottom - top;
-  return [points[0], { x: from.x, y: top + gap / 4 }, { x: to.x, y: bottom - gap / 4 }, points[2]];
+  const [a, mid, b] = points;
+  return [a, { x: from.x, y: mid.y - GAP_Y / 4 }, { x: to.x, y: mid.y + GAP_Y / 4 }, b];
 }
 
 // scene は線のある図の描く形状 (ノードの中心、枠の矩形、端を置き直した辺の点列、全体の大きさ) を返す。描画と配置の
 // 評価 (quality.js) が同じ形状を見るよう、DOM に触れずに組む。edges は links のうち描く辺で、links の項目に points を足したもの。
+// 積んだ列 (stacks) からの辺は 1 本にまとめ、列のいちばん下のノードの辺に、列のノードの key (stack) と元の辺 (links) を足す。
 // view は layout に渡す見える領域。
 export function scene(tree, links, depth, view) {
-  const { g, pos, boxes, back, width, height, folded } = layout(tree, links, depth, view);
-  const pointsOf = (l) => {
-    const { points } = g.edge(l.before, l.after);
-    return folded ? uprightEnds(points, pos.get(l.before), pos.get(l.after)) : points;
+  const { g, pos, boxes, back, stacks, width, height, folded } = layout(tree, links, depth, view);
+  // ends は辺の端を置く箱の中心。列から出る辺は、列の下辺から出るよう、いちばん下のノードを余白の分だけ下げて渡す。
+  const ends = new Map(pos);
+  for (const st of stacks) {
+    const last = pos.get(st.keys.at(-1));
+    ends.set(st.keys.at(-1), { x: last.x, y: last.y + STACK_PAD });
+  }
+  const pointsOf = (l, from) => {
+    const { points } = g.edge(from, l.after);
+    return folded ? uprightEnds(points, ends.get(l.before), ends.get(l.after)) : points;
   };
-  const drawn = [...links.filter((l) => g.hasEdge(l.before, l.after)).map((l) => ({ ...l, points: pointsOf(l) })), ...back];
-  const edges = spreadPorts(drawn, pos, NODE_W, NODE_H, { frames: [...boxes.values()], pad: FRAME_PAD });
-  return { pos, boxes, edges, width, height };
+  const single = links.filter((l) => g.hasEdge(l.before, l.after)).map((l) => ({ ...l, points: pointsOf(l, l.before) }));
+  const bundled = stacks.map((st) => ({ ...st.links.at(-1), stack: st.keys, links: st.links, points: pointsOf(st.links.at(-1), st.key) }));
+  const edges = spreadPorts([...single, ...bundled, ...back], ends, NODE_W, NODE_H, { frames: [...boxes.values()], pad: FRAME_PAD });
+  return { pos, boxes, edges, stacks, width, height };
 }

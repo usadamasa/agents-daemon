@@ -100,7 +100,8 @@ function foldbackCount(pts) {
 // まとまりは、自分の区切りに辺のある箱がいれば箱そのもの、区切りの中身が全部つながらなければその区切り (上へ、中身が
 // 全部つながらない限り広げる) で、中の箱のどれかが挟まれていれば 1 と数える。区切りの入れ子は形状から決める。
 function countIsolatedInside(scene) {
-  const linked = new Set(scene.edges.flatMap((e) => [e.before, e.after]));
+  // 積んだ列からの線 1 本は、列のどのノードの辺でもある。
+  const linked = new Set(scene.edges.flatMap((e) => [...(e.stack ?? [e.before]), e.after]));
   const frames = [...scene.boxes.values()].map(boxRect).sort((p, q) => (p.right - p.left) * (p.bottom - p.top) - (q.right - q.left) * (q.bottom - q.top));
   const holds = (f, p) => p.x > f.left && p.x < f.right && p.y > f.top && p.y < f.bottom;
   const hasLinked = (f) => [...scene.pos].some(([k, c]) => linked.has(k) && holds(f, c));

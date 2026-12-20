@@ -28,8 +28,18 @@ export type ParkSetRequest = {
   to_session?: string
   // handed にするときの宛先 (新しく起こすセッションの repo の絶対パス)
   to_repo?: string
+  // 宛先でない生きているセッションが着手したメモ (taken_by) も handed にする。無ければ書き換えずに exit 1 で理由を返す
+  force?: boolean
   // 操作したセッションの ID (ログに添える)
   session_id?: string
+}
+
+// park take と park release の stdin。open のメモの件を直す前に、session_id のセッションが着手を取る (take)、直さずに返す (release)。どちらも ParkingItem を出す。着手を取れるのは、動いている daemon の status.json に pane のあるセッションだけで、ほかのセッションが取っていれば、そのセッションの pane が無い (終了した) ときだけ取り直せる。取れなければ書き換えずに exit 1 で理由を返す
+export type ParkTakeRequest = {
+  // メモの id
+  id: string
+  // 着手するセッションの ID
+  session_id: string
 }
 
 // park list の stdin。絞ったメモを ParkingItemList で出す
@@ -153,6 +163,8 @@ export type ParkHandRequest = {
   to_repo?: string
   // 利用者の補足。文面の末尾に足す
   note?: string
+  // 生きているセッションが着手したメモ (taken_by) も渡す。park set の force と同じ
+  force?: boolean
   // 操作した主体 (セッションの ID かアプリの固定の名前。ログに添える)
   session_id?: string
 }
@@ -298,6 +310,8 @@ export type ParkingItem = {
   status: 'open' | 'handed' | 'discarded'
   // handed にしたときの宛先 (sid:<session_id> / repo:<path>)。handed でなければ無い
   handed_to?: string
+  // メモの件に着手したセッションの ID (park take)。open のメモだけが持ち、status を書き換えると消える
+  taken_by?: string
 }
 
 // メモを置いたときのセッションと、そのとき進行中だったタスク
@@ -433,8 +447,17 @@ export type ParkingCard = {
   detail?: string
   files?: string[]
   default_taken?: string
+  // メモの件に着手した、生きているセッション。終了したセッションの着手は載せない
+  taken_by?: ParkingTaker
   // 置いたセッションの新しい順
   sources: ParkingSource[]
+}
+
+// メモの件に着手したセッション
+export type ParkingTaker = {
+  session_id: string
+  // 表示名
+  session: string
 }
 
 // 渡したメモ 1 つと、その宛先

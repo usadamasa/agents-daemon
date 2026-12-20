@@ -1,12 +1,35 @@
 package daemonstate
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
+
+// VisibleSessions は、動いている daemon の status.json に pane のあるセッションを返す。daemon が動いていないか、まだ
+// status.json を書いていなければ理由を返す。rex の外のセッションと claude -p は生きていても載らない。
+func VisibleSessions(fsys statefs.FS, p apppath.Paths) (map[string]bool, error) {
+	pid, snap, err := Running(fsys, p)
+	if err != nil {
+		return nil, err
+	}
+	if pid == 0 {
+		return nil, errors.New("daemon が動いていないので、どのセッションが生きているか分からない")
+	}
+	if snap == nil {
+		return nil, fmt.Errorf("daemon (pid %d) がまだ status.json を書いていないので、どのセッションが生きているか分からない", pid)
+	}
+	visible := make(map[string]bool, len(snap.Panes))
+	for _, pane := range snap.Panes {
+		if pane.SessionID != "" {
+			visible[pane.SessionID] = true
+		}
+	}
+	return visible, nil
+}
 
 // SessionExited は、動いている daemon が after より後に書いた status.json にセッションの pane が無いことを確かめる。
 // 依存図の pane の「パーキングへ移す」(parking.Adopt) の前提で、生きているセッションのタスクの記録を消さないためのもの

@@ -1746,6 +1746,30 @@ test("メモの単体ビュー: 見出しは repo だけで、置いた出どこ
   }
 });
 
+test("生きているセッションが着手したメモは Task / Issue を押せず、誰が着手したかと外し方を出す。Discard は押せる", async () => {
+  const made = JSON.parse(fixtureDeps);
+  made.repos[0].memos.find((m) => m.id === "memo-1").taken_by = { session_id: "sid-beta", session: "beta" };
+  try {
+    // 渡す先を選んでいる間に着手されたら、宛先の欄も閉じる。
+    q('.mrow[data-memo="memo-1"]').click();
+    [...q("#pop").querySelectorAll(".acts .act")].find((b) => b.textContent === "Task").click();
+    assert.notEqual(q("#pop .picker"), null);
+    await loadDeps(JSON.stringify(made));
+
+    const pop = q("#pop");
+    assert.deepEqual([...pop.querySelectorAll(".acts .act")].map((b) => [b.textContent, b.disabled]), [["Task", true], ["Issue", true], ["Discard", false]]);
+    assert.equal(pop.querySelector(".picker"), null);
+    assert.deepEqual([...pop.querySelectorAll(".head .chips .chip")].map((c) => c.textContent), ["open", "fixing: beta"]);
+    const note = pop.querySelector(".taken").textContent;
+    assert.match(note, /^beta is fixing this memo/);
+    assert.match(note, /"id":"memo-1","status":"open".*park set/);
+    await snapshot("graph-popup-memo-taken");
+  } finally {
+    await loadDeps(fixtureDeps);
+    escape();
+  }
+});
+
 // popGroups は単体ビューのグループを見出し → 行の字の並びで返す。
 function popGroups() {
   return new Map([...document.querySelectorAll("#pop .grp")].map((g) => [g.querySelector(".gh .ph").textContent, [...g.querySelectorAll(".lk button")].map((b) => b.textContent)]));

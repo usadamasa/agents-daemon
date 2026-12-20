@@ -213,6 +213,29 @@ func TestBuild_memos(t *testing.T) {
 	}
 }
 
+// 着手したセッションは生きているときだけメモに添える。終了したセッションの着手は取り直せるので、渡すのを止める印にしない。
+func TestBuild_takenBy(t *testing.T) {
+	const main = "/src/home/agents-daemon"
+	memo := func(id, by string) parking.Item {
+		return parking.Item{ID: id, Repo: main, Status: parking.StatusOpen, Title: id, TakenBy: by, Sources: []parking.Source{{SessionID: "P", CWD: main, At: t0}}}
+	}
+	d := build(input{
+		PID:          42,
+		Snapshot:     snapshot(daemonstate.PaneStatus{PaneID: "p1", SessionID: "A", CWD: main, AgentStatus: "working"}),
+		Parking:      []parking.Item{memo("m-live", "A"), memo("m-exited", "gone"), memo("m-free", "")},
+		Locate:       places(map[string]gitrepo.Place{main: {Repo: main, Branch: "main"}}),
+		SessionNames: map[string]string{"A": "alpha"},
+	})
+	got := map[string]*protocol.ParkingTaker{}
+	for _, m := range d.Repos[0].Memos {
+		got[m.ID] = m.TakenBy
+	}
+	want := map[string]*protocol.ParkingTaker{"m-live": {SessionID: "A", Session: "alpha"}, "m-exited": nil, "m-free": nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("taken_by = %+v, want %+v", got, want)
+	}
+}
+
 // 渡したメモは handed に並び、宛先を図の中で解く。sid: はセッションのノード、無ければそのセッションのタスクのノード
 // (進行中を先に)、どちらも無ければ node を持たない。repo: は worktree のパスでも main worktree の repo の鍵に解く。
 // 並びは最後に置いた時刻の新しい順で、repo の memos (open だけ) には入らない。

@@ -80,6 +80,9 @@ const (
 	StaleAfter = 30 * 24 * time.Hour
 )
 
+// errNoDir は置き場所の無い (ゼロ値の) Store への書き込み。
+var errNoDir = errors.New("parking の置き場所が無い")
+
 // lockFile は parking/ で add と Set を直列にするロック。まとめる判定と書き込みの間に
 // 別の park add が割り込んで同じメモが 2 つできるのを防ぐ。
 const lockFile = ".lock"
@@ -169,9 +172,15 @@ func (s Store) add(repo string, e Entry, origin string, src Source) (Added, erro
 // handed へは from に依らず open からだけ移す (渡した後のメモを別の宛先へ渡し直さない)。
 // to は宛先で、handed にするときは要り、それ以外では渡さない。宛先は status と同じ書き込みで書き、handed でなくなれば
 // 空にする (別の書き込みにすると宛先の無い handed が見える。models/handoff の HandedHasDestination)。
+// 着手 (taken_by) は見ずに消す。着手を見るのは SetUnlessTaken。
 func (s Store) Set(id, status, from, to string) (Item, string, error) {
+	return s.set(id, status, from, to, func(Item) error { return nil })
+}
+
+// set は Set の書き換えを、ロックの中で読んだメモが allow を通るときだけ行う。
+func (s Store) set(id, status, from, to string, allow func(Item) error) (Item, string, error) {
 	if s.Dir == "" {
-		return Item{}, "", errors.New("parking の置き場所が無い")
+		return Item{}, "", errNoDir
 	}
 	if err := validStatus(status); err != nil {
 		return Item{}, "", err
@@ -184,25 +193,19 @@ func (s Store) Set(id, status, from, to string) (Item, string, error) {
 	if err := validDestination(status, to); err != nil {
 		return Item{}, "", err
 	}
-	if !statefile.ValidSessionID(id) {
-		return Item{}, "", fmt.Errorf("id %q はファイル名に使えない", id)
-	}
-	var item Item
 	var before string
-	err := s.locked(func(dir string) error {
-		var ok bool
-		item, ok = s.readItem(filepath.Join(dir, id+".json"))
-		if !ok {
-			return fmt.Errorf("メモ %s が無い", id)
-		}
+	item, err := s.change(id, func(item *Item) error {
 		if from != "" && item.Status != from {
 			return fmt.Errorf("メモ %s の status は %s (期待 %s) なので書き換えない", id, item.Status, from)
 		}
 		if status == StatusHanded && item.Status != StatusOpen {
 			return fmt.Errorf("メモ %s の status は %s なので渡さない (渡せるのは open のメモだけ)", id, item.Status)
 		}
-		before, item.Status, item.HandedTo = item.Status, status, to
-		return s.write(dir, item)
+		if err := allow(*item); err != nil {
+			return err
+		}
+		before, item.Status, item.HandedTo, item.TakenBy = item.Status, status, to, ""
+		return nil
 	})
 	return item, before, err
 }
@@ -212,22 +215,10 @@ func (s Store) Set(id, status, from, to string) (Item, string, error) {
 // 前提はまだ残りうるので書き換えない。open だけを書き換えるので、アプリの「捨てる」と同じ遷移になる (models/handoff の
 // Discard)。
 func (s Store) Withdraw(id, sessionID string) (Item, error) {
-	if s.Dir == "" {
-		return Item{}, errors.New("parking の置き場所が無い")
-	}
-	if !statefile.ValidSessionID(id) {
-		return Item{}, fmt.Errorf("id %q はファイル名に使えない", id)
-	}
 	if sessionID == "" {
 		return Item{}, errors.New("session ID が空")
 	}
-	var item Item
-	err := s.locked(func(dir string) error {
-		var ok bool
-		item, ok = s.readItem(filepath.Join(dir, id+".json"))
-		if !ok {
-			return fmt.Errorf("メモ %s が無い", id)
-		}
+	return s.change(id, func(item *Item) error {
 		switch item.Status {
 		case StatusOpen:
 		case StatusHanded:
@@ -241,10 +232,9 @@ func (s Store) Withdraw(id, sessionID string) (Item, error) {
 				return fmt.Errorf("メモ %s はこのセッションだけが置いたメモではないので取り下げない。依存図のアプリの「捨てる」で捨てる", id)
 			}
 		}
-		item.Status = StatusDiscarded
-		return s.write(dir, item)
+		item.Status, item.TakenBy = StatusDiscarded, ""
+		return nil
 	})
-	return item, err
 }
 
 // DiscardBefore は open のメモのうち、最後に置かれた時刻 (sources の最大の at) が before より前の
@@ -260,7 +250,7 @@ func (s Store) DiscardBefore(before time.Time) ([]Item, error) {
 			if item.Status != StatusOpen || !lastPlacedAt(item).Before(before) {
 				continue
 			}
-			item.Status = StatusDiscarded
+			item.Status, item.TakenBy = StatusDiscarded, ""
 			if err := s.write(dir, item); err != nil {
 				return err
 			}

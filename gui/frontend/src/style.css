@@ -363,6 +363,7 @@ select { font: inherit; color: inherit; }
   font-size: 12px; line-height: 1; white-space: nowrap;
 }
 .act:hover:not(:disabled) { background: var(--row-hover); }
+.act:disabled { opacity: 0.45; }
 .act svg { width: 16px; height: 16px; fill: var(--muted); }
 .act.pri { color: var(--green-ink); font-weight: 600; }
 .act.danger { color: var(--red-ink); }
@@ -373,6 +374,7 @@ select { font: inherit; color: inherit; }
 .acts .gap { flex: 1 0 12px; }
 /* 送達が拒まれた理由。文面の下に出し、文面は残す */
 .pop .refusal { color: var(--red-ink); font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
+.pop .taken { color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 
 /* 動詞を開いた中身 (.picker) と関係の一覧 (.grp)。見出しは小さい太字で、件数は横の印に出す */
 :is(.picker, .grp) { display: flex; flex-direction: column; }

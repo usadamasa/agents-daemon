@@ -8,7 +8,7 @@ import { findJumps, jumpPath } from "./jumps.js";
 import { PR_STAGE, STATE_LABEL, cardHint, cardText, emphasis, kindWord, leadStage, markClass, mentionLabel, mentionLines, toneOf } from "./card.js";
 import { isStale, lastPlacedAt, originMark, stamp } from "./memo.js";
 import { bulkDismissable, canAdopt, canDismiss, canRename, canTell, candidates, isOwnTask, lastSeenAgo, memoDestinations, paneOwner, pathDestination, peerDestinations, spawnDestinations } from "./ops.js";
-import { addBlocker, adopt, askUnlink, discard, discardStale, dismissAll, dismissOne, handOff, handOffTask, instruct, rename, setStatus, showPane, start, toParking, unlink } from "./actions.js";
+import { addBlocker, adopt, askUnlink, discard, discardStale, dismissAll, dismissOne, handOff, handOffTask, instruct, rename, reopenHint, setStatus, showPane, start, toParking, unlink } from "./actions.js";
 import { openTarget, pickFolder } from "./daemon.js";
 import { edgeNoteKind, edgeNoteRepo, mentionUrl, refUrl, segments, textNoteKind, textNoteRepo } from "./links.js";
 import { CONTROLS_BAND, MAX_ZOOM, MIN_ZOOM, centerOffset, clampZoom, fitZoom, overflowCenter, percent, scaledFrame, scrollAfterZoom, stepZoom, topOffset, wheelZoomer } from "./zoom.js";
@@ -872,6 +872,14 @@ function refusalLine() {
   return p;
 }
 
+// takenNote は着手されたメモを渡せない理由と、着手したまま忘れられたときに人が外すコマンド。
+function takenNote(memo, taker) {
+  const p = document.createElement("div");
+  p.className = "taken";
+  p.textContent = `${taker.session} is fixing this memo, so it cannot be handed off. To release it: ${reopenHint(memo.id)}`;
+  return p;
+}
+
 // destinationRows は生きているセッションの宛先の一覧。名前の横に今の作業を薄く出す。無ければその旨を 1 行出す。
 function destinationRows(peers, onPick) {
   const items = peers.map((to) => rowButton({ title: to.session, sub: to.subject, hint: to.session_id, onClick: () => onPick(to) }));
@@ -1200,19 +1208,20 @@ function memoPopup({ memo, repo, handed }) {
   const chips = document.createElement("div");
   chips.className = "chips";
   chips.append(handed ? chip("handed", "guess") : chip("open", "ok"));
+  const taker = handed ? undefined : memo.taken_by;
+  if (taker) chips.append(chip(`fixing: ${taker.session}`, "warn"));
   head.append(ph, title, chips);
   parts.push(head);
 
-  // 動詞。渡す先は生きているセッションか、新しく起こすセッション。渡した後のメモは動詞を持たない。
+  // 動詞。渡す先は生きているセッションか、新しく起こすセッション。渡した後のメモは動詞を持たない。生きているセッションが
+  // 着手したメモは渡せない (バイナリも断る)。渡した先と着手したセッションの 2 つが同じ件を直すため。
   if (!handed) {
-    parts.push(
-      actsBar([
-        actButton("Task", "task", `pri ${on("task")}`.trim(), toggle("task")),
-        actButton("Issue", "issue", on("issue"), toggle("issue")),
-        actButton("Discard", "trash", "danger", () => act(() => discard(memo))),
-      ]),
-    );
-    if (state.picker === "task" || state.picker === "issue") parts.push(memoHandPicker(memo, repo, state.picker));
+    const task = actButton("Task", "task", `pri ${taker ? "" : on("task")}`.trim(), toggle("task"));
+    const issue = actButton("Issue", "issue", taker ? "" : on("issue"), toggle("issue"));
+    if (taker) task.disabled = issue.disabled = true;
+    parts.push(actsBar([task, issue, actButton("Discard", "trash", "danger", () => act(() => discard(memo)))]));
+    if (taker) parts.push(takenNote(memo, taker), refusalLine());
+    else if (state.picker === "task" || state.picker === "issue") parts.push(memoHandPicker(memo, repo, state.picker));
     else if (state.refusal !== "") parts.push(refusalLine());
   }
 

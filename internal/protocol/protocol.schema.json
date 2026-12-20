@@ -31,7 +31,18 @@
         "from": { "type": "string", "enum": ["open", "handed", "discarded"], "description": "今の status がこれのときだけ書き換える。違えば書き換えずにエラーで返す" },
         "to_session": { "type": "string", "description": "handed にするときの宛先のセッションの ID" },
         "to_repo": { "type": "string", "description": "handed にするときの宛先 (新しく起こすセッションの repo の絶対パス)" },
+        "force": { "type": "boolean", "description": "宛先でない生きているセッションが着手したメモ (taken_by) も handed にする。無ければ書き換えずに exit 1 で理由を返す" },
         "session_id": { "type": "string", "description": "操作したセッションの ID (ログに添える)" }
+      }
+    },
+    "ParkTakeRequest": {
+      "description": "park take と park release の stdin。open のメモの件を直す前に、session_id のセッションが着手を取る (take)、直さずに返す (release)。どちらも ParkingItem を出す。着手を取れるのは、動いている daemon の status.json に pane のあるセッションだけで、ほかのセッションが取っていれば、そのセッションの pane が無い (終了した) ときだけ取り直せる。取れなければ書き換えずに exit 1 で理由を返す",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "session_id"],
+      "properties": {
+        "id": { "type": "string", "description": "メモの id" },
+        "session_id": { "type": "string", "description": "着手するセッションの ID" }
       }
     },
     "ParkListRequest": {
@@ -163,6 +174,7 @@
         "to_session": { "type": "string", "description": "宛先のセッションの ID" },
         "to_repo": { "type": "string", "description": "新しく起こすセッションの repo の絶対パス" },
         "note": { "type": "string", "description": "利用者の補足。文面の末尾に足す" },
+        "force": { "type": "boolean", "description": "生きているセッションが着手したメモ (taken_by) も渡す。park set の force と同じ" },
         "session_id": { "type": "string", "description": "操作した主体 (セッションの ID かアプリの固定の名前。ログに添える)" }
       }
     },
@@ -324,7 +336,8 @@
         "origin": { "type": "string", "enum": ["placed", "adopted"], "description": "出自。placed は park の tool で置いたメモ、adopted は終了したセッションの未完了のタスクから移したメモ" },
         "sources": { "type": "array", "items": { "$ref": "#/$defs/ParkingItemSource" } },
         "status": { "type": "string", "enum": ["open", "handed", "discarded"] },
-        "handed_to": { "type": "string", "description": "handed にしたときの宛先 (sid:<session_id> / repo:<path>)。handed でなければ無い" }
+        "handed_to": { "type": "string", "description": "handed にしたときの宛先 (sid:<session_id> / repo:<path>)。handed でなければ無い" },
+        "taken_by": { "type": "string", "description": "メモの件に着手したセッションの ID (park take)。open のメモだけが持ち、status を書き換えると消える" }
       }
     },
     "ParkingItemSource": {
@@ -499,7 +512,18 @@
         "detail": { "type": "string" },
         "files": { "type": "array", "items": { "type": "string" } },
         "default_taken": { "type": "string" },
+        "taken_by": { "$ref": "#/$defs/ParkingTaker", "description": "メモの件に着手した、生きているセッション。終了したセッションの着手は載せない" },
         "sources": { "type": "array", "items": { "$ref": "#/$defs/ParkingSource" }, "description": "置いたセッションの新しい順" }
+      }
+    },
+    "ParkingTaker": {
+      "description": "メモの件に着手したセッション",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session_id", "session"],
+      "properties": {
+        "session_id": { "type": "string" },
+        "session": { "type": "string", "description": "表示名" }
       }
     },
     "HandedMemo": {

@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { DepsRequest, EventLogRequest, ParkAddRequest, ParkListRequest, ParkSetRequest, ParkWithdrawRequest, PeersRequest, TabLabelRequest, WorkGetRequest, WorkSetRequest } from '../types'
+import type { DepsRequest, EventLogRequest, ParkAddRequest, ParkListRequest, ParkSetRequest, ParkTakeRequest, ParkWithdrawRequest, PeersRequest, TabLabelRequest, WorkGetRequest, WorkSetRequest } from '../types'
 
 // daemonBin は hooks/lib/daemon-bin.sh と同じ規則でバイナリの置き場を返す。決められなければ投げる。
 // XDG_CACHE_HOME は絶対パスのときだけ使い、そうでなければ (未設定、空、空白だけ、相対) $HOME/.cache にする。
@@ -25,6 +25,8 @@ export type Requests = {
   'park add': ParkAddRequest
   'park list': ParkListRequest
   'park set': ParkSetRequest
+  'park take': ParkTakeRequest
+  'park release': ParkTakeRequest
   'park withdraw': ParkWithdrawRequest
   peers: PeersRequest
   'tab-label': TabLabelRequest

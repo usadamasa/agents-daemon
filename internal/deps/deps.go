@@ -371,6 +371,9 @@ func (s *subjectPick) offer(c graph.Card) {
 // parkingCard はメモを repo の memos の 1 つにする。sources は新しい順に並べる。
 func parkingCard(m parking.Item, names map[string]string, panes map[string]*daemonstate.PaneStatus) protocol.ParkingCard {
 	c := protocol.ParkingCard{ID: m.ID, Origin: m.Origin, Title: m.Title, Detail: m.Detail, Files: m.Files, DefaultTaken: m.DefaultTaken, Sources: []protocol.ParkingSource{}}
+	if m.TakenBy != "" && panes[m.TakenBy] != nil {
+		c.TakenBy = &protocol.ParkingTaker{SessionID: m.TakenBy, Session: names[m.TakenBy]}
+	}
 	for _, s := range m.Sources {
 		var task string
 		if s.TaskID != "" {

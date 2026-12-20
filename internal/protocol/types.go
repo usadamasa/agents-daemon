@@ -28,8 +28,18 @@ type ParkSetRequest struct {
 	ToSession string `json:"to_session,omitempty"`
 	// handed にするときの宛先 (新しく起こすセッションの repo の絶対パス)。
 	ToRepo string `json:"to_repo,omitempty"`
+	// 宛先でない生きているセッションが着手したメモ (taken_by) も handed にする。無ければ書き換えずに exit 1 で理由を返す。
+	Force bool `json:"force,omitempty"`
 	// 操作したセッションの ID (ログに添える)。
 	SessionID string `json:"session_id,omitempty"`
+}
+
+// ParkTakeRequest は park take と park release の stdin。open のメモの件を直す前に、session_id のセッションが着手を取る (take)、直さずに返す (release)。どちらも ParkingItem を出す。着手を取れるのは、動いている daemon の status.json に pane のあるセッションだけで、ほかのセッションが取っていれば、そのセッションの pane が無い (終了した) ときだけ取り直せる。取れなければ書き換えずに exit 1 で理由を返す。
+type ParkTakeRequest struct {
+	// メモの id。
+	ID string `json:"id"`
+	// 着手するセッションの ID。
+	SessionID string `json:"session_id"`
 }
 
 // ParkListRequest は park list の stdin。絞ったメモを ParkingItemList で出す。
@@ -153,6 +163,8 @@ type ParkHandRequest struct {
 	ToRepo string `json:"to_repo,omitempty"`
 	// 利用者の補足。文面の末尾に足す。
 	Note string `json:"note,omitempty"`
+	// 生きているセッションが着手したメモ (taken_by) も渡す。park set の force と同じ。
+	Force bool `json:"force,omitempty"`
 	// 操作した主体 (セッションの ID かアプリの固定の名前。ログに添える)。
 	SessionID string `json:"session_id,omitempty"`
 }
@@ -298,6 +310,8 @@ type ParkingItem struct {
 	Status  string              `json:"status"`
 	// handed にしたときの宛先 (sid:<session_id> / repo:<path>)。handed でなければ無い。
 	HandedTo string `json:"handed_to,omitempty"`
+	// メモの件に着手したセッションの ID (park take)。open のメモだけが持ち、status を書き換えると消える。
+	TakenBy string `json:"taken_by,omitempty"`
 }
 
 // ParkingItemSource はメモを置いたときのセッションと、そのとき進行中だったタスク。
@@ -433,8 +447,17 @@ type ParkingCard struct {
 	Detail       string   `json:"detail,omitempty"`
 	Files        []string `json:"files,omitempty"`
 	DefaultTaken string   `json:"default_taken,omitempty"`
+	// メモの件に着手した、生きているセッション。終了したセッションの着手は載せない。
+	TakenBy *ParkingTaker `json:"taken_by,omitempty"`
 	// 置いたセッションの新しい順。
 	Sources []ParkingSource `json:"sources"`
+}
+
+// ParkingTaker はメモの件に着手したセッション。
+type ParkingTaker struct {
+	SessionID string `json:"session_id"`
+	// 表示名。
+	Session string `json:"session"`
 }
 
 // HandedMemo は渡したメモ 1 つと、その宛先。

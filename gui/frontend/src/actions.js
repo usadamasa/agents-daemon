@@ -65,8 +65,8 @@ export async function discard(memo, io = defaultIO) {
   return failure === "" ? `Discarded memo "${memo.title}"` : `Could not discard the memo: ${failure}`;
 }
 
-// reopenHint は handed や discarded のメモを人が open に戻すコマンドの形。
-function reopenHint(id) {
+// reopenHint は handed や discarded のメモを人が open に戻すコマンドの形。着手された open のメモに打てば着手が外れる。
+export function reopenHint(id) {
   return `printf '%s' '{"id":"${id}","status":"open"}' | agents-daemon park set`;
 }
 

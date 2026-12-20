@@ -11,6 +11,7 @@
 | `TaskLog.tla` | TaskCreate と TaskList の PostToolUse hook がタスクの記録を書く・同期する |
 | `FileNotice.tla` | ファイルを触った tool の結果に、そのファイルに関係するメモを model 向けに添える。並列の tool の hook、呼び出しごとに `park list` で読んだ写しが update までに古くなること、compact と SessionStart の hook が記録する compact の回数 |
 | `NoticeOverlap.tla` | 1 つの tool の結果に、メモの知らせと同じ repo のセッションの知らせのどちらを添えるか。並列の tool の hook |
+| `MemoFix.tla` | 通知で同じメモを受け取った複数のセッションが、着手を取ってからメモの件を直す。セッションの終了と daemon の見え方、アプリの手渡しと捨てる |
 | `EdgeBind.tla` | daemon が辺の `session:<名前>` の端点をセッション台帳のセッションに結びつける。CLI の `edge add` / `edge rm` と同じ辺のファイルを交錯して書く |
 | `HandoffTyped.tla` | `Handoff.tla` の送信に「文面は入力欄に打ったが Enter を送らなかった」の結果を足し、宛先の利用者が残った文面を送る・消す |
 | `TaskUpdate.tla` | 作成済みのタスクの status、blockedBy、削除を、TaskUpdate と TaskList の hook が順序の決まらない形で書く |
@@ -53,6 +54,13 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | `NoticeOverlapBoth.cfg` | `OneGuide` が破れる (`violated` を期待) | 2 つの hook が別々に添えると重なる。1 つの hook にまとめた根拠 |
 | `NoticeOverlapPeerFirst.cfg` | `MemoNotMissed` が破れる (`violated` を期待) | セッションの知らせを先にすると、次に触るとは限らないファイルのメモが伝わらない。メモを先にした根拠 |
 | `NoticeOverlapDrop.cfg` | `ToldIsShown` が破れる (`violated` を期待) | 両方を選んでから片方を捨てると、捨てた知らせが伝えたことになる |
+| `MemoFix.cfg` | `OneFixer`: メモの件を直しているか直し終えたセッションは高々 1 つ | 直す前に `park take` で着手を取る。ロックの中で status.json とメモを読んでから `taken_by` を書く。アプリは着手されたメモを渡さない |
+| | `NotStuck`: 着手したセッションの終了を daemon が写した後は、ほかのセッションがメモを取れる | 着手したセッションの pane が無ければ取り直せる |
+| `MemoFixNoLease.cfg` | `OneFixer` が破れる (`violated` を期待) | 以前の実装。直し終えてから handed にするので、同じメモを受け取った 2 つのセッションが両方とも直す。着手を取らずに直す model もこの形になる |
+| `MemoFixNoSteal.cfg` | `NotStuck` が破れる (`violated` を期待) | 直し終えずに終了したセッションの着手が残り、誰も直せなくなる |
+| `MemoFixUnseen.cfg` | `OneFixer` が破れる (`violated` を期待) | 生きていても status.json に載らないセッションの着手は、終了したと見なされて取り直される。pane の見えるセッションだけに取らせる根拠 |
+| `MemoFixHand.cfg` | `OneFixer` が破れる (`violated` を期待) | 着手されたメモをアプリから渡すと両方が直す。渡せないようにした根拠で、`force` を付けて渡すとこの形になる |
+| `MemoFixResume.cfg` | `OneFixer` が破れる (`violated` を期待) | 受け入れた限界。着手を取り直された後に、終了したセッションを resume すると続きを直しうる。`fixed` は断られるので、重なったことには気付ける |
 | `EdgeBind.cfg` | `BindOnce`: 結びついた端点は、辺が消されるまで名前や別のセッションに戻らない | `Add`、`Remove`、`Bind` が `edges/.lock` の中で読んでから書く。`edge add` は辺があれば端点を残す |
 | | `NoResurrect`: `edge rm` で消した辺を結びつけの書き込みが作り直さない (辺を無い状態から作るのは `edge add` だけ) | `Bind` はロックの中で、辺があるときだけ書き直す |
 | `EdgeBindRaceAdd.cfg` | `BindOnce` が破れる (`violated` を期待) | ロック無しで `edge add` が読んでから書くと、間に結びついた端点を読んだ値 (名前) に戻す |
@@ -79,6 +87,7 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | ---- | ---- |
 | `AtMostOneDelivery` / `AtMostOneSession` / `HandedWhenDelivered` / `HandedHasDestination` / `OnlyHandedHasDestination` / `DeliveredWhereRecorded` と Claim の排他 | `parking/invariants_test.go` |
 | `LiveTaskKept` / `AdoptLeavesOne` (実物の `daemonstate.SessionExited` で daemon の pid と status.json を読む) | `parking/adopt_invariants_test.go` |
+| `OneFixer` / `NotStuck` | `parking/take_test.go` |
 | `RecordsComplete` | `tasklog/invariants_test.go` |
 | `BindOnce` / `NoResurrect` と、書いたときの参照の組・今の参照の組ごとに辺が 1 本 | `edge/bind_invariants_test.go` |
 
@@ -110,6 +119,8 @@ mod の側 (取る → 送る → 届かなければ戻す、spawn で前景に�
 - `Handoff.tla` は終了したセッションの resume を置かない。`LiveTaskKept` はこの前提の下で成り立つ。resume の直後、
   daemon の次の tick の前は status.json が終了を示したままなので、Adopt が生き返ったセッションのタスクを移しうる
   (`models/work` の `Dismiss.tla`、`WorkDismissStale.cfg`)。
+- `MemoFix.tla` は、model が `memo_acted` の答えに従うとしている。着手した後に生きたまま status.json から消えることは無い
+  ともしている。直さずに忘れたセッションは終了するまで着手を持ち続ける (外すと 2 人目が直し始める)。人は `park set` で外せる。
 - `HandoffTyped.tla` は、打ちかけの文がある宛先へ tell が打たない (`tell` の `typedRemainder`) ことを写す。Enter の送信が
   失敗と返ったのに届いていた場合は、文面が残った場合と同じ結果 (後から届きうる) に含める。`tell` は文面を打ち終えた後の
   失敗のときだけ error と一緒に `PaneID` を返し、`SendText` の失敗では返さない。`parkhand` はこれで打ち終えたかを見分ける。

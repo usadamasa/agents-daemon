@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { STATE_TONE } from "../src/card.js";
+import { DEFAULT_SHARE, MIN_PANE } from "../src/split.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(here, "..", "src");
@@ -1377,6 +1378,101 @@ test("縮小した図: 窓を小さくすると全体表示が 100% より小さ
     resize(HOST);
   }
   assertFitted(view(), HOST);
+});
+
+// withSplit は左の列の高さを MAIN、凡例を LEGEND に固定し、#park の高さを style.css と同じく --park-share から決める DOM で
+// body を走らせる。#graph は残りの高さになる。
+async function withSplit(body) {
+  const MAIN = 800;
+  const LEGEND = 40;
+  const park = q("#park");
+  const share = () => parseFloat(park.style.getPropertyValue("--park-share") || "25%") / 100;
+  const fix = (e, name, get) => Object.defineProperty(e, name, { configurable: true, get });
+  fix(q(".main"), "offsetHeight", () => MAIN);
+  fix(q("#legend"), "offsetHeight", () => LEGEND);
+  fix(park, "offsetHeight", () => share() * MAIN);
+  fix(q("#graph"), "clientHeight", () => MAIN - LEGEND - share() * MAIN);
+  window.dispatchEvent(new Event("resize"));
+  const pointer = (type, clientY) => q("#park-resize").dispatchEvent(new PointerEvent(type, { clientY, button: 0, pointerId: 1, bubbles: true }));
+  try {
+    await body({ pointer, height: () => Math.round(share() * MAIN) });
+  } finally {
+    q("#park-resize")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    for (const e of [q(".main"), q("#legend"), park]) delete e.offsetHeight;
+    resize(HOST);
+  }
+}
+
+test("メモの一覧の境界: 引いた分だけ高さが変わり、依存図を残りの高さへ合わせ直し、離した後は動かない", async () => {
+  await withSplit(async ({ pointer, height }) => {
+    const graph = () => ({ width: HOST.width, height: q("#graph").clientHeight });
+    assert.equal(height(), 200);
+    pointer("pointermove", 300);
+    assert.equal(height(), 200, "押す前の移動では変えない");
+
+    pointer("pointerdown", 480);
+    // 全体表示が下限の拡大率で止まらない高さまで引く。
+    const before = view().label;
+    pointer("pointermove", 260);
+    assert.equal(height(), 420);
+    assertFitted(view(), graph());
+    assert.notEqual(view().label, before);
+    pointer("pointermove", 460);
+    assert.equal(height(), 220);
+    pointer("pointerup", 460);
+    assertFitted(view(), graph());
+    pointer("pointermove", 100);
+    assert.equal(height(), 220);
+
+    // 数秒ごとの読み直しで戻らない。
+    await loadDeps(fixtureDeps);
+    assert.equal(height(), 220);
+    assert.ok(q("#park-resize") !== null);
+  });
+});
+
+// withSplit は --park-share から高さを作るので、style.css が同じ変数と同じ数を使うことは規則で確かめる。
+test("メモの一覧の境界: style.css の高さは --park-share から決まり、既定と下限は split.js と同じ数にする", () => {
+  const rule = (selector) => css.match(new RegExp(`^\\${selector} \\{([^}]*)\\}`, "m"))[1];
+  assert.equal(rule(".park").match(/flex: 0 1 var\(--park-share, (\d+)%\)/)?.[1], String(DEFAULT_SHARE * 100));
+  for (const selector of [".graph", ".park"]) {
+    assert.equal(rule(selector).match(/min-height: (\d+)px/)?.[1], String(MIN_PANE), selector);
+  }
+});
+
+test("メモの一覧の境界: 端まで引いても両方の領域を残し、ダブルクリックで既定の高さに戻す", async () => {
+  await withSplit(async ({ pointer, height }) => {
+    pointer("pointerdown", 480);
+    pointer("pointermove", -1000);
+    assert.equal(height(), 600);
+    pointer("pointermove", 2000);
+    assert.equal(height(), 160);
+    pointer("pointerup", 2000);
+    q("#park-resize").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    assert.equal(height(), 200);
+  });
+});
+
+test("メモの一覧の境界: 変えた高さの割合を、新しいバージョンへの切り替えで渡す", async () => {
+  const byName = window.wails.Call.ByName;
+  let saved;
+  window.wails.Call.ByName = async (name, ...args) => {
+    if (name !== "main.Daemon.Upgrade") return byName(name, ...args);
+    saved = JSON.parse(args[0]);
+    return "";
+  };
+  try {
+    await withSplit(async ({ pointer }) => {
+      pointer("pointerdown", 480);
+      pointer("pointermove", 280);
+      pointer("pointerup", 280);
+      await q("#upgrade").onclick();
+      assert.equal(saved.parkShare, 0.5);
+    });
+  } finally {
+    window.wails.Call.ByName = byName;
+    q("#upgrade").disabled = false;
+  }
 });
 
 test("下限より小さくしないと収まらない図: 下限で止め、上 (根の側) と横の中心を見せる", async () => {

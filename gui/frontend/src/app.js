@@ -13,6 +13,7 @@ import { openTarget, pickFolder } from "./daemon.js";
 import { edgeNoteKind, edgeNoteRepo, mentionUrl, refUrl, segments, textNoteKind, textNoteRepo } from "./links.js";
 import { CONTROLS_BAND, MAX_ZOOM, MIN_ZOOM, centerOffset, clampZoom, fitZoom, overflowCenter, percent, scaledFrame, scrollAfterZoom, stepZoom, topOffset, wheelZoomer } from "./zoom.js";
 import { restore, scrollView, watchUpgrade } from "./restore.js";
+import { DEFAULT_SHARE, parkShare, savedShare } from "./split.js";
 
 // 単体ビューの幅。style.css の .pop と同じ数 (Primer の overlay の small)。
 const POP_W = 320;
@@ -1586,12 +1587,56 @@ document.addEventListener("keydown", (e) => {
 });
 // スクロールと窓の大きさの変化でポップアップの位置を追わせる。
 for (const target of [el("graph"), el("column"), el("park-list")]) target.addEventListener("scroll", () => { if (state.selected !== null) renderPopup(); });
-window.addEventListener("resize", () => {
-  // 枠の折り返しは見える領域の幅で決まるので、描き直す。
-  if (state.data !== null) renderGraph();
+// refit は描いてある図を、見える領域の今の大きさへ合わせ直す。
+function refit() {
   if (fitOn) fitAll(false);
   else applyZoom();
   if (state.selected !== null) renderPopup();
+}
+
+// relayout は見える領域の大きさで決まる枠の折り返しから描き直す。
+function relayout() {
+  if (state.data !== null) renderGraph();
+  refit();
+}
+window.addEventListener("resize", relayout);
+
+// ---- メモの一覧の高さ ----
+
+let share = DEFAULT_SHARE;
+
+function setShare(next) {
+  share = next;
+  el("park").style.setProperty("--park-share", `${share * 100}%`);
+}
+
+// drag は境界を引いている間だけ、押したときのポインタの位置と一覧の高さを持つ。配置の計算は重いので、引いている間は
+// 拡大率だけを合わせ、離したときに描き直す。
+let drag = null;
+const splitter = el("park-resize");
+splitter.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  splitter.setPointerCapture(e.pointerId);
+  splitter.classList.add("on");
+  drag = { y: e.clientY, height: el("park").offsetHeight };
+});
+splitter.addEventListener("pointermove", (e) => {
+  if (drag === null) return;
+  const main = el("park").parentElement.offsetHeight;
+  setShare(parkShare(drag.height + drag.y - e.clientY, main, el("legend").offsetHeight));
+  refit();
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  splitter.addEventListener(type, () => {
+    if (drag === null) return;
+    drag = null;
+    splitter.classList.remove("on");
+    relayout();
+  });
+}
+splitter.addEventListener("dblclick", () => {
+  setShare(DEFAULT_SHARE);
+  relayout();
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) fetchDeps();
@@ -1614,6 +1659,7 @@ const views = {
   // fitAll を graphScroll より前に置く。
   fitAll: { get: () => fitOn, set: (v) => { fitOn = v === true; renderZoom(); } },
   graphScroll: { get: graphScroll.get, set: (v) => { if (!fitOn) graphScroll.set(v); } },
+  parkShare: { get: () => share, set: (v) => setShare(savedShare(v)) },
   columnScroll: scrollView(el("column")),
   parkScroll: scrollView(el("park-list")),
 };

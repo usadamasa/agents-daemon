@@ -41,11 +41,11 @@
 | `harvest` | `NoLostRecord` | `HarvestLocked.cfg` | test | `record/invariants_test.go` の `TestWrite_並行のWriteでrecordを失わない` |
 | `logrotate` | `NoLostLine` | `LogRotateExcl.cfg` | test | `applog/invariants_test.go` の `TestLogger_日付の境目で並行に書いても行を失わない` |
 | `logrotate` | `RotatedKept` | `LogRotateExcl.cfg` | test | `applog/invariants_test.go` の `TestLogger_日付の境目で並行に書いても行を失わない` (前日の行が残ることを見る) |
-| `noterepo` | `MatchedNoteLinks` | `NoteRepo.cfg` | test | `links.test.js` の `edgeNoteRepo: 番号の合う before の参照の repo で補う。after が別 repo でも (RefNoteResolves、#551)` と `edgeNoteRepo: 両端の参照が同じ番号で別 repo なら決めない (NoWrongLink)` |
-| `noterepo` | `NoWrongLink` | `NoteRepo.cfg` | test | `links.test.js` の `edgeNoteRepo: 両端の参照が同じ番号で別 repo なら決めない (NoWrongLink)` |
-| `noterepo` | `NoWrongUnmatchedLink` | `NoteRepo.cfg` | test | `links.test.js` の `edgeNoteRepo: 番号の合う参照が無ければ、辺が触れる repo が 1 つのときだけ補う (NoWrongUnmatchedLink)` |
-| `noterepo` | `RefNoteResolves` | `NoteRepo.cfg` | test | `links.test.js` の `edgeNoteRepo: 番号の合う before の参照の repo で補う。after が別 repo でも (RefNoteResolves、#551)` と `edgeNoteRepo: 番号の合う after の参照の repo で補う。before が別 repo でも (RefNoteResolves)` |
-| `noterepo` | `SameRepoStable` | `NoteRepo.cfg` | test | `links.test.js` の `edgeNoteRepo: 両端と参照が同じ repo の session → pr は、番号に依らずその repo (SameRepoStable)` |
+| `noterepo` | `MatchedNoteLinks` | `NoteRepo.cfg` | generated | `links.model.test.js` の `edgeNoteRepo: モデルの答えどおりに補う`、`mention/model_test.go` の `TestInNote_モデルの答えどおりに補う` |
+| `noterepo` | `NoWrongLink` | `NoteRepo.cfg` | generated | `links.model.test.js` の `edgeNoteRepo: モデルの答えどおりに補う`、`mention/model_test.go` の `TestInNote_モデルの答えどおりに補う` |
+| `noterepo` | `NoWrongUnmatchedLink` | `NoteRepo.cfg` | generated | `links.model.test.js` の `edgeNoteRepo: モデルの答えどおりに補う`、`mention/model_test.go` の `TestInNote_モデルの答えどおりに補う` |
+| `noterepo` | `RefNoteResolves` | `NoteRepo.cfg` | generated | `links.model.test.js` の `edgeNoteRepo: モデルの答えどおりに補う`、`mention/model_test.go` の `TestInNote_モデルの答えどおりに補う` |
+| `noterepo` | `SameRepoStable` | `NoteRepo.cfg` | generated | `links.model.test.js` の `edgeNoteRepo: モデルの答えどおりに補う`、`mention/model_test.go` の `TestInNote_モデルの答えどおりに補う` |
 | `prlink` | `AnchoredRepo` | `PRRepoKey.cfg` | test | `worklog/worklog_test.go` の `TestIngest_cwdのrepoの鍵を残しworktreeが消えても上書きしない` と `TestIngest_無くなったcwdからはrepoの鍵を求め直さない`、`refpoll/sessions_test.go` の `TestWorkSessionsIssuers_worktreeが消えても本来のrepoの鍵で導く` |
 | `prlink` | `EventuallyAnchored` | `PRLinkRecord.cfg` | test | `refpoll/refpoll_test.go` の `TestRefresh_PRからPRのbranchのセッションへ辺を導く` |
 | `prlink` | `EventuallyIssuer` | `PRAuthor.cfg` | test | `refpoll/refpoll_test.go` の `TestRefresh_PRを出した記録のセッションへ導く` |

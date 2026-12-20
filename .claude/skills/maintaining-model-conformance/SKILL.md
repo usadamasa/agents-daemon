@@ -18,6 +18,7 @@ description: models/ の TLA+ の性質を足す・消す・改名するとき�
 | いつも skip するテスト | 対応表の行を消し、todo に skip の理由を書く |
 | `実装` と `モデル` の状態が並ぶ、`モデルのどの順でも起きない` | 「モデルの答えとの違いを読む」 |
 | `モデルの書き出しを読めない`、`答えが 2 つある` | 「モデルからテストを作る」の 1 |
+| `Gen.json がモデルと違う` | モデルの変更が意図したものなら `go run ./tools/conformance cases` を実行し、JS のテストを実行し直す |
 | `tlc が無い` | devShell の中で実行し直す |
 
 ## 性質の行を足す
@@ -57,6 +58,8 @@ skip し、性質を todo に移して、PR の本文に書く。
 [model_test.go](../../../internal/worklog/model_test.go)。外の状態 (rex、process) を含むモデルは、重なりを決まった列にする
 手段が無ければ始めずに、todo のままにすることを依頼元へ返す。
 
+モデルが初期状態に入力を並べるだけで遷移しないなら、「状態を持たない決め方からテストを作る」に従う。
+
 1. **`<Module>Gen.tla`**: 元のモデルの動作を呼び、実装が行う操作だけを `step` で書き出す。何も変えない操作 (断られる操作) も
    書き出す。どちらが先に動いてもよい操作 2 つは `pair` で書き出す。書き出す状態には、操作の結果を決める欄を全部入れる。
    足りないと `答えが 2 つある` で落ちる。
@@ -71,6 +74,21 @@ skip し、性質を todo に移して、PR の本文に書く。
 
 性質が守る重なりがモデルに無いときは、先にモデルへ足す。守れていない形の cfg を `violated` で置き、性質がその形を
 落とすことを示す。
+
+### 状態を持たない決め方からテストを作る
+
+手本は [NoteRepoGen.tla](../../../models/noterepo/NoteRepoGen.tla)、[NoteRepoGen.cfg](../../../models/noterepo/NoteRepoGen.cfg)、
+[model_test.go](../../../internal/mention/model_test.go)、
+[links.model.test.js](../../../gui/frontend/test/links.model.test.js)。
+
+1. 同じ決め方の実装を全部探す (Go と JS の両方にあることがある)。見つけた実装はどれも同じ表で動かす。
+2. `<Module>Gen.tla` で `case;<入力>;<答え>` を書き出す。入力は入れ子にせず、欄の名前を全部変える (`beforeKind` と `afterKind`)。
+   実装が受けない変数は入れない。
+3. Go の実装は `modeltest.GenerateCases` の答えと比べる。
+4. JS の実装は `<Module>Gen.json` を読む。[main.go](../../../tools/conformance/main.go) の `caseTables` に足して
+   `go run ./tools/conformance cases` で作り、表が今のモデルと同じことを 3 の Go のテストで確かめる。
+5. `violated` の cfg と同じ誤った決め方を、Go と JS の両方で落とすことをテストに残す。
+6. 対応表の行の方法を `generated` に変え、動かした実装のテストを全部挙げる。モデルに無い入力を見る手書きのテストは残す。
 
 ## APPENDIX: なぜ本文を読むか
 

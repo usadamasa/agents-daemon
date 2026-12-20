@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.1220.2](https://github.com/usadamasa/agents-daemon/compare/2026.1220.1...2026.1220.2) - 2026-12-20
+
+### Refactoring
+- 依存図から longest chain を消し、緑を「動いている」だけの色にする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/855
+- パーキングロットのメモを 1 種類にし、作業の終わりに置いたメモへ気付けるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/856
+- 利用上限からの再開を Claude Code 本体に任せ、daemon の自動再開を消す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/858
+
 ## [2026.1220.1](https://github.com/usadamasa/agents-daemon/compare/2026.1220.0...2026.1220.1) - 2026-12-20
 
 ### Features

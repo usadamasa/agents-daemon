@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026.1220.0](https://github.com/usadamasa/agents-daemon/compare/2026.1214.0...2026.1220.0) - 2026-12-20
+
+### Features
+- 依存図をウィンドウの縦横比に合わせて折り返し、横長の図を大きく見せる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/842
+- 依存図で線の集まるカードを縦に積み、横長の図を大きく見せる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/843
+### Documentation
+- skill の太字と「必ず」を平叙文にし、dream のトリガー条件の節を外す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/841
+### Dependencies
+- Bump nixpkgs from `c555305` to `39b5f66` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/839
+
 ## [2026.1214.0](https://github.com/usadamasa/agents-daemon/compare/2026.1205.0...2026.1214.0) - 2026-12-14
 
 ### Features

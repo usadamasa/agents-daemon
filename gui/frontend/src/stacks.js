@@ -1,10 +1,9 @@
 // 同じノードだけを待たせているノードを縦の列に積む組を決める。列から行き先へは線を 1 本だけ描くので、1 本の線が列の
-// どのノードにも当てはまるよう、行き先、枠、段、線の見た目の全部が同じノードだけを組にする。
+// どのノードにも当てはまるよう、行き先、枠、段、辺の種類の全部が同じノードだけを組にする。
 import { ENDED } from "./column.js";
 
 // fanGroups は積めるノードの組を、ノードの key と辺の並び ([{ key, link }]) で返す。積めるのは、入ってくる辺が無く、
-// 段が下へ進む辺を 1 本だけ出すノード。link の lane は呼び手が付ける線の見た目の区別 (最長の鎖)。組の中は終わったものを
-// 先に並べ、終わっていないものを列の下 (行き先の近く) に置く。
+// 段が下へ進む辺を 1 本だけ出すノード。組の中は終わったものを先に並べ、終わっていないものを列の下 (行き先の近く) に置く。
 export function fanGroups(tree, links, depth) {
   const nodes = new Map(tree.nodes.map((n) => [n.key, n]));
   const used = links.filter((l) => nodes.has(l.before) && nodes.has(l.after));
@@ -16,7 +15,7 @@ export function fanGroups(tree, links, depth) {
     const [link, ...others] = outs.get(key) ?? [];
     const level = depth.get(key) ?? 0;
     if (link === undefined || others.length > 0 || fed.has(key) || (depth.get(link.after) ?? 0) <= level) continue;
-    const id = JSON.stringify([link.after, tree.parentOf.get(key) ?? "", level, link.kind ?? "", link.lane ?? ""]);
+    const id = JSON.stringify([link.after, tree.parentOf.get(key) ?? "", level, link.kind ?? ""]);
     groups.set(id, [...(groups.get(id) ?? []), { key, link }]);
   }
   const ended = (m) => (ENDED.has(nodes.get(m.key).state) ? 0 : 1);

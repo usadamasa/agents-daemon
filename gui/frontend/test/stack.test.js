@@ -37,8 +37,6 @@ test("種類の違う辺を持つノードは、同じ列に積まない", () =>
   const { stacks, edges } = scene(tree, links, depth, VIEW);
   assert.ok(stacks.length > 0 && stacks.every((st) => !st.keys.includes("f0")));
   assert.equal(edges.find((e) => e.before === "f0").kind, "edge");
-  const laned = links.map((l) => ({ ...l, lane: l.before === "f3" ? "chain" : "" }));
-  assert.ok(scene(tree, laned, depth, VIEW).stacks.every((st) => !st.keys.includes("f3")));
 });
 
 test("完了していないノードは、積んだ列の行き先に近い下へ寄せる", () => {

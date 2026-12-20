@@ -43,7 +43,7 @@ function deps(nodes: unknown[], links: unknown[] = []) {
     stale_memo_days: 30,
     repos: [],
     recent_repos: [],
-    graph: { nodes, links, longest_chain: [], folded: { keys: [], links: [] } },
+    graph: { nodes, links, folded: { keys: [], links: [] } },
   }
 }
 

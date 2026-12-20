@@ -452,11 +452,9 @@ type ParkingSource struct {
 // DepsGraph はタスクの依存の DAG。
 type DepsGraph struct {
 	// 下流の多い順 (同じなら key の順)。
-	Nodes []GraphNode `json:"nodes"`
-	Links []GraphLink `json:"links"`
-	// 下流の最も多い止まっているノードから、下流をたどった最長の鎖の key。
-	LongestChain []string    `json:"longest_chain"`
-	Folded       FoldedGraph `json:"folded"`
+	Nodes  []GraphNode `json:"nodes"`
+	Links  []GraphLink `json:"links"`
+	Folded FoldedGraph `json:"folded"`
 	// 依存の無いノードを図の領域のセッションの枠と右の列に並べる順 (全ノードの key)。手当てが要るもの、作業中、返事待ち、未着手、外部の参照、完了、終了の段で、同じ段は最後に動いた時刻の新しい順。
 	ColumnOrder []string `json:"column_order"`
 }

@@ -1257,7 +1257,6 @@ export const definitions = {
     "required": [
       "nodes",
       "links",
-      "longest_chain",
       "folded",
       "column_order"
     ],
@@ -1274,13 +1273,6 @@ export const definitions = {
         "items": {
           "$ref": "#/$defs/GraphLink"
         }
-      },
-      "longest_chain": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "下流の最も多い止まっているノードから、下流をたどった最長の鎖の key"
       },
       "folded": {
         "$ref": "#/$defs/FoldedGraph"

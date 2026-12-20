@@ -29,9 +29,6 @@ func write(w io.Writer, rep Report) {
 	_, _ = fmt.Fprintf(w, "\n-- %s の前提 (自分の block に打つ固定の呼び出しの応答の形) --\n", rep.Backend.Kind)
 	writePremises(w, *rep.Premises)
 
-	_, _ = fmt.Fprintln(w, "\n-- statusline state (セッションごとの rate-limits) --")
-	writeRateLimitStates(w, *rep.RateLimits)
-
 	_, _ = fmt.Fprintln(w, "\n-- 設定ファイル --")
 	writeConfigState(w, *rep.Config)
 
@@ -133,54 +130,6 @@ func writePremises(w io.Writer, rep PremisesReport) {
 	}
 }
 
-func writeRateLimitStates(w io.Writer, rep RateLimitsReport) {
-	for _, s := range rep.Sessions {
-		_, _ = fmt.Fprintf(w, "  pane=%s session_id=%s\n", s.PaneID, defaultString(s.SessionID, "(なし)"))
-		writeSessionRateLimitState(w, s)
-	}
-	if len(rep.Sessions) == 0 {
-		_, _ = fmt.Fprintln(w, "  Claude agent の pane が無いため、対応する state もありません")
-	}
-}
-
-// defaultString は s が空のとき fallback を返す。
-func defaultString(s, fallback string) string {
-	if s == "" {
-		return fallback
-	}
-	return s
-}
-
-func writeSessionRateLimitState(w io.Writer, rep SessionRateLimitReport) {
-	if rep.Error != "" {
-		_, _ = fmt.Fprintf(w, "  state ファイルの読み込みに失敗: %s\n", rep.Error)
-		return
-	}
-	st := rep.State
-	if st == nil {
-		_, _ = fmt.Fprintln(w, "  state ファイルはまだありません (statusline 経由の ingest-statusline がまだ rate_limits を受け取っていません)")
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  observed_at: %s (%s 前)\n", st.ObservedAt.Format(time.RFC3339), time.Duration(st.AgeSeconds)*time.Second)
-	writeRateLimitWindow(w, "five_hour", st.FiveHourUsed, st.FiveHourResetsAt)
-	writeRateLimitWindow(w, "seven_day", st.SevenDayUsed, st.SevenDayResetsAt)
-	if st.FiveHourResetsAt == nil && st.SevenDayResetsAt == nil {
-		_, _ = fmt.Fprintln(w, "  有効なウィンドウがありません (resets_at が null)")
-	}
-	if st.SessionIDMismatch != "" {
-		_, _ = fmt.Fprintf(w, "  ⚠ ファイル名と中身の session_id が食い違っています (中身: %s)\n", st.SessionIDMismatch)
-	}
-}
-
-// writeRateLimitWindow は 1 ウィンドウぶんの使用率と解除時刻を書く。state に無いウィンドウは書かない。
-func writeRateLimitWindow(w io.Writer, name string, used *float64, resetsAt *time.Time) {
-	if used == nil || resetsAt == nil {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  %s.used_percentage: %.1f%%\n", name, *used)
-	_, _ = fmt.Fprintf(w, "  %s.resets_at: %s (daemon は読まない。statusline の配線の確認用)\n", name, resetsAt.Format(time.RFC3339))
-}
-
 func writeConfigState(w io.Writer, rep ConfigReport) {
 	if rep.ReadError != "" {
 		_, _ = fmt.Fprintf(w, "  %s の読み込みに失敗: %s\n", rep.Path, rep.ReadError)
@@ -262,7 +211,6 @@ func writePeerMessaging(w io.Writer, rep PeerMessagingReport) {
 func writePaths(w io.Writer, rep PathsReport) {
 	_, _ = fmt.Fprintf(w, "  config:      %s\n", rep.Config)
 	_, _ = fmt.Fprintf(w, "  state dir:   %s\n", rep.StateDir)
-	_, _ = fmt.Fprintf(w, "  rate limits: %s\n", rep.RateLimits)
 	_, _ = fmt.Fprintf(w, "  transcripts: %s\n", rep.Transcripts)
 	_, _ = fmt.Fprintf(w, "  registry:    %s\n", rep.Registry)
 	_, _ = fmt.Fprintf(w, "  pid file:    %s\n", rep.PIDFile)

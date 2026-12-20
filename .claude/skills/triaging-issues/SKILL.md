@@ -16,7 +16,7 @@ description: >-
 
 | area | 含むもの |
 | ---- | ---- |
-| `area: rate-limit` | 利用上限の検知と解除後の再開。`monitor`、`detect`、`ratelimit`、`simulate` |
+| `area: rate-limit` | 利用上限の検知と解除後の再開。`monitor`、`detect`、`simulate` |
 | `area: statusline` | statusline の描画と state file への集約。`statusline`、`sessionstate`、`sessioncontext`、`ingest-statusline` |
 | `area: dream` | 記憶階層の consolidation。`dream` のコマンドと skill、harness からの取り込み候補 |
 | `area: deps-graph` | 依存図と agent-tasks アプリ (`gui/`)、タスクの記録 (`tasklog`、`ingest-task`)、辺 (`edge`)、`deps` |
@@ -41,3 +41,5 @@ description: >-
 - prompt cache の TTL の表示と ack
 - PreModelSwitch
 - domain (私用と業務の境界)
+- Desktop のセッションを rex で開き直す `desktop`
+- 利用上限の記録 (`rate-limits/`)

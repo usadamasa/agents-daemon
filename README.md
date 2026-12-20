@@ -13,7 +13,7 @@ Claude Code のセッションは自分が止まっている間は何もでき�
 | 区分 | 今ある機能 |
 | ---- | ---- |
 | 止まったセッションへの働きかけ | 利用上限 (5 時間ウィンドウと、解除が 24 時間以内の週のウィンドウ) で止まったセッションを、transcript の末尾の entry から見つけて解除時刻に再開させる (`monitor`) |
-| セッションを跨いだ状態の集約 | statusline の stdin から利用上限・context・cost をセッション別の state file に落とし、daemon とコマンドが読む (`sessionstate`、`ratelimit`、`sessioncontext`、`statusline/spend`)。Stop のたびに transcript の要約を集め、記憶の consolidation の材料にする (`dream`) |
+| セッションを跨いだ状態の集約 | statusline の stdin からcontext・cost をセッション別の state file に落とし、daemon とコマンドが読む (`sessionstate`、`sessioncontext`、`statusline/spend`)。Stop のたびに transcript の要約を集め、記憶の consolidation の材料にする (`dream`) |
 | 時間で動く掃除 | ログと state file のうち、保持期間を過ぎたものを消す (`daemon/housekeeping.go`) |
 | 多重化ツールへの操作 | rex の block を列挙し、画面を読み、キーと文面を送る (`rex`) |
 
@@ -70,10 +70,9 @@ plugin が持つもの:
   sandbox の中から rex を叩くときの設定は「利用者の設定」にある。
   確かめた rex と Claude Code のバージョンは、前提を置いた箇所ごとの `rex-premise:` / `cc-premise:` の marker が持つ。
   marker の書き方は AGENTS.md の「Claude Code の挙動を書くときの決めごと」にある。
-- **statusline の配線**: 使用率と解除時刻は statusline の stdin にしか来ない。
+- **statusline の配線**: block と session の対応を、statusline が書く記録から引くので必須になる。
   `statusLine.command` をこの plugin のバイナリの `statusline` に向けるか、自前の statusline から
   `ingest-statusline` へ stdin を渡す 1 行を足す (下の「セットアップ」で行う)。
-  block と session の対応も statusline が書く記録から引くので、必須になる。
 - **Go toolchain**: SessionStart hook が plugin のソースから `go build` でバイナリを建てる。
   hook は Claude Code を起動したシェルの PATH で `go` を探す。無ければ `brew install go` などで入れる。
   初回の build では Go module のダウンロードにネットワークを使う。PATH の `go` が `go.mod` の `go` 行

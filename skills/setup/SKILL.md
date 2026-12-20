@@ -84,24 +84,10 @@ state="${XDG_STATE_HOME:-$HOME/.local/state}/agents-daemon"
 jq -c --argjson now "$(date +%s)" '. + {age_seconds: ($now - .observed_at)}' "$state/context/$sid.json"
 ```
 
-```sh
-sid=$("${CLAUDE_PLUGIN_ROOT}/scripts/get-session-id.sh")
-state="${XDG_STATE_HOME:-$HOME/.local/state}/agents-daemon"
-jq -c . "$state/rate-limits/$sid.json"
-```
-
 | 結果 | 判定 |
 | ---- | ---- |
 | `context/<sid>.json` があり、`age_seconds` が数分以内 | OK |
 | `context/<sid>.json` が無い、または古い | NG。下の「statusline へ足す」へ進む |
-| `rate-limits/<sid>.json` がある | OK |
-| `rate-limits/<sid>.json` が無い | 情報 (下を参照) |
-
-`rate-limits/` は stdin の `rate_limits` に `resets_at` のあるウィンドウ (`five_hour` か `seven_day`) が
-来たときだけ書かれる (出し分けはバイナリの側)。5 時間ウィンドウの無いプラン (Ultra) では `seven_day` だけになる。
-初回の API レスポンス前には来ないし、`rate_limits` が届かない契約 (Enterprise の seat など) ではずっと来ない。
-上限からの自動再開は transcript で判定するので `rate-limits/` の有無で変わらない。無いときは「statusline の使用率の
-表示に `rate_limits` が来ていない」と伝えるに留める。
 
 ### statusline を配線する
 
@@ -137,7 +123,7 @@ cat "$bin/agents-daemon.version"
 "${XDG_CACHE_HOME:-$HOME/.cache}/agents-daemon/bin/agents-daemon" doctor
 ```
 
-pane 一覧、セッションごとの rate-limits の鮮度、config.json の実効値、daemon の稼働、peer messaging の socket を出す。
+pane 一覧、config.json の実効値、daemon の稼働、peer messaging の socket を出す。
 dream の規約の行は「8. dream の規約」で読む。
 `daemon は起動していません` なら、次のセッションの SessionStart で起きる。
 すぐ起こしたいときも、Claude の Bash からは起こさない。Bash が sandbox の中で動く環境では、

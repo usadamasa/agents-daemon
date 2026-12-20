@@ -9,26 +9,14 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
-	"github.com/usadamasa/agents-daemon/internal/statefile"
 	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
 // TestNew_ディレクトリ名が固定されている は protocol の固定。setup skill の確認手順と
 // architecture.md がパスを直に書くので固定する。
 func TestNew_ディレクトリ名が固定されている(t *testing.T) {
-	s := New("/state")
-
-	for _, tt := range []struct {
-		name string
-		got  string
-		want string
-	}{
-		{"RateLimits", s.RateLimits.Dir, "/state/rate-limits"},
-		{"Context", s.Context.Dir, "/state/context"},
-	} {
-		if tt.got != tt.want {
-			t.Errorf("%s = %q, want %q", tt.name, tt.got, tt.want)
-		}
+	if got, want := New("/state").Context.Dir, "/state/context"; got != want {
+		t.Errorf("Context = %q, want %q", got, want)
 	}
 }
 
@@ -42,15 +30,6 @@ func envOf(m map[string]string) func(string) string {
 func clearMultiplexerEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv(rexplace.BlockEnv, "")
-}
-
-func mustPath(t *testing.T, s Store, sessionID string) string {
-	t.Helper()
-	path, err := statefile.SessionPath(s.RateLimits.Dir, sessionID, ".json")
-	if err != nil {
-		t.Fatalf("SessionPath(%q) error = %v", sessionID, err)
-	}
-	return path
 }
 
 func itoa(n int64) string {

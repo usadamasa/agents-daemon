@@ -22,7 +22,7 @@ func Commands() []*cobra.Command {
 // newStatuslineCmd は `agents-daemon statusline` を組み立てる。
 //
 // settings の statusLine.command から描画のたびに呼ばれ、stdin の JSON を受けて描画を stdout に出す。
-// 同じプロセスで ingest-statusline と同じ state file (context/ と rate-limits/) と cost の記録も
+// 同じプロセスで ingest-statusline と同じ state file (context/) と cost の記録も
 // 書くので、描画ごとの fork は 1 つで済む。失敗しても nil を返して exit 0 にするのは statusline が
 // fail-silent でなければならないため (非 0 は status バーを汚す)。理由は stderr に出す。
 // stdout は Claude Code が描く文字なので --json には対応しない。

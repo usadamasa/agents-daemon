@@ -1,7 +1,6 @@
 package sessionstate
 
 import (
-	"errors"
 	"os"
 	"reflect"
 	"strings"
@@ -15,9 +14,9 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
 
-// statusline の stdin を模した入力。実機の形 (rate_limits は初回 API レスポンス後に
-// だけ現れ、ウィンドウの切り替わりでは five_hour が null で届く) をそのまま使う。
+// statusline の stdin を模した入力。
 const (
+	// inputFull は読まない欄 (total_input_tokens、rate_limits) も持つ、実機の形。
 	inputFull = `{
 		"session_id": "sess-1",
 		"context_window": {"total_input_tokens": 126000, "used_percentage": 63.4},
@@ -26,24 +25,16 @@ const (
 			"seven_day": {"used_percentage": 10.2, "resets_at": 1787025600}
 		}
 	}`
-	inputFiveHourNull = `{
-		"session_id": "sess-1",
-		"context_window": {"used_percentage": 70},
-		"rate_limits": {
-			"five_hour": {"used_percentage": null, "resets_at": null},
-			"seven_day": {"used_percentage": 47, "resets_at": 1788235200}
-		}
-	}`
-	inputNoRateLimits = `{"session_id": "sess-1", "context_window": {"used_percentage": 12}}`
+	inputMinimal = `{"session_id": "sess-1", "context_window": {"used_percentage": 12}}`
 )
 
 var ingestNow = time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
 
 func TestIngestStatusline_context(t *testing.T) {
 	clearMultiplexerEnv(t)
-	t.Run("rate_limits が無くても context は書く", func(t *testing.T) {
+	t.Run("context を書く", func(t *testing.T) {
 		s := memStore()
-		if err := s.IngestStatusline([]byte(inputNoRateLimits), ingestNow); err != nil {
+		if err := s.IngestStatusline([]byte(inputMinimal), ingestNow); err != nil {
 			t.Fatalf("IngestStatusline() error = %v", err)
 		}
 
@@ -51,9 +42,6 @@ func TestIngestStatusline_context(t *testing.T) {
 		want := `{"session_id":"sess-1","used_percentage":12,"observed_at":` + itoa(ingestNow.Unix()) + `}` + "\n"
 		if got != want {
 			t.Errorf("context file = %q, want %q", got, want)
-		}
-		if _, err := s.RateLimits.FS.Stat(mustPath(t, s, "sess-1")); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("rate-limits file が書かれている (rate_limits が無いのに): %v", err)
 		}
 	})
 
@@ -105,123 +93,13 @@ func TestIngestStatusline_context(t *testing.T) {
 		if err := s.IngestStatusline([]byte(inputFull), ingestNow); err != nil {
 			t.Fatalf("1 回目 error = %v", err)
 		}
-		if err := s.IngestStatusline([]byte(inputNoRateLimits), ingestNow.Add(5*time.Second)); err != nil {
+		if err := s.IngestStatusline([]byte(inputMinimal), ingestNow.Add(5*time.Second)); err != nil {
 			t.Fatalf("2 回目 error = %v", err)
 		}
 		got := readContextRaw(t, s, "sess-1")
 		want := `{"session_id":"sess-1","used_percentage":12,"observed_at":` + itoa(ingestNow.Unix()+5) + `}` + "\n"
 		if got != want {
 			t.Errorf("context file = %q, want %q", got, want)
-		}
-	})
-}
-
-func TestIngestStatusline_rateLimits(t *testing.T) {
-	t.Run("five_hour.resets_at があれば書き、seven_day も付ける", func(t *testing.T) {
-		s := memStore()
-		if err := s.IngestStatusline([]byte(inputFull), ingestNow); err != nil {
-			t.Fatalf("IngestStatusline() error = %v", err)
-		}
-
-		raw := readFileString(t, s, mustPath(t, s, "sess-1"))
-		want := `{"five_hour":{"used_percentage":15,"resets_at":1786851000},` +
-			`"seven_day":{"used_percentage":10,"resets_at":1787025600},` +
-			`"observed_at":` + itoa(ingestNow.Unix()) + `,"session_id":"sess-1"}` + "\n"
-		if raw != want {
-			t.Errorf("rate-limits file = %q, want %q", raw, want)
-		}
-
-		state, err := s.RateLimits.Load("sess-1")
-		if err != nil {
-			t.Fatalf("RateLimits.Load() error = %v", err)
-		}
-		if !state.HasFiveHour() {
-			t.Fatal("HasFiveHour() = false")
-		}
-		if got, want := state.FiveHourResetsAt, time.Unix(1786851000, 0); !got.Equal(want) {
-			t.Errorf("FiveHourResetsAt = %v, want %v", got, want)
-		}
-		if state.FiveHourUsed != 15 {
-			t.Errorf("FiveHourUsed = %v, want 15 (14.5 を四捨五入)", state.FiveHourUsed)
-		}
-	})
-
-	t.Run("five_hour が null なら書かず、既存ファイルを残す", func(t *testing.T) {
-		// 5 時間ウィンドウの切り替わりで five_hour が null の描画が来る。ここで上書きすると
-		// 直前の resets_at が消え、上限待ちの pane の起床時刻が計算できなくなる。
-		s := memStore()
-		if err := s.IngestStatusline([]byte(inputFull), ingestNow); err != nil {
-			t.Fatalf("1 回目 error = %v", err)
-		}
-		before := readFileString(t, s, mustPath(t, s, "sess-1"))
-
-		if err := s.IngestStatusline([]byte(inputFiveHourNull), ingestNow.Add(time.Minute)); err != nil {
-			t.Fatalf("2 回目 error = %v", err)
-		}
-		if after := readFileString(t, s, mustPath(t, s, "sess-1")); after != before {
-			t.Errorf("rate-limits file が書き換わった:\n before = %q\n after  = %q", before, after)
-		}
-		// context の方は five_hour と無関係に更新される
-		if got := readContextRaw(t, s, "sess-1"); !strings.Contains(got, `"used_percentage":70,`) {
-			t.Errorf("context file = %q, want 2 回目の値 70", got)
-		}
-	})
-
-	t.Run("rate_limits が無ければ書かず、既存ファイルを残す", func(t *testing.T) {
-		s := memStore()
-		writeFile(t, s.RateLimits.FS, mustPath(t, s, "sess-1"), `{"five_hour": {"used_percentage": 1, "resets_at": 1}}`)
-
-		if err := s.IngestStatusline([]byte(inputNoRateLimits), ingestNow); err != nil {
-			t.Fatalf("IngestStatusline() error = %v", err)
-		}
-		if got := readFileString(t, s, mustPath(t, s, "sess-1")); got != `{"five_hour": {"used_percentage": 1, "resets_at": 1}}` {
-			t.Errorf("既存の rate-limits file が書き換わった: %q", got)
-		}
-	})
-
-	t.Run("five_hour が無く seven_day だけなら seven_day だけで書く", func(t *testing.T) {
-		// 5 時間ウィンドウの無いプラン (Ultra) では five_hour のキーごと来ない (#338)
-		s := memStore()
-		input := `{"session_id": "sess-1", "rate_limits": {
-			"seven_day": {"used_percentage": 46.6, "resets_at": 1788235200}}}`
-		if err := s.IngestStatusline([]byte(input), ingestNow); err != nil {
-			t.Fatalf("IngestStatusline() error = %v", err)
-		}
-		raw := readFileString(t, s, mustPath(t, s, "sess-1"))
-		want := `{"seven_day":{"used_percentage":47,"resets_at":1788235200},` +
-			`"observed_at":` + itoa(ingestNow.Unix()) + `,"session_id":"sess-1"}` + "\n"
-		if raw != want {
-			t.Errorf("rate-limits file = %q, want %q", raw, want)
-		}
-	})
-
-	t.Run("five_hour が無く seven_day の resets_at が null なら書かない", func(t *testing.T) {
-		s := memStore()
-		input := `{"session_id": "sess-1", "rate_limits": {
-			"seven_day": {"used_percentage": null, "resets_at": null}}}`
-		if err := s.IngestStatusline([]byte(input), ingestNow); err != nil {
-			t.Fatalf("IngestStatusline() error = %v", err)
-		}
-		if _, err := s.RateLimits.FS.Stat(mustPath(t, s, "sess-1")); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("rate-limits file が書かれている (有効なウィンドウが無いのに): %v", err)
-		}
-	})
-
-	t.Run("seven_day の resets_at が null なら seven_day を付けない", func(t *testing.T) {
-		s := memStore()
-		input := `{"session_id": "sess-1", "rate_limits": {
-			"five_hour": {"used_percentage": null, "resets_at": 1786851000},
-			"seven_day": {"used_percentage": null, "resets_at": null}}}`
-		if err := s.IngestStatusline([]byte(input), ingestNow); err != nil {
-			t.Fatalf("IngestStatusline() error = %v", err)
-		}
-		raw := readFileString(t, s, mustPath(t, s, "sess-1"))
-		if strings.Contains(raw, "seven_day") {
-			t.Errorf("seven_day が書かれている: %q", raw)
-		}
-		// used_percentage だけ null は実機で見ていないが、読み手は null を 0 に読むので 0 で書く
-		if !strings.Contains(raw, `"five_hour":{"used_percentage":0,"resets_at":1786851000}`) {
-			t.Errorf("five_hour = %q, want used_percentage 0", raw)
 		}
 	})
 }
@@ -251,23 +129,13 @@ func TestIngestStatusline_guards(t *testing.T) {
 		assertNoFiles(t, s.Context.FS)
 	})
 
-	t.Run("一時ファイルを残さない (rename で置き換える)", func(t *testing.T) {
+	t.Run("書くのは context の 1 ファイルだけで、一時ファイルを残さない", func(t *testing.T) {
 		s := memStore()
 		if err := s.IngestStatusline([]byte(inputFull), ingestNow); err != nil {
 			t.Fatalf("IngestStatusline() error = %v", err)
 		}
-		for _, dir := range []string{s.Context.Dir, s.RateLimits.Dir} {
-			entries, err := afero.ReadDir(s.Context.FS, dir)
-			if err != nil {
-				t.Fatalf("ReadDir(%s) error = %v", dir, err)
-			}
-			if len(entries) != 1 || entries[0].Name() != "sess-1.json" {
-				names := make([]string, 0, len(entries))
-				for _, e := range entries {
-					names = append(names, e.Name())
-				}
-				t.Errorf("%s の中身 = %v, want [sess-1.json] だけ", dir, names)
-			}
+		if got, want := listFiles(t, s.Context.FS), []string{"/state/context/sess-1.json"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("書いたファイル = %v, want %v", got, want)
 		}
 	})
 }
@@ -293,7 +161,7 @@ func TestIngestStatuslineWithEnv_multiplexer(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := memStore()
-			if err := s.ingestStatuslineWithEnv([]byte(inputNoRateLimits), envOf(tt.env), ingestNow); err != nil {
+			if err := s.ingestStatuslineWithEnv([]byte(inputMinimal), envOf(tt.env), ingestNow); err != nil {
 				t.Fatalf("IngestStatuslineWithEnv() error = %v", err)
 			}
 			if got := readContextRaw(t, s, "sess-1"); got != tt.want {
@@ -307,7 +175,7 @@ func TestIngestStatusline_環境変数からmultiplexerを読む(t *testing.T) {
 	clearMultiplexerEnv(t)
 	t.Setenv(rexplace.BlockEnv, "block:01a1")
 	s := memStore()
-	if err := s.IngestStatusline([]byte(inputNoRateLimits), ingestNow); err != nil {
+	if err := s.IngestStatusline([]byte(inputMinimal), ingestNow); err != nil {
 		t.Fatalf("IngestStatusline() error = %v", err)
 	}
 	got, err := s.Context.ListMultiplexerBlocks(sessioncontext.MultiplexerKindRex)
@@ -325,11 +193,6 @@ func readContextRaw(t *testing.T, s Store, sessionID string) string {
 	if err != nil {
 		t.Fatalf("SessionPath() error = %v", err)
 	}
-	return readFileString(t, s, path)
-}
-
-func readFileString(t *testing.T, s Store, path string) string {
-	t.Helper()
 	data, err := afero.ReadFile(s.Context.FS, path)
 	if err != nil {
 		t.Fatalf("ReadFile(%s) error = %v", path, err)
@@ -337,19 +200,29 @@ func readFileString(t *testing.T, s Store, path string) string {
 	return string(data)
 }
 
-// assertNoFiles は fsys にファイルが 1 つも無いことを確かめる (ディレクトリだけなら許す)。
-func assertNoFiles(t *testing.T, fsys afero.Fs) {
+// listFiles は fsys にあるファイルのパスを並べる (ディレクトリは数えない)。
+func listFiles(t *testing.T, fsys afero.Fs) []string {
 	t.Helper()
+	var files []string
 	err := afero.Walk(fsys, "/", func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 		if !info.IsDir() {
-			t.Errorf("書かれてはいけないファイルがある: %s", path)
+			files = append(files, path)
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("WalkDir() error = %v", err)
+		t.Fatalf("Walk() error = %v", err)
+	}
+	return files
+}
+
+// assertNoFiles は fsys にファイルが 1 つも無いことを確かめる (ディレクトリだけなら許す)。
+func assertNoFiles(t *testing.T, fsys afero.Fs) {
+	t.Helper()
+	if files := listFiles(t, fsys); len(files) != 0 {
+		t.Errorf("書かれてはいけないファイルがある: %v", files)
 	}
 }

@@ -283,9 +283,7 @@ func TestHousekeep(t *testing.T) {
 		contextDir := store.Context.Dir
 		touchAged(t, fsys, applog.RotatedPath(logPath, "2026-08-01"), 20*24*time.Hour, now)
 		touchAged(t, fsys, applog.RotatedPath(logPath, "2026-08-27"), 24*time.Hour, now)
-		touchAged(t, fsys, filepath.Join(store.RateLimits.Dir, "old.json"), 30*time.Hour, now)
-		touchAged(t, fsys, filepath.Join(store.RateLimits.Dir, "fresh.json"), time.Hour, now)
-		// context の保持期間は rate-limits より長い (上限待ちを跨いで block と session の対応を残す)。
+		// context の保持期間は 7 日 (上限待ちを跨いで block と session の対応を残す)。
 		touchAged(t, fsys, filepath.Join(contextDir, "old-session.json"), 8*24*time.Hour, now)
 		touchAged(t, fsys, filepath.Join(contextDir, "fresh-session.json"), 30*time.Hour, now)
 
@@ -396,12 +394,6 @@ func TestHousekeep(t *testing.T) {
 		if _, err := r.fs.Stat(applog.RotatedPath(logPath, "2026-08-27")); err != nil {
 			t.Errorf("1 日前の rotated ログは残るべき: %v", err)
 		}
-		if _, err := r.fs.Stat(filepath.Join(store.RateLimits.Dir, "old.json")); !os.IsNotExist(err) {
-			t.Errorf("30 時間前の state は消えるべき (err=%v)", err)
-		}
-		if _, err := r.fs.Stat(filepath.Join(store.RateLimits.Dir, "fresh.json")); err != nil {
-			t.Errorf("1 時間前の state は残るべき: %v", err)
-		}
 
 		if err := log.Close(); err != nil {
 			t.Fatalf("log.Close: %v", err)
@@ -410,7 +402,7 @@ func TestHousekeep(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ログが読めない: %v", err)
 		}
-		if !strings.Contains(string(data), "rotated ログ 2 件") || !strings.Contains(string(data), "利用上限 state 1 件") || !strings.Contains(string(data), "タスクの記録 1 件") || !strings.Contains(string(data), "パーキング 1 件") || !strings.Contains(string(data), "辺 1 件") || !strings.Contains(string(data), "上限の出来事 1 件") || !strings.Contains(string(data), "セッション台帳 1 件") || !strings.Contains(string(data), "外部の参照 1 件") || !strings.Contains(string(data), "作業の記録 1 件") {
+		if !strings.Contains(string(data), "rotated ログ 2 件") || !strings.Contains(string(data), "context state 1 件") || !strings.Contains(string(data), "タスクの記録 1 件") || !strings.Contains(string(data), "パーキング 1 件") || !strings.Contains(string(data), "辺 1 件") || !strings.Contains(string(data), "上限の出来事 1 件") || !strings.Contains(string(data), "セッション台帳 1 件") || !strings.Contains(string(data), "外部の参照 1 件") || !strings.Contains(string(data), "作業の記録 1 件") {
 			t.Errorf("削除件数のログが無い: %q", data)
 		}
 	})

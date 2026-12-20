@@ -13,41 +13,28 @@ func TestPrune(t *testing.T) {
 		s := memStore()
 		fsys := s.Context.FS
 
-		// 利用上限 state は 24 時間。mktemp の残骸 (statusline が mv の前に殺されると残る)
-		// も同じ規則で消える。
-		fresh := filepath.Join(s.RateLimits.Dir, "fresh.json")
-		stale := filepath.Join(s.RateLimits.Dir, "stale.json")
-		leftover := filepath.Join(s.RateLimits.Dir, ".rate-limits.XXXX")
-		writeFile(t, fsys, fresh, "{}")
-		writeFile(t, fsys, stale, "{}")
-		writeFile(t, fsys, leftover, "{}")
-		ageFile(t, fsys, stale, 25*time.Hour, now)
-		ageFile(t, fsys, leftover, 25*time.Hour, now)
-
-		// context は 7 日。24 時間では消えないことが利用上限との差になる。
+		// context は 7 日。一時ファイルの残骸も同じ規則で消える。
 		keep := filepath.Join(s.Context.Dir, "recent.json")
 		drop := filepath.Join(s.Context.Dir, "old.json")
-		writeFile(t, fsys, keep, "{}")
-		writeFile(t, fsys, drop, "{}")
+		leftover := filepath.Join(s.Context.Dir, ".context.XXXX")
+		for _, path := range []string{keep, drop, leftover} {
+			writeFile(t, fsys, path, "{}")
+		}
 		ageFile(t, fsys, keep, 48*time.Hour, now)
 		ageFile(t, fsys, drop, 8*24*time.Hour, now)
+		ageFile(t, fsys, leftover, 8*24*time.Hour, now)
 
-		rateLimits, contexts, err := s.Prune(now)
+		removed, err := s.Prune(now)
 		if err != nil {
 			t.Fatalf("Prune() error = %v", err)
 		}
-		if rateLimits != 2 {
-			t.Errorf("rateLimits = %d, want 2 (古い state と mktemp の残骸)", rateLimits)
+		if removed != 2 {
+			t.Errorf("Prune() = %d, want 2 (古い state と一時ファイルの残骸)", removed)
 		}
-		if contexts != 1 {
-			t.Errorf("contexts = %d, want 1", contexts)
+		if _, err := fsys.Stat(keep); err != nil {
+			t.Errorf("保持期間内の %s が消えている", filepath.Base(keep))
 		}
-		for _, path := range []string{fresh, keep} {
-			if _, err := fsys.Stat(path); err != nil {
-				t.Errorf("保持期間内の %s が消えている", filepath.Base(path))
-			}
-		}
-		for _, path := range []string{stale, leftover, drop} {
+		for _, path := range []string{drop, leftover} {
 			if _, err := fsys.Stat(path); err == nil {
 				t.Errorf("保持期間を過ぎた %s が残っている", filepath.Base(path))
 			}
@@ -56,14 +43,14 @@ func TestPrune(t *testing.T) {
 
 	t.Run("サブディレクトリは触らない", func(t *testing.T) {
 		s := memStore()
-		fsys := s.RateLimits.FS
-		sub := filepath.Join(s.RateLimits.Dir, "sub")
+		fsys := s.Context.FS
+		sub := filepath.Join(s.Context.Dir, "sub")
 		if err := fsys.MkdirAll(sub, 0o750); err != nil {
 			t.Fatalf("MkdirAll() error = %v", err)
 		}
-		ageFile(t, fsys, sub, 25*time.Hour, now)
+		ageFile(t, fsys, sub, 8*24*time.Hour, now)
 
-		if _, _, err := s.Prune(now); err != nil {
+		if _, err := s.Prune(now); err != nil {
 			t.Fatalf("Prune() error = %v", err)
 		}
 		if _, err := fsys.Stat(sub); err != nil {
@@ -72,17 +59,14 @@ func TestPrune(t *testing.T) {
 	})
 
 	t.Run("ディレクトリが無ければ何もしない", func(t *testing.T) {
-		s := memStore()
-		rateLimits, contexts, err := s.Prune(now)
-		if err != nil || rateLimits != 0 || contexts != 0 {
-			t.Errorf("Prune() = %d, %d, %v, want 0, 0, nil", rateLimits, contexts, err)
+		if removed, err := memStore().Prune(now); err != nil || removed != 0 {
+			t.Errorf("Prune() = %d, %v, want 0, nil", removed, err)
 		}
 	})
 
 	t.Run("ゼロ値の Store は何もしない", func(t *testing.T) {
-		rateLimits, contexts, err := Store{}.Prune(now)
-		if err != nil || rateLimits != 0 || contexts != 0 {
-			t.Errorf("Prune() = %d, %d, %v, want 0, 0, nil", rateLimits, contexts, err)
+		if removed, err := (Store{}).Prune(now); err != nil || removed != 0 {
+			t.Errorf("Prune() = %d, %v, want 0, nil", removed, err)
 		}
 	})
 }

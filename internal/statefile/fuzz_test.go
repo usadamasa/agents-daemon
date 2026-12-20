@@ -9,7 +9,7 @@ import (
 
 func FuzzSessionPath(f *testing.F) {
 	for _, id := range []string{"", "abc", "..", "../x", "a/b", "a\x00b", "session-01A.B_c"} {
-		f.Add("/state/rate-limits", id)
+		f.Add("/state/context", id)
 		f.Add("", id)
 	}
 	f.Fuzz(func(t *testing.T, dir, id string) {

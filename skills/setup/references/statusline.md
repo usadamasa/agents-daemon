@@ -2,8 +2,7 @@
 
 setup skill の 3 段目で `context/<session_id>.json` が無い、または古かったときに読む。
 
-使用率と解除時刻は statusline の stdin にしか来ない。配線は 2 通りあり、どちらも
-取り出しと state file の書き込みはバイナリが持つ。
+配線は 2 通りあり、どちらも state file の書き込みはバイナリが持つ。
 
 | 配線 | 向く人 |
 | ---- | ---- |
@@ -44,7 +43,7 @@ settings.json の `statusLine` を次にする。
 - 呼ぶのは `${XDG_CACHE_HOME:-~/.cache}/agents-daemon/bin/agents-daemon`。SessionStart hook が建てるバイナリで、
   plugin の version をまたいでも置き場が変わらない。plugin の中のパス (`${CLAUDE_PLUGIN_ROOT}/...`) を
   statusline から呼ばせないのは、install 先が version ごとに変わり、更新した日から黙って動かなくなるため。
-- 描画の前に同じプロセスで state file (`context/` `rate-limits/`) を書く。描画ごとの fork は 1 つで済む。
+- 描画の前に同じプロセスで state file (`context/`) を書く。描画ごとの fork は 1 つで済む。
 - バイナリが無いとき (install 直後で SessionStart の build がまだ終わっていない) は command が失敗し、
   その間 statusline は何も出ない。build が終われば次の描画から出る。B は `|| :` で描画を守るので、
   この空白が無い。
@@ -63,8 +62,7 @@ stdin の JSON が `$input` に入っている前提。
 ```
 
 - バイナリが無いときは `|| :` で黙る。次の描画から書かれ始める。
-- `context/` は描画のたびに書き直され、`rate-limits/` は `rate_limits` に `resets_at` のあるウィンドウが来たときだけ書かれる。
-  この出し分けはバイナリの側にあり、statusline は何も判断しない。
+- `context/` は描画のたびに書き直される。
 - 1 回の実行は数 ms。描画ごとに呼んでも表示は遅れない。
 
 ## 足した後

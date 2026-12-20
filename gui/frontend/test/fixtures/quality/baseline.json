@@ -47,6 +47,22 @@
     "area": 929160,
     "aspect": 14
   },
+  "wide": {
+    "overlap": 0,
+    "nodeHits": 0,
+    "crossings": 0,
+    "unrelatedFrames": 0,
+    "slantEntries": 0,
+    "cornerEntries": 2,
+    "isolatedInside": 0,
+    "travel": 3096,
+    "foldbacks": 0,
+    "borderBends": 0,
+    "flats": 6,
+    "bends": 12,
+    "area": 1048144,
+    "aspect": 124
+  },
   "deps": {
     "overlap": 0,
     "nodeHits": 0,

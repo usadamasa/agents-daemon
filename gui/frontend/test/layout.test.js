@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NODE_H, layout, scene } from "../src/layout.js";
-import { crossedTree, farTree } from "./trees.js";
+import { measure } from "../src/quality.js";
+import { crossedTree, farTree, wideTree } from "./trees.js";
 
 // 2 本の線は同じ高さの水平線で重なって交わるので、点列の線分の交差では判定できない。受ける側の左右の順で確かめる。
 for (const lone of [false, true]) {
@@ -99,6 +100,52 @@ test("layout は挟まれていない辺の無い箱を沈めない", () => {
   const { tree, links, depth } = farTree();
   const { pos } = layout(tree, links, depth);
   assert.equal(pos.get("h").y, pos.get("a").y);
+});
+
+const fitted = (s, view) => Math.min(1, view.width / s.width, view.height / (s.height + (view.below ?? 0)));
+
+test("layout は窓に収まらない横長の図で、つながらない区切りを辺のある区切りの下へ折り返し、全体表示の拡大率を上げる", () => {
+  const { tree, links, depth, loners, linkedWindows } = wideTree();
+  const view = { width: 1288, height: 420 };
+  const flat = layout(tree, links, depth);
+  const got = layout(tree, links, depth, view);
+  assert.ok(fitted(got, view) > fitted(flat, view) * 1.5, `${fitted(flat, view)} -> ${fitted(got, view)}`);
+  const bottom = Math.max(...linkedWindows.map((w) => got.boxes.get(w).y + got.boxes.get(w).height / 2));
+  for (const w of loners) assert.ok(got.boxes.get(w).y - got.boxes.get(w).height / 2 >= bottom, w);
+  // 1 行に収まるなら行を増やさない。
+  assert.equal(new Set(loners.map((w) => Math.round(got.boxes.get(w).y))).size, 1);
+});
+
+test("layout は 100% で窓に収まる図のつながらない区切りを折り返さない", () => {
+  const { tree, links, depth } = wideTree();
+  const flat = layout(tree, links, depth);
+  const got = layout(tree, links, depth, { width: 5000, height: 800 });
+  assert.deepEqual([...got.pos].map(([k, p]) => [k, p.x, p.y]), [...flat.pos].map(([k, p]) => [k, p.x, p.y]));
+});
+
+// below は図の下に並ぶ枠の高さ。高さで拡大率が決まる窓では、折り返して高さを増やすと図が小さくなる。
+test("layout は図の下に並ぶ枠の高さも数えて、拡大率が下がる折り返しを選ばない", () => {
+  const { tree, links, depth, loners } = wideTree();
+  const rows = (view) => new Set(["f0", ...loners.map((w) => `n${w.split("\0").at(-1)}`)].map((k) => Math.round(layout(tree, links, depth, view).pos.get(k).y))).size;
+  assert.equal(rows({ width: 4000, height: 600, below: 0 }), 2);
+  assert.equal(rows({ width: 4000, height: 600, below: 400 }), 1);
+});
+
+// つながらない区切りが同じ段から居なくなると、隣の段への辺の中の点が 1 つになり、行き先へ寝たまま入る。
+// dagre の端は箱の横の縁に乗ることがあるので、箱の縁を越えて戻る線になっていないことも確かめる。
+test("scene は折り返した図で、1 つの箱に集まる辺を縦に入れ、点列を下へだけ進める", () => {
+  const { tree, links, depth } = wideTree();
+  const s = scene(tree, links, depth, { width: 1288, height: 420 });
+  assert.equal(measure(s).slantEntries, 0);
+  for (const e of s.edges) e.points.slice(1).forEach((p, i) => assert.ok(p.y > e.points[i].y, `${e.before}>${e.after} ${JSON.stringify(e.points)}`));
+});
+
+// 人の評価で、折り返しの無い farTree は中の点を分けない線が選ばれた。
+test("scene は折り返さない図の辺の点を増やさない", () => {
+  const { tree, links, depth } = farTree();
+  const counts = (s) => s.edges.map((e) => e.points.length);
+  const { g } = layout(tree, links, depth);
+  assert.deepEqual(counts(scene(tree, links, depth, { width: 6000, height: 6000 })), links.map((l) => g.edge(l.before, l.after).points.length));
 });
 
 // scene は描く形状そのもの。待ちの輪の辺も含め、どの辺も端をノードの下辺・上辺に置き、端の隣の点を枠の上下の線に

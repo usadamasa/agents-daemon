@@ -602,6 +602,40 @@ test("線が 1 本も無い図: 窓の大きさに合わせて枠を折り返し
   }
 });
 
+// withLoners は fixture の線のある session へ、辺の無いタスクを 1 つずつ持つ window を n 個足した deps。
+function withLoners(n) {
+  const data = JSON.parse(fixtureDeps);
+  const base = data.graph.nodes.find((m) => m.key === "task:beta/2");
+  for (let i = 1; i <= n; i++) {
+    const key = `task:lone${i}/1`;
+    const rex = { ...base.rex, window_id: `window:lone${i}`, window_label: `lone${i}-tab` };
+    data.graph.nodes.push({ ...base, key, task_id: "1", title: `辺の無いタスク ${i}`, session_id: `sid-lone${i}`, session: `lone${i}`, session_name: `lone${i}`, rex, state: "working", depth: 0, downstream: 0, blocked_by: [], stuck: false });
+    data.graph.folded.nodes.push({ key, depth: 0 });
+  }
+  return data;
+}
+
+test("辺の無い window の多い図: 窓に合わせて線のある箱の下へ折り返し、広い窓では横に並べる", async () => {
+  await loadDeps(JSON.stringify(withLoners(6)));
+  const tops = () => {
+    const byKey = cards("#graph");
+    const lone = [...byKey].filter(([k]) => k.startsWith("task:lone")).map(([, c]) => c.top);
+    const rest = [...byKey].filter(([k]) => /^task:(alpha|beta)/.test(k)).map(([, c]) => c.top);
+    return { lone, rest };
+  };
+  try {
+    const { lone, rest } = tops();
+    assert.equal(lone.length, 6);
+    assert.ok(Math.min(...lone) > Math.max(...rest), JSON.stringify(tops()));
+    await snapshot("graph-loners");
+    resize({ width: 6000, height: 2000 });
+    assert.equal(Math.max(...tops().lone), Math.min(...tops().rest));
+  } finally {
+    resize(HOST);
+    await loadDeps(fixtureDeps);
+  }
+});
+
 test("動いているカードが無い図: 図の領域にその旨を出し、終わったカードは右の列に残す", async () => {
   const data = JSON.parse(fixtureDeps);
   const onlyEnded = (n) => n.key === "sid:gamma";

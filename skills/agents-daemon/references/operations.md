@@ -258,21 +258,10 @@ issue にする。
 
 ## 設定
 
-`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json`。ファイルが無ければ全て既定値。
-不正な値はそのキーだけ既定値に落ちる (タイプミス 1 つで daemon が止まらないようにするため)。知らないキーは無視する。
-時間のキー (秒・分・ミリ秒) は 10 年を超える値も既定値に落ちる。
-デーモンは毎 tick、`tell` は呼ばれるたびに読むので、編集に再起動は要らない。
+daemon と `tell` に設定は無い。`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` は dream だけが読み、
+使うキーは `dream.policy` になる。ほかのキーは無視する。
 
-| キー | 既定 | 意味 |
-| ---- | ---- | ---- |
-| `enabled` | `true` | `false` なら daemon を起動しない |
-| `pollIntervalSeconds` | `5` | 各 pane を見る間隔 |
-| `idleShutdownMinutes` | `30` | Claude pane が 0 のまま続いたら自己終了する |
-| `readLines` | `25` | `tell` が送る前に画面を読む行数 (可視領域の末尾から) |
-| `detectionTailLines` | `15` | `tell` が通知欄の判定に使う末尾行数 |
-| `submitDelayMs` | `400` | `tell` が文面を打ってから Enter を送るまでの待ち |
-
-dream が読む `dream.policy` は、daemon の設定と違って既定値に落ちない。キーが無ければ dream のコマンドは規約なしで動き、
+`dream.policy` が無ければ dream のコマンドは規約なしで動き、
 キーがあるのに規約が読めなければ dream のコマンドがエラーで止まる。dream skill は `skillGuides` が空なら進まない。
 形と挙動は [README の「利用者の設定」](../../../README.md#利用者の設定) にある。
 
@@ -282,10 +271,9 @@ dream が読む `dream.policy` は、daemon の設定と違って既定値に落
   デーモンには届く (実測)。一方、エージェントセッションの Bash ツールがバックグラウンド
   ジョブとして起こしたデーモンへは `operation not permitted` で弾かれる。デーモン側の
   シグナル処理・PID ファイルの後始末・終了ログはいずれも正常なので、落ちているのは
-  送信側だけ。弾かれたら通常のターミナルから実行するか、`idleShutdownMinutes` による
-  自己終了に任せる。
+  送信側だけ。弾かれたら通常のターミナルから実行するか、Claude の pane が
+  30 分間 0 件のときの自己終了に任せる。
 - plugin を有効にしていない環境では動かない。hook が配線されないため、デーモンが起きない。
-  config.json だけ置いても何も起きない。
 - Go が無いとバイナリが建たない。SessionStart hook は `go build` でバイナリを用意する。
   `go` が PATH に無ければ `$STATE/logs/build.log` に ERROR を残し、デーモンは起きない。
   go が古いだけなら toolchain を取りに行く。取得にも失敗したときは「build の失敗から建て直す」。

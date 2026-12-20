@@ -22,7 +22,6 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
 	"github.com/usadamasa/agents-daemon/internal/runtime/backend"
-	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/reaper"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/refpoll"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
@@ -30,6 +29,14 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
+)
+
+const (
+	// pollInterval は tick の間隔。依存図のアプリが数秒おきに読み直すので、それに遅れない長さにする。
+	pollInterval = 5 * time.Second
+	// idleShutdown は Claude の pane が 0 件のまま続いたときに daemon が終わるまでの長さ。セッションを開き直す間は生かし、
+	// 使っていない間は残さない。終わった後は次の SessionStart が起こす。
+	idleShutdown = 30 * time.Minute
 )
 
 // maxConsecutiveTickFailures は PaneList の取得にこの回数だけ連続で
@@ -131,25 +138,17 @@ func newDaemonRuntime(client multiplexerClient, log *applog.Logger, statusPath s
 	}
 }
 
-// tick は 1 回分のポーリングを処理する。設定を毎回読み直すことで、daemon を
-// 再起動せずに設定変更を反映できる (参考実装からの踏襲)。
-// 返り値の cfg は呼び出し元がポーリング間隔の更新に使う。shutdown=true は
-// 呼び出し元がループを終了すべきことを表す。
-func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time) (shutdown bool, cfg config.Config, err error) {
-	cfg, cfgErr := config.LoadFS(r.fs, cfgPath)
-	if cfgErr != nil {
-		r.log.Logf("設定の読み込みでエラー、デフォルト値で継続します: %v", cfgErr)
-	}
-
+// tick は 1 回分のポーリングを処理する。shutdown=true は呼び出し元がループを終了すべきことを表す。
+func (r *daemonRuntime) tick(ctx context.Context, now time.Time) (shutdown bool, err error) {
 	panes, err := r.client.PaneList(ctx)
 	r.listed = err == nil
 	if err != nil {
 		r.consecutiveFailures++
 		if r.consecutiveFailures >= maxConsecutiveTickFailures {
 			r.log.Logf("pane list の取得に %d 回連続で失敗したため daemon を終了します: %v", r.consecutiveFailures, err)
-			return true, cfg, err
+			return true, err
 		}
-		return false, cfg, fmt.Errorf("pane list の取得に失敗 (%d 回連続): %w", r.consecutiveFailures, err)
+		return false, fmt.Errorf("pane list の取得に失敗 (%d 回連続): %w", r.consecutiveFailures, err)
 	}
 	r.consecutiveFailures = 0
 	r.resolveSessionIDs(panes)
@@ -176,15 +175,15 @@ func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time)
 	if len(statusPanes) == 0 {
 		if r.idleSince.IsZero() {
 			r.idleSince = now
-		} else if now.Sub(r.idleSince) >= time.Duration(cfg.IdleShutdownMinutes)*time.Minute {
-			r.log.Logf("Claude pane が %d 分間 0 件のため daemon を終了します", cfg.IdleShutdownMinutes)
-			return true, cfg, nil
+		} else if now.Sub(r.idleSince) >= idleShutdown {
+			r.log.Logf("Claude pane が %d 分間 0 件のため daemon を終了します", int(idleShutdown/time.Minute))
+			return true, nil
 		}
 	} else {
 		r.idleSince = time.Time{}
 	}
 
-	return false, cfg, nil
+	return false, nil
 }
 
 // resolveSessionIDs は statusline の記録 (context/) から session の引けなかった Claude の pane の SessionID を、
@@ -325,7 +324,7 @@ func assembleRuntime(client multiplexerClient, kind string, p apppath.Paths, sto
 // RunForeground は --foreground の本体。SessionStart から detach 起動された
 // 子プロセスも最終的にここへ辿り着く。
 func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
-	// lock は設定や rex を見る前に取る。後に回すと、その間に起きた別の process と 2 つ進む。起こした親 (--ensure、
+	// lock は rex を見る前に取る。後に回すと、その間に起きた別の process と 2 つ進む。起こした親 (--ensure、
 	// 入れ替わり) が継がせた lock があればそれを持つ。
 	// 以降のどこで戻っても、process の終了で OS が lock を解放する。
 	lock, err := daemonstate.AcquireOrInheritLock(daemonstate.LockFile(p))
@@ -333,14 +332,6 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 		return err
 	}
 	defer func() { _ = lock.Close() }()
-
-	cfg, err := config.Load(p.ConfigFile())
-	if err != nil {
-		return fmt.Errorf("設定の読み込みに失敗: %w", err)
-	}
-	if !cfg.Enabled {
-		return fmt.Errorf("%s の enabled が false のため起動しません", p.ConfigFile())
-	}
 
 	store := sessionstate.New(p.StateDir())
 	kind, client, err := connect(ctx, store)
@@ -355,7 +346,7 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 
 	log := applog.NewLogger(p.LogFile(), time.Now)
 	defer func() { _ = log.Close() }()
-	log.Logf("daemon 起動 (pid %d, backend=%s, pollIntervalSeconds=%d)", os.Getpid(), kind, cfg.PollIntervalSeconds)
+	log.Logf("daemon 起動 (pid %d, backend=%s)", os.Getpid(), kind)
 
 	now := time.Now()
 	runtime := assembleRuntime(client, kind, p, store, log, dryRun, now)
@@ -383,8 +374,6 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 		log.Logf("daemon 終了 (pid %d): %s", os.Getpid(), reason)
 	}
 
-	pollInterval := time.Duration(cfg.PollIntervalSeconds) * time.Second
-
 	for {
 		select {
 		case sig := <-sigCh:
@@ -407,11 +396,10 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 			if runtime.housekeepDue(tickNow) {
 				runtime.housekeep(p.LogFile(), tickNow)
 			}
-			shutdown, tickCfg, tickErr := runtime.tick(loopCtx, p.ConfigFile(), tickNow)
+			shutdown, tickErr := runtime.tick(loopCtx, tickNow)
 			if tickErr != nil {
 				log.Logf("tick でエラー: %v", tickErr)
 			}
-			pollInterval = time.Duration(tickCfg.PollIntervalSeconds) * time.Second
 			if shutdown {
 				cleanup("自己終了条件を満たした")
 				return nil

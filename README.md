@@ -102,13 +102,8 @@ install 後に rex の block の中で Claude Code を起動し、`/agents-daemo
 
 ### config.json
 
-`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json`。ファイルが無ければ全て既定値で動く。
-daemon が読むキーは `enabled`、`pollIntervalSeconds`、`idleShutdownMinutes`、`tell` が読むキーは `readLines`、
-`detectionTailLines`、`submitDelayMs`。
-既定値と意味は `skills/agents-daemon/references/operations.md` の「設定」にある。
-daemon は毎 tick 読み直すので、編集は数秒で反映される。
-
-dream が読むキーは `dream.policy` だけ。dream の規約のファイルのパスを配列で並べる。
+`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json`。読むのは dream の `dream.policy` だけで、daemon は読まない。
+`dream.policy` には dream の規約のファイルのパスを配列で並べる。
 
 ```json
 {"dream": {"policy": ["~/notes/dream-policy.json", "~/work/dream-policy.json"]}}

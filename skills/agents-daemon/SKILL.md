@@ -2,14 +2,14 @@
 name: agents-daemon
 description: >-
   agents-daemon plugin (Claude Code のセッションのそばに常駐し、セッションの中からはできないことを背後で担う
-  デーモン) の運用と切り分けに使う。daemon やバイナリが動いていない疑いがある、コマンドや設定キーを確かめたい、
+  デーモン) の運用と切り分けに使う。daemon やバイナリが動いていない疑いがある、コマンドや既知の制約を確かめたい、
   plugin の更新後に daemon を入れ替えたい、といったときに引く。
 ---
 
 # agents-daemon
 
 agents-daemon の運用と切り分けの手引き。役割の区分と「本体ができることは本体に任せる」境界は
-plugin root の `README.md` の「役割」が持つ。コマンド、設定キー、既知の制約は
+plugin root の `README.md` の「役割」が持つ。コマンドと既知の制約は
 [operations.md](references/operations.md) が持つ。
 
 ## 症状から引くところ
@@ -44,4 +44,4 @@ plugin root の `README.md` の「役割」が持つ。コマンド、設定キ�
 
 | ファイル | 中身 |
 | ---- | ---- |
-| [operations.md](references/operations.md) | コマンド、設定キー、既知の制約 |
+| [operations.md](references/operations.md) | コマンド、設定、既知の制約 |

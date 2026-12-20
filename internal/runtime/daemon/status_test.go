@@ -19,7 +19,7 @@ func TestDaemonRuntimeTick_StatusRecordsBackend(t *testing.T) {
 	r, statusPath := newTestRuntime(t, client, now)
 	r.backend = "rex"
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	snap, err := daemonstate.ReadStatusSnapshot(r.fs, statusPath)

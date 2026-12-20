@@ -25,7 +25,7 @@ func TestDaemonRuntimeTick_UnknownReasonLoggedOnce(t *testing.T) {
 	r, statusPath := newTestRuntime(t, client, now)
 
 	for i := range 3 {
-		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now.Add(time.Duration(i)*5*time.Second)); err != nil {
+		if _, err := r.tick(context.Background(), now.Add(time.Duration(i)*5*time.Second)); err != nil {
 			t.Fatalf("tick() #%d error = %v", i+1, err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestDaemonRuntimeTick_LocationReasonLoggedOnce(t *testing.T) {
 	r, statusPath := newTestRuntime(t, client, now)
 
 	for i := range 3 {
-		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now.Add(time.Duration(i)*5*time.Second)); err != nil {
+		if _, err := r.tick(context.Background(), now.Add(time.Duration(i)*5*time.Second)); err != nil {
 			t.Fatalf("tick() #%d error = %v", i+1, err)
 		}
 	}

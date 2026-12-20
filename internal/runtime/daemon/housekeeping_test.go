@@ -47,7 +47,7 @@ func TestHousekeep_keepsWorkOfLiveSession(t *testing.T) {
 	touchAged(t, r.fs, liveFile, 8*24*time.Hour, now)
 	touchAged(t, r.fs, deadFile, 8*24*time.Hour, now)
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	r.housekeep(logPath, now)
@@ -115,7 +115,7 @@ func TestHousekeep_keepsCompletedTasksOfExitedSession(t *testing.T) {
 	work("s-live")
 	exitedWork := work("s-exited")
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	r.housekeep(logPath, now)
@@ -183,7 +183,7 @@ func TestHousekeep_keepsCompletedTaskOfEdgeEndpoint(t *testing.T) {
 		t.Fatalf("Chtimes: %v", err)
 	}
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	r.housekeep(logPath, now)
@@ -245,7 +245,7 @@ func TestHousekeep_keepsTasksAndEdgesOfLiveSession(t *testing.T) {
 	liveTask, deadTask := task("s-live"), task("s-dead")
 	liveEdge, deadEdge := edgeOf("s-live"), edgeOf("s-dead")
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	r.housekeep(logPath, now)
@@ -321,7 +321,7 @@ func TestHousekeep(t *testing.T) {
 		touchAged(t, fsys, workFile, 8*24*time.Hour, now)
 
 		// 掃除は pane を一覧できた tick の後だけ消す。
-		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+		if _, err := r.tick(context.Background(), now); err != nil {
 			t.Fatalf("tick() error = %v", err)
 		}
 		r.housekeep(logPath, now)
@@ -389,7 +389,7 @@ func TestHousekeep(t *testing.T) {
 		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(t.TempDir(), "status.json"), sessionstate.Store{}, now)
 		r.fs = fsys
 
-		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+		if _, err := r.tick(context.Background(), now); err != nil {
 			t.Fatalf("tick() error = %v", err)
 		}
 		r.housekeep(logPath, now)

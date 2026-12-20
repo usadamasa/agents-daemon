@@ -9,15 +9,14 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/apppath"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/runtime/backend"
-	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
 	"github.com/usadamasa/agents-daemon/internal/tell"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
 
-// newTellCmd は `agents-daemon tell` を組み立てる (tell)。送る判定は tell.Runner が持ち、ここは rex の Client、上限の
-// 判定 (transcript の末尾と画面の通知欄。detect は runtime の家族で tell から import できない)、設定の待ち時間を注入する。
+// newTellCmd は `agents-daemon tell` を組み立てる (tell)。送る判定は tell.Runner が持ち、ここは rex の Client と上限の
+// 判定 (transcript の末尾と画面の通知欄。detect は runtime の家族で tell から import できない) を注入する。
 func newTellCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "tell",
@@ -46,11 +45,9 @@ func newTellCmd() *cobra.Command {
 	}
 }
 
-// newTellRunner は rex の Client と、daemon と同じ設定 (読む行数、待ち時間) と判定 (transcript の末尾、画面の通知欄) の
-// tell.Runner を作る。設定が読めなければ既定値で続ける (daemon の tick と同じ)。
+// newTellRunner は rex の Client と、上限の判定 (transcript の末尾、画面の通知欄) の tell.Runner を作る。
 func newTellRunner(paths apppath.Paths) (tell.Runner, error) {
 	contexts := sessioncontext.New(paths.StateDir())
-	cfg, _ := config.Load(paths.ConfigFile())
 	claudeDir, err := apppath.ClaudeConfigDir()
 	if err != nil {
 		return tell.Runner{}, err
@@ -68,12 +65,10 @@ func newTellRunner(paths apppath.Paths) (tell.Runner, error) {
 			return ""
 		},
 		Hint: func(screen string) string {
-			if hint := detect.ClassifyScreen(screen, cfg.DetectionTailLines); hint != detect.HintNone {
+			if hint := detect.ClassifyScreen(screen, detect.NoticeLines); hint != detect.HintNone {
 				return hint.String()
 			}
 			return ""
 		},
-		SubmitDelay: time.Duration(cfg.SubmitDelayMs) * time.Millisecond,
-		ReadLines:   cfg.ReadLines,
 	}, nil
 }

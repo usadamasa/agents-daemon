@@ -50,7 +50,7 @@ kind の無い `blocked` (dialog 一般) で上限の画面が来るかは測っ
 <!-- cc-premise: 2.1.304 limit-screen 起動直後の trust dialog は primary screen、本体の画面は alternate (?1049)。/exit で primary に戻す -->
 
 Claude Code は alternate screen で描くので、Claude の block の `format` は可視の行数で頭打ちになる
-(24 行の block で 24 行)。block を小さく分割していると、`readLines` を増やしても読める行は増えない。
+(24 行の block で 24 行)。block を小さく分割していると、読む行数を増やしても読める行は増えない。
 `tell` が読む通知欄と入力欄は画面の下端にあるので、高さの下限は無い。
 
 使い捨ての block で Claude Code を起こして測った `modes` の値 (2026-10-20、rex preview.16、Claude Code 2.1.304)。

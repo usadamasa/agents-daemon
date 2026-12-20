@@ -31,10 +31,11 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 )
 
-// 既定値。config の SubmitDelayMs / ReadLines の既定と同じ。
 const (
-	defaultSubmitDelay = 400 * time.Millisecond
-	defaultReadLines   = 25
+	// submitDelay は文面と Enter の間の待ち。続けて送ると Claude のペースト検知が Enter を文面の改行として取り込む。
+	submitDelay = 400 * time.Millisecond
+	// readLines は画面を末尾から読む行数。通知欄の判定 (detect.NoticeLines) と、その下の入力欄と statusline が収まる長さ。
+	readLines = 25
 )
 
 // bracketed paste の囲み。Claude Code は paste mode (2004) を有効にしていて、囲んだ文面は改行を Enter と読まずに
@@ -81,10 +82,6 @@ type Runner struct {
 	Hint func(screen string) string
 	// Sleep は文面と Enter の間の待ち。nil なら time.Sleep。
 	Sleep func(time.Duration)
-	// SubmitDelay は文面と Enter の間の待ちの長さ。零なら既定。
-	SubmitDelay time.Duration
-	// ReadLines は画面を末尾から何行読むか。零なら既定。
-	ReadLines int
 }
 
 // Run は req の文面を宛先のセッションの pane に打つ。送らなかったときは理由を error で返す。pane に何か残るのは
@@ -107,11 +104,7 @@ func (r Runner) Run(ctx context.Context, req Request) (Result, error) {
 			return Result{}, fmt.Errorf("セッション %s の最後の turn が上限 (%s) で終わっているので送らない", req.ToSession, kind)
 		}
 	}
-	lines := r.ReadLines
-	if lines <= 0 {
-		lines = defaultReadLines
-	}
-	screen, err := r.Host.PaneRead(ctx, pane.PaneID, multiplexer.PaneReadOptions{Lines: lines})
+	screen, err := r.Host.PaneRead(ctx, pane.PaneID, multiplexer.PaneReadOptions{Lines: readLines})
 	if err != nil {
 		return Result{}, fmt.Errorf("pane %s の画面を読めない: %w", pane.PaneID, err)
 	}
@@ -126,7 +119,7 @@ func (r Runner) Run(ctx context.Context, req Request) (Result, error) {
 	}
 	if rest != "" {
 		// 素の画面では次の prompt の提案と打ちかけの文が同じに見えるので、制御シーケンス付きで読み直して薄字を除く。
-		styled, err := r.Host.PaneRead(ctx, pane.PaneID, multiplexer.PaneReadOptions{Lines: lines, Styled: true})
+		styled, err := r.Host.PaneRead(ctx, pane.PaneID, multiplexer.PaneReadOptions{Lines: readLines, Styled: true})
 		if err != nil {
 			return Result{}, fmt.Errorf("pane %s の画面を読めない: %w", pane.PaneID, err)
 		}
@@ -208,14 +201,11 @@ func (r Runner) submit(ctx context.Context, paneID, text string) (typed bool, er
 
 // enter は打った文面の後に、pane を読み直してから Enter を送る。
 func (r Runner) enter(ctx context.Context, paneID string) error {
-	sleep, delay := r.Sleep, r.SubmitDelay
+	sleep := r.Sleep
 	if sleep == nil {
 		sleep = time.Sleep
 	}
-	if delay <= 0 {
-		delay = defaultSubmitDelay
-	}
-	sleep(delay)
+	sleep(submitDelay)
 	// 読んでから文面を打つまでと待ちの間に prompt が開くと、Enter がその承認になる。Enter の直前にもう一度見る。
 	pane, err := r.Host.PaneGet(ctx, paneID)
 	if err != nil {

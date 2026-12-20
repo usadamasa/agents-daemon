@@ -13,7 +13,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/spawnedsession"
 )
 
-// Interval は印を回る間隔。印 1 つにつき多重化ツールを 1 回叩くので tick (既定 5 秒) ごとには回らず、残った pane を
+// Interval は印を回る間隔。印 1 つにつき多重化ツールを 1 回叩くので tick (5 秒) ごとには回らず、残った pane を
 // 閉じてから session が消えるまでの待ちとして気にならない長さにする。
 const Interval = 30 * time.Second
 

@@ -38,7 +38,7 @@ func TestStartup_長く止まった後の起動で生きているセッション
 
 	// RunForeground は起動直後に掃除し、最初の tick はその後に回る。
 	r.housekeep(filepath.Join(dir, "logs", "daemon.log"), now)
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	for label, path := range files {

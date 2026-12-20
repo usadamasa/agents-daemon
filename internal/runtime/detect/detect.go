@@ -192,6 +192,10 @@ var (
 	footerStaleNextPattern   = regexp.MustCompile(`(?i)^\s*press enter to continue\s*(?:·|$)`)
 )
 
+// NoticeLines は通知欄を探す画面の末尾の行数。通知欄は入力欄のすぐ上に出るので、その下の入力欄と statusline を足して
+// 収まる長さにし、それより上の会話に引用された文言を拾わない。
+const NoticeLines = 15
+
 // ClassifyScreen は画面の末尾 n 行 (0 以下なら全行) から、Claude Code 本体の通知欄を読む。
 // 複数の通知が同じ画面にあるときの優先順位は次のとおり:
 //

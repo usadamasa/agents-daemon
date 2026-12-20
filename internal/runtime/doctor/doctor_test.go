@@ -52,7 +52,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("rex に到達できれば pane 一覧・設定・daemon・パスを報告して nil を返す", func(t *testing.T) {
+	t.Run("rex に到達できれば pane 一覧・daemon・パスを報告して nil を返す", func(t *testing.T) {
 		home := t.TempDir()
 		client := &multiplexerfake.Client{
 			ReachableFunc: func(context.Context) error { return nil },
@@ -75,7 +75,6 @@ func TestRun(t *testing.T) {
 			"backend: rex (rex の block の中)",
 			"OK: rex server は稼働しています",
 			"pane=p1", "session_id=session-abc",
-			"は存在しません。全項目デフォルト値で動作します",
 			"daemon は起動していません",
 			"-- peer messaging",
 			"CLAUDE_CODE_MESSAGING_SOCKET: (なし)",
@@ -264,7 +263,7 @@ func TestCollectDoctor_JSON(t *testing.T) {
 		if err := json.Unmarshal(body, &got); err != nil {
 			t.Fatalf("json.Unmarshal() error = %v", err)
 		}
-		for _, key := range []string{"backend", "panes", "premises", "config", "daemon", "peer_messaging", "paths"} {
+		for _, key := range []string{"backend", "panes", "premises", "daemon", "peer_messaging", "paths"} {
 			if _, ok := got[key]; !ok {
 				t.Errorf("JSON に %q が無い:\n%s", key, body)
 			}
@@ -275,8 +274,8 @@ func TestCollectDoctor_JSON(t *testing.T) {
 		if len(rep.Premises.Findings) != 1 || rep.Premises.Skipped != "" {
 			t.Errorf("premises = %+v, want finding 1 件", rep.Premises)
 		}
-		if rep.Config.Exists || rep.Daemon.Running {
-			t.Errorf("config/daemon = %+v / %+v, want 設定なし・未起動", rep.Config, rep.Daemon)
+		if rep.Daemon.Running {
+			t.Errorf("daemon = %+v, want 未起動", rep.Daemon)
 		}
 		// 文字の出力は同じ struct から書く (値の食い違いが無いことの確認)。
 		var buf bytes.Buffer
@@ -372,51 +371,6 @@ func TestReportPeerMessaging(t *testing.T) {
 	}
 }
 
-func TestReportConfigState_不正なJSONはフォールバックを明言する(t *testing.T) {
-	home := t.TempDir()
-	p := apppath.New(home, "", "")
-	if err := os.MkdirAll(filepath.Dir(p.ConfigFile()), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := os.WriteFile(p.ConfigFile(), []byte("{not valid json"), 0o644); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
-
-	var buf bytes.Buffer
-	writeConfigState(&buf, *collectConfigState(p))
-	out := buf.String()
-	if !strings.Contains(out, "JSON として不正です") {
-		t.Errorf("不正 JSON の警告が無い: %s", out)
-	}
-}
-
-func TestReportConfigState_カスタム値はデフォルトと異なる印がつく(t *testing.T) {
-	home := t.TempDir()
-	p := apppath.New(home, "", "")
-	writeJSONFile(t, p.ConfigFile(), map[string]any{
-		"pollIntervalSeconds": 42,
-	})
-
-	var buf bytes.Buffer
-	writeConfigState(&buf, *collectConfigState(p))
-
-	customLine, ok := findLineContaining(buf.String(), "pollIntervalSeconds")
-	if !ok {
-		t.Fatalf("pollIntervalSeconds の行が出力に無い。出力:\n%s", buf.String())
-	}
-	if !strings.Contains(customLine, "42") || !strings.Contains(customLine, "(*)") {
-		t.Errorf("カスタム値の差分マークが無い: %q", customLine)
-	}
-
-	defaultLine, ok := findLineContaining(buf.String(), "idleShutdownMinutes")
-	if !ok {
-		t.Fatalf("idleShutdownMinutes の行が出力に無い。出力:\n%s", buf.String())
-	}
-	if strings.Contains(defaultLine, "(*)") {
-		t.Errorf("デフォルト値のままの行に差分マークが付いている: %q", defaultLine)
-	}
-}
-
 // touchFile は path に空ファイルを作る (親ディレクトリも作る)。socket の存在だけを見る fixture 用。
 func touchFile(t *testing.T, path string) {
 	t.Helper()
@@ -424,31 +378,6 @@ func touchFile(t *testing.T, path string) {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
-}
-
-// findLineContaining は out の中から substr を含む最初の行を返す。
-func findLineContaining(out, substr string) (string, bool) {
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, substr) {
-			return line, true
-		}
-	}
-	return "", false
-}
-
-// writeJSONFile はテスト用に path へ v を JSON として書き込む (親ディレクトリも作る)。
-func writeJSONFile(t *testing.T, path string, v any) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	data, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 }

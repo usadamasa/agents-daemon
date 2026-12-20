@@ -93,26 +93,6 @@ func nonClaudePane(paneID string) multiplexer.Pane {
 	}
 }
 
-// writeConfig は設定ファイルを r.fs の state の置き場の隣に書き、そのパスを返す。
-func writeConfig(t *testing.T, r *daemonRuntime, statusPath, body string) string {
-	t.Helper()
-	path := filepath.Join(filepath.Dir(statusPath), "config.json")
-	if err := r.fs.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := statefsmem.WriteFile(r.fs, path, []byte(body), 0o600); err != nil {
-		t.Fatalf("設定ファイルの書き込みに失敗: %v", err)
-	}
-	return path
-}
-
-// missingConfigPath は「まだファイルが無い」正常系を意図的に使う場合の共通パス。
-// config.Load は os.ErrNotExist をエラー扱いしない。
-func missingConfigPath(t *testing.T) string {
-	t.Helper()
-	return filepath.Join(t.TempDir(), "config.json")
-}
-
 func TestDaemonRuntimeTick_NewPaneGetsFreshState(t *testing.T) {
 	client := &multiplexerfake.Client{
 		PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) {
@@ -122,7 +102,7 @@ func TestDaemonRuntimeTick_NewPaneGetsFreshState(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	r, _ := newTestRuntime(t, client, now)
 
-	shutdown, _, err := r.tick(context.Background(), missingConfigPath(t), now)
+	shutdown, err := r.tick(context.Background(), now)
 	if err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
@@ -147,10 +127,9 @@ func TestDaemonRuntimeTick_DisappearedPaneEntryDropped(t *testing.T) {
 	}
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	r, _ := newTestRuntime(t, client, now)
-	cfgPath := missingConfigPath(t)
 
 	panesNow = []multiplexer.Pane{claudePane("p1", multiplexer.AgentStatusIdle)}
-	if _, _, err := r.tick(context.Background(), cfgPath, now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("1回目の tick() error = %v", err)
 	}
 	if len(r.panes) != 1 {
@@ -158,7 +137,7 @@ func TestDaemonRuntimeTick_DisappearedPaneEntryDropped(t *testing.T) {
 	}
 
 	panesNow = nil
-	if _, _, err := r.tick(context.Background(), cfgPath, now.Add(time.Second)); err != nil {
+	if _, err := r.tick(context.Background(), now.Add(time.Second)); err != nil {
 		t.Fatalf("2回目の tick() error = %v", err)
 	}
 	if len(r.panes) != 0 {
@@ -175,7 +154,7 @@ func TestDaemonRuntimeTick_NonClaudePaneNeverGetsEntry(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	r, _ := newTestRuntime(t, client, now)
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	if len(r.panes) != 0 {
@@ -201,7 +180,7 @@ func TestDaemonRuntimeTick_SessionIDFromRegistryPID(t *testing.T) {
 	r, statusPath := newTestRuntime(t, client, now)
 	writeSessionRegistry(t, r, 4242, "session-a")
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 
@@ -232,7 +211,7 @@ func TestDaemonRuntimeTick_RecordInStatus(t *testing.T) {
 	}
 	r, statusPath := newTestRuntime(t, client, now)
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 
@@ -251,22 +230,21 @@ func TestDaemonRuntimeTick_IdleShutdown(t *testing.T) {
 		PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) { return panesNow, nil },
 	}
 	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	r, statusPath := newTestRuntime(t, client, t0)
-	cfgPath := writeConfig(t, r, statusPath, `{"idleShutdownMinutes": 10}`)
+	r, _ := newTestRuntime(t, client, t0)
 	ctx := context.Background()
 
 	// 1回目: Claude pane 0件 → idleSince が t0 にセットされる。
 	panesNow = nil
-	if shutdown, _, err := r.tick(ctx, cfgPath, t0); err != nil || shutdown {
+	if shutdown, err := r.tick(ctx, t0); err != nil || shutdown {
 		t.Fatalf("1回目の tick: shutdown=%v, err=%v, want false, nil", shutdown, err)
 	}
 	if !r.idleSince.Equal(t0) {
 		t.Fatalf("1回目の tick 後 r.idleSince = %v, want %v", r.idleSince, t0)
 	}
 
-	// 2回目: 9分後、まだ閾値 (10分) 未満 → shutdown しない、idleSince は据え置き。
-	t1 := t0.Add(9 * time.Minute)
-	if shutdown, _, err := r.tick(ctx, cfgPath, t1); err != nil || shutdown {
+	// 2回目: 閾値の 1 分前 → shutdown しない、idleSince は据え置き。
+	t1 := t0.Add(idleShutdown - time.Minute)
+	if shutdown, err := r.tick(ctx, t1); err != nil || shutdown {
 		t.Fatalf("2回目の tick (閾値未満): shutdown=%v, err=%v, want false, nil", shutdown, err)
 	}
 	if !r.idleSince.Equal(t0) {
@@ -276,7 +254,7 @@ func TestDaemonRuntimeTick_IdleShutdown(t *testing.T) {
 	// 3回目: Claude pane が再出現 → idleSince がリセットされる (ゼロ値に戻る)。
 	t2 := t1.Add(time.Second)
 	panesNow = []multiplexer.Pane{claudePane("p1", multiplexer.AgentStatusIdle)}
-	if shutdown, _, err := r.tick(ctx, cfgPath, t2); err != nil || shutdown {
+	if shutdown, err := r.tick(ctx, t2); err != nil || shutdown {
 		t.Fatalf("3回目の tick (pane再出現): shutdown=%v, err=%v, want false, nil", shutdown, err)
 	}
 	if !r.idleSince.IsZero() {
@@ -286,30 +264,26 @@ func TestDaemonRuntimeTick_IdleShutdown(t *testing.T) {
 	// 4回目: 再び 0 件 → idleSince が t3 (新しい基準点) にセットされる。
 	t3 := t2.Add(time.Second)
 	panesNow = nil
-	if shutdown, _, err := r.tick(ctx, cfgPath, t3); err != nil || shutdown {
+	if shutdown, err := r.tick(ctx, t3); err != nil || shutdown {
 		t.Fatalf("4回目の tick: shutdown=%v, err=%v, want false, nil", shutdown, err)
 	}
 	if !r.idleSince.Equal(t3) {
 		t.Fatalf("4回目の tick 後 r.idleSince = %v, want %v (t0 ではなく t3 が新しい基準点)", r.idleSince, t3)
 	}
 
-	// 5回目: t3 から 10分1秒後 → 閾値に達し shutdown。
-	t4 := t3.Add(10*time.Minute + time.Second)
-	shutdown, cfg, err := r.tick(ctx, cfgPath, t4)
+	// 5回目: t3 から閾値を 1 秒過ぎた後 → shutdown。
+	t4 := t3.Add(idleShutdown + time.Second)
+	shutdown, err := r.tick(ctx, t4)
 	if err != nil {
 		t.Fatalf("5回目の tick() error = %v", err)
 	}
 	if !shutdown {
 		t.Fatal("5回目の tick: shutdown = false, want true (アイドル閾値超過)")
 	}
-	if cfg.IdleShutdownMinutes != 10 {
-		t.Errorf("cfg.IdleShutdownMinutes = %d, want 10 (設定ファイルが反映されていない)", cfg.IdleShutdownMinutes)
-	}
 }
 
 func TestDaemonRuntimeTick_ConsecutiveFailures(t *testing.T) {
 	sentinelErr := errors.New("rex に到達できない")
-	cfgPath := missingConfigPath(t)
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	ctx := context.Background()
 
@@ -320,7 +294,7 @@ func TestDaemonRuntimeTick_ConsecutiveFailures(t *testing.T) {
 		r, _ := newTestRuntime(t, client, now)
 
 		for i := 1; i < maxConsecutiveTickFailures; i++ {
-			shutdown, _, err := r.tick(ctx, cfgPath, now.Add(time.Duration(i)*time.Second))
+			shutdown, err := r.tick(ctx, now.Add(time.Duration(i)*time.Second))
 			if shutdown {
 				t.Fatalf("%d 回目の失敗で shutdown してしまった (閾値は %d 回)", i, maxConsecutiveTickFailures)
 			}
@@ -332,7 +306,7 @@ func TestDaemonRuntimeTick_ConsecutiveFailures(t *testing.T) {
 			}
 		}
 
-		shutdown, _, err := r.tick(ctx, cfgPath, now.Add(time.Duration(maxConsecutiveTickFailures)*time.Second))
+		shutdown, err := r.tick(ctx, now.Add(time.Duration(maxConsecutiveTickFailures)*time.Second))
 		if !shutdown {
 			t.Fatalf("%d 回目 (閾値) の tick で shutdown = false, want true", maxConsecutiveTickFailures)
 		}
@@ -354,7 +328,7 @@ func TestDaemonRuntimeTick_ConsecutiveFailures(t *testing.T) {
 		r, _ := newTestRuntime(t, client, now)
 
 		for i := 1; i <= 3; i++ {
-			if _, _, err := r.tick(ctx, cfgPath, now.Add(time.Duration(i)*time.Second)); !errors.Is(err, sentinelErr) {
+			if _, err := r.tick(ctx, now.Add(time.Duration(i)*time.Second)); !errors.Is(err, sentinelErr) {
 				t.Fatalf("準備の %d 回目の tick() error = %v, want sentinelErr", i, err)
 			}
 		}
@@ -364,7 +338,7 @@ func TestDaemonRuntimeTick_ConsecutiveFailures(t *testing.T) {
 
 		mode = "success"
 		successAt := now.Add(4 * time.Second)
-		if shutdown, _, err := r.tick(ctx, cfgPath, successAt); err != nil || shutdown {
+		if shutdown, err := r.tick(ctx, successAt); err != nil || shutdown {
 			t.Fatalf("成功 tick: shutdown=%v, err=%v, want false, nil", shutdown, err)
 		}
 		if r.consecutiveFailures != 0 {
@@ -374,7 +348,7 @@ func TestDaemonRuntimeTick_ConsecutiveFailures(t *testing.T) {
 		// リセット後、閾値未満の失敗では shutdown しないことを確認する。
 		mode = "fail"
 		for i := 1; i < maxConsecutiveTickFailures; i++ {
-			shutdown, _, err := r.tick(ctx, cfgPath, successAt.Add(time.Duration(i)*time.Second))
+			shutdown, err := r.tick(ctx, successAt.Add(time.Duration(i)*time.Second))
 			if shutdown {
 				t.Fatalf("リセット後 %d 回目の失敗で shutdown してしまった (カウンタが引き継がれている疑い)", i)
 			}
@@ -384,7 +358,7 @@ func TestDaemonRuntimeTick_ConsecutiveFailures(t *testing.T) {
 		}
 
 		// リセット後ちょうど閾値回目の失敗で shutdown する。
-		shutdown, _, err := r.tick(ctx, cfgPath, successAt.Add(time.Duration(maxConsecutiveTickFailures)*time.Second))
+		shutdown, err := r.tick(ctx, successAt.Add(time.Duration(maxConsecutiveTickFailures)*time.Second))
 		if !shutdown {
 			t.Fatal("リセット後、閾値回目の失敗で shutdown = false, want true")
 		}

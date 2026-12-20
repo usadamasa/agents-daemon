@@ -43,7 +43,7 @@ func TestHousekeep_生きているセッションのcontextを消さない(t *te
 			t.Fatal(err)
 		}
 
-		if _, _, err := rt.tick(context.Background(), missingConfigPath(t), base); err != nil {
+		if _, err := rt.tick(context.Background(), base); err != nil {
 			t.Fatalf("seed %d: %v", seed, err)
 		}
 		rt.housekeep(filepath.Join(dir, "logs", "daemon.log"), base)
@@ -57,7 +57,7 @@ func TestHousekeep_生きているセッションのcontextを消さない(t *te
 	}
 }
 
-// daemon は Claude の pane が 0 件の tick が続いた長さ (続きの最初の tick から) が idleShutdownMinutes に届いた tick で
+// daemon は Claude の pane が 0 件の tick が続いた長さ (続きの最初の tick から) が idleShutdown に届いた tick で
 // 終わり、それより前には終わらない。Claude の pane が 1 件でも見えた tick で続きは切れる。pane list の取得に失敗した
 // tick は続きを切りも始めもしない。
 func TestDaemonRuntimeTick_Claudeのpaneが無い時間が続いたときだけ終わる(t *testing.T) {
@@ -65,16 +65,14 @@ func TestDaemonRuntimeTick_Claudeのpaneが無い時間が続いたときだけ�
 	errList := errors.New("pane list failed")
 	for seed := range 100 {
 		r := rand.New(rand.NewPCG(uint64(seed), 3)) // #nosec G115 -- seed は非負
-		idle := time.Duration(1+r.IntN(15)) * time.Minute
 		var panes []multiplexer.Pane
 		var listErr error
 		client := &multiplexerfake.Client{
 			PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) { return panes, listErr },
 		}
 		now := base
-		rt, statusPath := newTestRuntime(t, client, now)
-		cfgPath := writeConfig(t, rt, statusPath, fmt.Sprintf(`{"idleShutdownMinutes": %d}`, int(idle/time.Minute)))
-		advances := []time.Duration{0, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, idle}
+		rt, _ := newTestRuntime(t, client, now)
+		advances := []time.Duration{0, 30 * time.Second, 2 * time.Minute, 5 * time.Minute, idleShutdown / 2, idleShutdown}
 		var runStart time.Time // ゼロ値は 0 件の続きの外
 		var trace []string
 		errStreak := 0
@@ -109,13 +107,13 @@ func TestDaemonRuntimeTick_Claudeのpaneが無い時間が続いたときだけ�
 			case runStart.IsZero():
 				runStart = now
 			default:
-				want = now.Sub(runStart) >= idle
+				want = now.Sub(runStart) >= idleShutdown
 			}
 
-			shutdown, _, _ := rt.tick(context.Background(), cfgPath, now)
+			shutdown, _ := rt.tick(context.Background(), now)
 			if shutdown != want {
-				t.Fatalf("seed %d tick %d (idle %v、0 件の続きの最初 %v): shutdown=%v, want %v\n  trace=%v",
-					seed, tick, idle, runStart, shutdown, want, trace)
+				t.Fatalf("seed %d tick %d (0 件の続きの最初 %v): shutdown=%v, want %v\n  trace=%v",
+					seed, tick, runStart, shutdown, want, trace)
 			}
 			if shutdown {
 				break

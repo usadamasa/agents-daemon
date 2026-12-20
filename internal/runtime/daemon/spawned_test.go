@@ -49,7 +49,7 @@ func TestHousekeep_keepsSpawnedMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 掃除は pane を一覧できた tick の後だけ消す。
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	r.housekeep(filepath.Join(dir, "logs", "daemon.log"), now)
@@ -68,7 +68,7 @@ func TestTick_ReapsSpawnedSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.reaper = reaper.New(r.spawned, client, r.log, false)
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 	if !slices.Equal(client.killed, []string{"session:empty"}) {

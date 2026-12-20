@@ -13,7 +13,7 @@ statusline・hook・daemon が別々のタイミングで動き、ファイル�
                                                                           │
 [2] SessionStart hook ──daemon --ensure──> daemon (常駐 1 プロセス)        │ pane の
                                               │                           │ session を
-                                              │ 毎 tick (既定 5 秒) <──────┘ 引く (無ければ登録簿の pid)
+                                              │ 毎 tick (5 秒ごと) <───────┘ 引く (無ければ登録簿の pid)
                                               │
                                               ├─ PaneList ────────────> Claude の pane 一覧 (record の agent_status を含む)
                                               │
@@ -47,7 +47,7 @@ daemon が担わないもの:
 
 | パス | 書く主体 | 消す主体 (保持期間) | 実体 |
 | ---- | ---- | ---- | ---- |
-| `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` | 人間 | 消さない | `config` |
+| `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` | 人間 | 消さない | `dream/policy` (読むのは dream だけ) |
 | `$STATE/context/<session_id>.json` | `statusline`、`ingest-statusline` | daemon (pane が見えなくなってから 7 日) | `sessioncontext` |
 | `$STATE/cost/<YYYY-MM-DD>/<session_id>.json` | `statusline` (`CLAUDE_STATUSLINE_SPEND_CAP` があるとき) | `statusline` (45 日) | `statusline/spend` |
 | `$STATE/tasks/<session_id>/<task_id>.json`、`…/todos.json` | `ingest-task` (PostToolUse hook) | daemon (完了 1 日、ほか 7 日)、`park adopt`、`task dismiss` | `tasklog` |

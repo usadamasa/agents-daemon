@@ -39,10 +39,10 @@ func TestDaemonRuntimeTick_recordsSessionsAndBinds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now.Add(5*time.Second)); err != nil {
+	if _, err := r.tick(context.Background(), now.Add(5*time.Second)); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 

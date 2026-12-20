@@ -226,6 +226,55 @@ test("layout: depth に段の無いノードを含む図でも投げない", () 
   });
 });
 
+// loneFigure は randomFigure の図の session に、中身がどの辺ともつながらない区切りと、session へ直に入る辺の無い箱を足した図。
+function loneFigure(r) {
+  const fig = randomFigure(r, { cycles: r.bool(0.3) });
+  const tops = fig.tree.frames.filter((f) => f.level === "h2").map((f) => f.key);
+  for (let i = r.int(2, 8); i > 0; i--) {
+    const top = r.pick(tops);
+    const parent = r.bool(0.8) ? `${top}\0L${i}` : top;
+    if (parent !== top) fig.tree.frames.push({ key: parent, label: `L${i}`, level: "h3", parent: top });
+    for (let j = r.int(1, 2); j > 0; j--) {
+      const key = `x${i}_${j}`;
+      fig.tree.nodes.push({ key });
+      fig.tree.parentOf.set(key, parent);
+      fig.depth.set(key, 0);
+    }
+  }
+  return { ...fig, tree: { ...fig.tree, nodes: r.shuffle(fig.tree.nodes), frames: r.shuffle(fig.tree.frames) } };
+}
+
+// 窓の大きさを渡して折り返した図でも、箱と兄弟の枠は重ならず、箱は親の枠に収まり、全体表示の拡大率は折り返さない図を
+// 下回らない。
+test("layout: つながらない区切りの多い図を窓に合わせて折り返しても、箱と枠は重ならず、拡大率は下がらない", () => {
+  let folded = 0;
+  // 1 つの図で折り返しの候補の数だけ配置するので、seed を減らす。
+  const seeds = SEEDS / 5;
+  forSeeds(seeds, (r) => {
+    const fig = loneFigure(r);
+    const view = { width: r.int(300, 2500), height: r.int(200, 1200), below: r.bool() ? r.int(0, 400) : 0 };
+    const input = `${JSON.stringify(view)} ${describe(fig)}`;
+    const flat = layout(fig.tree, fig.links, fig.depth);
+    const got = layout(fig.tree, fig.links, fig.depth, view);
+    const fitted = (s) => Math.min(1, view.width / s.width, view.height / (s.height + view.below));
+    assert.ok(fitted(got) >= fitted(flat) - EPS, `${fitted(flat)} -> ${fitted(got)} ${input}`);
+    if (fitted(got) > fitted(flat) + EPS) folded++;
+    const apart = (p, q) => p.left >= q.right || q.left >= p.right || p.top >= q.bottom || q.top >= p.bottom;
+    const nodes = fig.tree.nodes.map((n) => [n.key, rect({ ...got.pos.get(n.key), width: NODE_W, height: NODE_H })]);
+    for (const [i, [a, p]] of nodes.entries()) for (const [b, q] of nodes.slice(i + 1)) assert.ok(apart(p, q), `${a} と ${b} が重なる ${input}`);
+    for (const [i, f] of fig.tree.frames.entries()) {
+      for (const h of fig.tree.frames.slice(i + 1)) {
+        if (f.parent === h.parent) assert.ok(apart(rect(got.boxes.get(f.key)), rect(got.boxes.get(h.key))), `${JSON.stringify(f.key)} と ${JSON.stringify(h.key)} が重なる ${input}`);
+      }
+    }
+    for (const [key, n] of nodes) {
+      const f = rect(got.boxes.get(fig.tree.parentOf.get(key)));
+      assert.ok(n.left >= f.left && n.right <= f.right && n.top >= f.top && n.bottom <= f.bottom, `${key} が枠の外 ${input}`);
+    }
+  });
+  assert.ok(folded > seeds / 4, `折り返した図が ${folded} 個しか無い`);
+});
+
 // fakeGraph は fitEdges が読む dagre の graph の口だけを持つ写し。
 const fakeGraph = (label, nodes, edges) => ({
   graph: () => label,

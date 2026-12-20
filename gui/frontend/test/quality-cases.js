@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { frameTree, partition, placeRefs } from "../src/column.js";
 import { Graph } from "../src/graph.js";
 import { scene } from "../src/layout.js";
-import { crossedTree, farTree } from "./trees.js";
+import { crossedTree, farTree, wideTree } from "./trees.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const BASELINE = path.join(here, "fixtures", "quality", "baseline.json");
@@ -36,11 +36,13 @@ export function thaw(o) {
 // cases は [id, scene] の並び。
 export function cases() {
   const deps = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "deps.json"), "utf8"));
+  const wide = wideTree();
   const fromTree = ({ tree, links, depth }) => scene(tree, links, depth);
   return [
     ["crossed", fromTree(crossedTree())],
     ["crossed-lone", fromTree(crossedTree({ lone: true }))],
     ["far", fromTree(farTree())],
+    ["wide", scene(wide.tree, wide.links, wide.depth, { width: 1288, height: 420 })],
     ["deps", depsScene(deps, false)],
     ["deps-completed", depsScene(deps, true)],
   ];

@@ -286,7 +286,58 @@ function pairCrossings(g, left, right) {
 // 同じ段で左右を辺のある箱に挟まれたものだけを区切りのいちばん下の段 (区切りの辺のある箱の最も深い段) へ沈め、
 // 配置し直す。挟まれていない箱まで沈めると、区切りが横に広がって図全体の並びが組み替わる (配置の評価で、人は
 // 沈めない配置を選んだ)。
-export function layout(tree, links, depth) {
+// view (見える領域の { width, height } と、図の下に並ぶ枠の高さ below) を渡すと、つながらない区切りを折り返して
+// (foldLone)、全体表示の拡大率がいちばん大きくなる並びを選ぶ。同じ拡大率なら折り返さず、次に行の少ないほうを採る。
+export function layout(tree, links, depth, view) {
+  const flat = sinkFlanked(tree, links, depth);
+  if (!view) return flat.placed;
+  const zoom = (p) => Math.min(1, view.width / p.width, view.height / (p.height + (view.below ?? 0)));
+  let best = flat.placed;
+  const units = loneUnits(tree, links);
+  const most = Math.max(0, ...[...units.values()].map((us) => us.length));
+  let rows = 0;
+  for (let per = most; per > 0 && zoom(flat.placed) < 1; per--) {
+    if (Math.ceil(most / per) === rows) continue;
+    rows = Math.ceil(most / per);
+    const folded = place(tree, links, foldLone(tree, flat.depth, units, per));
+    if (zoom(folded) > zoom(best)) best = { ...folded, folded: true };
+  }
+  return best;
+}
+
+// loneUnits は session の枠の key → その直の子のうち、中身がどの辺ともつながらないもの (区切りか、session へ直に入る
+// 箱) ごとのノードの key の並び。
+function loneUnits(tree, links) {
+  const linked = new Set(links.flatMap((l) => [l.before, l.after]));
+  const parent = new Map(tree.frames.map((f) => [f.key, f.parent]));
+  const units = new Map();
+  for (const { key } of tree.nodes) {
+    const frame = tree.parentOf.get(key);
+    if (frame === undefined) continue;
+    const top = parent.get(frame) ?? frame;
+    const unit = top === frame ? key : frame;
+    if (!units.has(top)) units.set(top, new Map());
+    units.get(top).set(unit, [...(units.get(top).get(unit) ?? []), key]);
+  }
+  return new Map([...units].map(([top, us]) => [top, [...us.values()].filter((keys) => !keys.some((k) => linked.has(k)))]));
+}
+
+// foldLone は、つながらない区切りを session の辺のある箱の最も深い段の下へ、1 行に per 個ずつ送った段を返す。辺を
+// 持たない箱の段は前提の深さを表さないので、動かしても図の意味は変わらない。段を共有しない区切りは dagre が上下に積む。
+function foldLone(tree, depth, units, per) {
+  const parent = new Map(tree.frames.map((f) => [f.key, f.parent]));
+  const out = new Map(depth);
+  for (const [top, us] of units) {
+    const lone = new Set(us.flat());
+    let below = 0;
+    for (const [k, f] of tree.parentOf) if ((parent.get(f) ?? f) === top && !lone.has(k)) below = Math.max(below, (depth.get(k) ?? 0) + 1);
+    us.forEach((keys, i) => keys.forEach((k) => out.set(k, below + Math.floor(i / per))));
+  }
+  return out;
+}
+
+// sinkFlanked は挟まれた箱を沈めた配置と、その段を返す。
+function sinkFlanked(tree, links, depth) {
   const first = place(tree, links, depth);
   const linked = new Set(links.flatMap((l) => [l.before, l.after]));
   const deepest = new Map();
@@ -297,10 +348,10 @@ export function layout(tree, links, depth) {
     return row.some((x) => x < c.x) && row.some((x) => x > c.x);
   };
   const sunk = [...tree.parentOf].filter(([k, f]) => !linked.has(k) && deepest.has(f) && deepest.get(f) !== (depth.get(k) ?? 0) && flanked(k));
-  if (sunk.length === 0) return first;
+  if (sunk.length === 0) return { placed: first, depth };
   const moved = new Map(depth);
   for (const [k, f] of sunk) moved.set(k, deepest.get(f));
-  return place(tree, links, moved);
+  return { placed: place(tree, links, moved), depth: moved };
 }
 
 function place(tree, links, depth) {
@@ -332,11 +383,26 @@ function place(tree, links, depth) {
   return { g, pos, boxes, back, width: g.graph().width, height: g.graph().height };
 }
 
+// uprightEnds は中の点が 1 つの辺の中の点を、箱 from の下辺と to の上辺の間の 1/4 と 3/4 の高さの 2 点に分ける。1 つの点は
+// 両端が共有するので spreadPorts が端の真上・真下へ寄せられず、横に離れた箱へ寝たまま入る。dagre の端は箱の横の縁に
+// 乗ることがあるので、高さは箱から決める。折り返した図にだけ使う (人の評価で、折り返しの無い図は分けない線が選ばれた)。
+function uprightEnds(points, from, to) {
+  if (points.length !== 3) return points;
+  const [top, bottom] = [from.y + NODE_H / 2, to.y - NODE_H / 2];
+  const gap = bottom - top;
+  return [points[0], { x: from.x, y: top + gap / 4 }, { x: to.x, y: bottom - gap / 4 }, points[2]];
+}
+
 // scene は線のある図の描く形状 (ノードの中心、枠の矩形、端を置き直した辺の点列、全体の大きさ) を返す。描画と配置の
 // 評価 (quality.js) が同じ形状を見るよう、DOM に触れずに組む。edges は links のうち描く辺で、links の項目に points を足したもの。
-export function scene(tree, links, depth) {
-  const { g, pos, boxes, back, width, height } = layout(tree, links, depth);
-  const drawn = [...links.filter((l) => g.hasEdge(l.before, l.after)).map((l) => ({ ...l, points: g.edge(l.before, l.after).points })), ...back];
+// view は layout に渡す見える領域。
+export function scene(tree, links, depth, view) {
+  const { g, pos, boxes, back, width, height, folded } = layout(tree, links, depth, view);
+  const pointsOf = (l) => {
+    const { points } = g.edge(l.before, l.after);
+    return folded ? uprightEnds(points, pos.get(l.before), pos.get(l.after)) : points;
+  };
+  const drawn = [...links.filter((l) => g.hasEdge(l.before, l.after)).map((l) => ({ ...l, points: pointsOf(l) })), ...back];
   const edges = spreadPorts(drawn, pos, NODE_W, NODE_H, { frames: [...boxes.values()], pad: FRAME_PAD });
   return { pos, boxes, edges, width, height };
 }

@@ -42,6 +42,31 @@ export function crossedTree({ lone = false } = {}) {
   };
 }
 
+// session の枠 1 つに、辺のある区切り 2 つ (chain は 1 対 1、fan は 7 個から 1 個へ) と、中身がどの辺とも
+// つながらない区切りを lone 個並べた図。段は実データの写し。どの箱も最上段か次の段にあり、折り返さないと横に長くなる。
+export function wideTree({ lone = 5 } = {}) {
+  const top = "\0s";
+  const loners = Array.from({ length: lone }, (_, i) => `L${i}`);
+  const windows = ["chain", "fan", ...loners];
+  const frames = [{ key: top, label: "session", level: "h2" }, ...windows.map((w) => ({ key: `${top}\0${w}`, label: w, level: "h3", parent: top }))];
+  const sources = Array.from({ length: 7 }, (_, i) => `f${i}`);
+  const members = [
+    ["c0", 0, "chain"],
+    ...sources.map((k) => [k, 0, "fan"]),
+    ["c1", 1, "chain"],
+    ["sink", 1, "fan"],
+    ...loners.map((w) => [`n${w}`, 0, w]),
+  ];
+  const links = [["c0", "c1"], ...sources.map((k) => [k, "sink"])].map(([before, after]) => ({ before, after, kind: "edge" }));
+  return {
+    tree: { nodes: members.map(([key]) => ({ key })), frames, parentOf: new Map(members.map(([key, , w]) => [key, `${top}\0${w}`])) },
+    links,
+    depth: new Map(members.map(([key, d]) => [key, d])),
+    loners: loners.map((w) => `${top}\0${w}`),
+    linkedWindows: [`${top}\0chain`, `${top}\0fan`],
+  };
+}
+
 // session の枠 1 つに window の区切りを 4 つ並べた図。区切りとノードと辺の並び、段は実データの写し。gh の a から
 // 隣の段の uc の u へ辺が出る。dagre の並べ替えは交差の数だけを見るので、交差の数が同じなら uc を gh から最も遠い
 // 端へ置き、a→u の線が間の 2 つの区切りの上を横切る。

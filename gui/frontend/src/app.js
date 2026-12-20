@@ -2,7 +2,7 @@
 // dagre で配置して箱 (HTML) と線 (SVG) を描く。段と下流の数と原因の鎖はバイナリが数えて渡すので、ここは並べるだけ。
 // オブジェクトはタスク (図の箱) とメモ (下の一覧の行)。選ぶとそのそばにポップアップで単体ビューが開く。
 import { Graph } from "./graph.js";
-import { GROUP_W, fitLimit, frameTree, groupByRex, partition, placeGroups, placeRefs, rexTones } from "./column.js";
+import { GROUP_W, fitLimit, frameTree, groupByRex, groupHeight, heads, partition, placeGroups, placeRefs, rexTones } from "./column.js";
 import { MARGIN_X, MARGIN_Y, NODE_H, NODE_W, scene } from "./layout.js";
 import { findJumps, jumpPath } from "./jumps.js";
 import { PR_STAGE, STATE_LABEL, cardHint, cardText, emphasis, kindWord, leadStage, markClass, mentionLabel, mentionLines, toneOf } from "./card.js";
@@ -372,8 +372,11 @@ function renderGraph() {
 
   const canvas = document.createElement("div");
   canvas.className = "canvas";
-  const graphSize = connected.length > 0 ? renderLinked(canvas, tree, tones, links, depth, graph, highlight) : { width: 0, height: 0 };
-  const groups = renderGroups(canvas, tree.free, tones, highlight, graphSize, { width: host.clientWidth, height: host.clientHeight - CONTROLS_BAND });
+  const view = { width: host.clientWidth, height: host.clientHeight - CONTROLS_BAND };
+  // 線のある図の折り返しを選ぶときは、下の枠が 1 行に並ぶとみて、いちばん高い枠の高さを数える。
+  const below = Math.max(0, ...groupByRex(tree.free, state.data.rex_placement, state.refs).map((g) => groupHeight(g.nodes.length, heads(g)) + MARGIN_Y));
+  const graphSize = connected.length > 0 ? renderLinked(canvas, tree, tones, links, depth, graph, highlight, { ...view, below }) : { width: 0, height: 0 };
+  const groups = renderGroups(canvas, tree.free, tones, highlight, graphSize, view);
   canvas.style.width = `${Math.ceil(Math.max(graphSize.width, groups.width))}px`;
   canvas.style.height = `${Math.ceil(Math.max(graphSize.height, groups.height))}px`;
   host.append(canvas);
@@ -381,9 +384,10 @@ function renderGraph() {
 }
 
 // renderLinked は線のある図のノードを枠と線と箱で canvas に描き、その大きさを返す。枠は線と箱より奥に置く。
-function renderLinked(canvas, tree, tones, links, depth, graph, highlight) {
+// view は折り返しを選ぶための見える領域 (layout)。
+function renderLinked(canvas, tree, tones, links, depth, graph, highlight, view) {
   const connected = tree.nodes;
-  const { pos, boxes, edges: spread, width, height } = scene(tree, links, depth);
+  const { pos, boxes, edges: spread, width, height } = scene(tree, links, depth, view);
   renderFrames(canvas, tree.frames, tones, boxes);
 
   const svg = document.createElementNS(SVG, "svg");

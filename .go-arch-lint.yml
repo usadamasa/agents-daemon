@@ -54,6 +54,8 @@ components:
   handoff:
     in:
       - "internal/deps/**"
+      - "internal/live"
+      - "internal/peers"
       - "internal/spawn"
       - "internal/tablabel"
       - "internal/tell"

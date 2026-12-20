@@ -84,6 +84,31 @@ type WorkGetRequest struct {
 	SessionID string `json:"session_id"`
 }
 
+// PeersRequest は peers の stdin。cwd と同じ repo で動いているほかのセッションを RepoPeerList で出す。daemon が動いていなければ空。
+type PeersRequest struct {
+	// 呼んだセッションの ID。一覧から除く。
+	SessionID string `json:"session_id"`
+	// 呼んだセッションの cwd。repo をここから決める。
+	CWD string `json:"cwd"`
+}
+
+// RepoPeerList は peers の出力。session ID の順。
+type RepoPeerList []RepoPeer
+
+// RepoPeer は同じ repo で動いている別のセッション 1 つ。
+type RepoPeer struct {
+	SessionID string `json:"session_id"`
+	// ListAgents の名前 (SendMessage の宛先に書く形)。引けなければ無い。
+	SessionName string `json:"session_name,omitempty"`
+	// 作業の題。依存図の kind session のノードの題と同じ規則で決める。
+	Title string `json:"title"`
+	// セッションの活動。語は GraphNode.state と同じ。
+	State string `json:"state"`
+	CWD   string `json:"cwd"`
+	// cwd の branch。detached HEAD か git の外なら無い。
+	Branch string `json:"branch,omitempty"`
+}
+
 // Work はセッション 1 つの作業の記録 (work get、work set の出力)。hook が書く事実 (最初の prompt の題、最後のターンの要約、turns、最後の prompt と Stop の時刻、始まりと終わり) と、人の直した題、companion の推定の題。
 type Work struct {
 	SessionID string `json:"session_id"`

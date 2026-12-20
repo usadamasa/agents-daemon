@@ -6,6 +6,7 @@ import { openOnStart, registerOpenApp, startOpenApp } from './open-app'
 import { registerPark, startPark } from './park'
 import { countTabLabel, startTabLabel } from './tab-label'
 import { registerTaskTools } from './task-tools'
+import { registerToolNotice } from './tool-notice'
 import { markWorkInfer, startWorkInfer } from './work-infer'
 
 // hooks.json の modules は 1 つしか書けず、matcher の無い hook は 1 つの plugin で 1 つの event に 1 つしか
@@ -35,6 +36,7 @@ export const register: Register = (on, options) => {
   registerPark(on, options)
   registerOpenApp(on, options)
   registerNotice(on, options)
+  registerToolNotice(on, options)
   registerHandoffNotice(on, options)
   registerTaskTools(on, options)
 }

@@ -84,6 +84,31 @@ export type WorkGetRequest = {
   session_id: string
 }
 
+// peers の stdin。cwd と同じ repo で動いているほかのセッションを RepoPeerList で出す。daemon が動いていなければ空
+export type PeersRequest = {
+  // 呼んだセッションの ID。一覧から除く
+  session_id: string
+  // 呼んだセッションの cwd。repo をここから決める
+  cwd: string
+}
+
+// peers の出力。session ID の順
+export type RepoPeerList = RepoPeer[]
+
+// 同じ repo で動いている別のセッション 1 つ
+export type RepoPeer = {
+  session_id: string
+  // ListAgents の名前 (SendMessage の宛先に書く形)。引けなければ無い
+  session_name?: string
+  // 作業の題。依存図の kind session のノードの題と同じ規則で決める
+  title: string
+  // セッションの活動。語は GraphNode.state と同じ
+  state: 'working' | 'done' | 'unknown' | 'question' | 'permission' | 'error'
+  cwd: string
+  // cwd の branch。detached HEAD か git の外なら無い
+  branch?: string
+}
+
 // セッション 1 つの作業の記録 (work get、work set の出力)。hook が書く事実 (最初の prompt の題、最後のターンの要約、turns、最後の prompt と Stop の時刻、始まりと終わり) と、人の直した題、companion の推定の題
 export type Work = {
   session_id: string
@@ -598,6 +623,9 @@ declare module 'claude-code' {
       // (hooks/notice.ts)。同じ回数の間は同じメモを 2 度伝えない。delivered は compact をまたいで、このセッションに伝えた
       // すべてのメモの id。memo_acted はここにある id だけを受ける。
       notified: { compactions: number; ids: string[]; delivered: string[] }
+      // introduced は model に伝えた同じ repo のセッションの ID と、伝えた時点の作業の記録の compact の回数
+      // (hooks/peer-notice.ts)。同じ回数の間は同じセッションを 2 度伝えない。
+      introduced: { compactions: number; ids: string[] }
       // nudged は辺の書き方を伝えた SendMessage の宛先の名前 (hooks/handoff-notice.ts)。同じ宛先へ 2 度は伝えない。
       nudged: string[]
       // logged は出来事のログに slot ごとに最後に書いた中身 (hooks/log.ts)。同じものを書き直さないため。

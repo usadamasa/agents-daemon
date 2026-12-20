@@ -1,4 +1,4 @@
-package deps
+package live
 
 import (
 	"testing"
@@ -35,7 +35,7 @@ func TestActivity(t *testing.T) {
 
 // pane の写しより後に prompt を受け、まだ Stop していないセッションは、写しが idle や done でも作業中 (#469)。
 // 写しは daemon の tick ごとにしか新しくならず、UserPromptSubmit の記録はそれより先に届く。
-func TestActivities_写しより新しいpromptは作業中(t *testing.T) {
+func TestSessions_写しより新しいpromptは作業中(t *testing.T) {
 	tick := time.Date(2026, 11, 7, 14, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) *time.Time { v := tick.Add(d); return &v }
 	for _, c := range []struct {
@@ -63,7 +63,7 @@ func TestActivities_写しより新しいpromptは作業中(t *testing.T) {
 			w.SessionID = "s1"
 			works = append(works, w)
 		}
-		got := activities(map[string]*daemonstate.PaneStatus{"s1": &c.pane}, works)["s1"].act
+		got := Sessions(map[string]*daemonstate.PaneStatus{"s1": &c.pane}, works)["s1"].Activity
 		if got != c.want {
 			t.Errorf("%s: act = %q, want %q", c.name, got, c.want)
 		}

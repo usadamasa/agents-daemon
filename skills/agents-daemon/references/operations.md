@@ -29,7 +29,7 @@ agents-daemon tell < request.json              # 生きているセッション�
 agents-daemon focus < request.json             # 生きているセッションの pane の居る window を Rex.app に表示させる (アプリが呼ぶ。Rex.app の Remote Control が要る)
 ```
 
-アプリと mod が呼ぶコマンドは、入力を stdin の JSON で受ける。対象は `deps`、`park`、`edge add` / `rm`、
+アプリと mod が呼ぶコマンドは、入力を stdin の JSON で受ける。対象は `deps`、`peers`、`park`、`edge add` / `rm`、
 `task dismiss`、`work set` / `get`、`spawn`、`tell`、`focus`、`event-log` になる。
 形は `internal/protocol/protocol.schema.json` が持つ。
 
@@ -92,7 +92,7 @@ Claude Code の sandbox は `~/.cache/agents-daemon` に書けないので、`!`
 渡す操作から両端を自動で決めることはせず、辺の無い生きているセッションへ `SendMessage` で送ると、
 その tool の結果で送った model に辺の書き方を伝える (#172)。
 
-アプリと mod が呼ぶコマンド (`deps`、`park`、`edge add` / `rm`、`task dismiss`、`work set` / `get`、`spawn`、`tell`、`focus`、`event-log`) は入力を
+アプリと mod が呼ぶコマンド (`deps`、`peers`、`park`、`edge add` / `rm`、`task dismiss`、`work set` / `get`、`spawn`、`tell`、`focus`、`event-log`) は入力を
 stdin の JSON だけで受ける。
 形と欄の意味はバイナリに埋め込んだ JSON Schema (`protocol/protocol.schema.json`) の `$defs` が持ち、
 外れた入力は schema の検証の文言で弾く。人が打つときも同じ JSON を渡す。
@@ -214,10 +214,22 @@ printf '%s' '{"session_id":"<session_id>","subject":"直した題"}' | agents-da
   `inferred` は companion (mod) が会話から推定した題で、人が直していなければアプリはこちらを題にし、「会話から自動で
   付けた題 · 直す」の chip (押すと直せる) を添える
 
+### 同じリポジトリで動くほかのセッションを読む
+
+```sh
+printf '%s' '{"session_id":"<自分の session_id>","cwd":"<自分の cwd>"}' | agents-daemon peers   # PeersRequest → RepoPeerList
+```
+
+- 載るのは daemon が見ている rex の pane のセッションだけで、worktree のセッションも元のリポジトリに数える
+- mod がファイルを触る tool と Bash の結果のたびに読み、まだ伝えていないセッションの名前、状態、題、cwd、branch を
+  その結果で model に伝える。同じセッションを伝えるのは 1 回で、compact の後は伝え直す。1 つの結果に添える知らせは
+  1 つだけで、パーキングのメモを添えた結果では伝えず、次の結果へ回す
+- 伝えたセッションの ID は `logs --events` の `mod.peers` に残る
+
 ### `--json`
 
 root のグローバルオプション。付けると、人が読む形の代わりに JSON を 1 つ stdout に出す。
-元から JSON を出す `deps`、`park`、`edge`、`task`、`work`、`spawn` は付けても変わらない。
+元から JSON を出す `deps`、`peers`、`park`、`edge`、`task`、`work`、`spawn` は付けても変わらない。
 stdout を Claude Code や mod が読む hook 用のコマンド (`statusline`、`ingest-statusline`、`ingest-task`、`ingest-work`、`event-log`) と、
 子プロセスの出力を流すだけの `update` は対応しない。付けると、文字の出力を JSON と思い込んで読む事故を避けるため
 error で止まる。flag の組み合わせで JSON にできないもの (`daemon --foreground`、

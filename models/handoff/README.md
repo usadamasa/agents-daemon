@@ -10,6 +10,7 @@
 | `Handoff.tla` | メモ 1 つを mod が取って渡す (peer / self / spawn)、戻す、捨てる。セッションの終了と daemon の見え方、終了したセッションのタスクを adopt する |
 | `TaskLog.tla` | TaskCreate と TaskList の PostToolUse hook がタスクの記録を書く・同期する |
 | `FileNotice.tla` | ファイルを触った tool の結果に、そのファイルに関係するメモを model 向けに添える。並列の tool の hook、呼び出しごとに `park list` で読んだ写しが update までに古くなること、compact と SessionStart の hook が記録する compact の回数 |
+| `NoticeOverlap.tla` | 1 つの tool の結果に、メモの知らせと同じ repo のセッションの知らせのどちらを添えるか。並列の tool の hook |
 | `EdgeBind.tla` | daemon が辺の `session:<名前>` の端点をセッション台帳のセッションに結びつける。CLI の `edge add` / `edge rm` と同じ辺のファイルを交錯して書く |
 | `HandoffTyped.tla` | `Handoff.tla` の送信に「文面は入力欄に打ったが Enter を送らなかった」の結果を足し、宛先の利用者が残った文面を送る・消す |
 | `TaskUpdate.tla` | 作成済みのタスクの status、blockedBy、削除を、TaskUpdate と TaskList の hook が順序の決まらない形で書く |
@@ -45,6 +46,13 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | `FileNoticeRace.cfg` | `AtMostOnce` が破れる (`violated` を期待) | told を読んでから別のステップで書くと、並列の 2 つの Read が同じメモを添える。選ぶのと足すのを 1 回にした根拠 |
 | `FileNoticeCompact.cfg` | `Informed` が破れる (`violated` を期待) | compact の後も told を残すと、compact の前に伝えたメモを伝え直さない。添えたメモが要約に残るかは決まらないので、残らないものとして扱う。compact の後に told を空にする根拠 |
 | `FileNoticeLag.cfg` | `Informed` が破れる (`violated` を期待) | compact の回数の記録が compact の後の最初の tool の呼び出しに遅れると、その呼び出しは伝え直さない。SessionStart の hook が最初の tool の呼び出しより前に済む前提の根拠 |
+| `NoticeOverlap.cfg` | `OneGuide`: 1 つの結果に添える知らせは高々 1 つ | 1 つの hook がメモを先に選び、添えたらセッションの知らせを選ばない |
+| | `MemoNotMissed`: メモの files を触った呼び出しが済んだら、メモは伝わっている | メモはセッションの知らせに譲らない |
+| | `ToldIsShown`: 伝えたことにした知らせは、どれかの結果に添えてある | 添えない知らせは選ばない |
+| | `PeerNotMissed`: 何も添えずに済んだ呼び出しがあれば、セッションは伝わっている | 回した知らせは、メモを添えなかった次の結果で選ぶ |
+| `NoticeOverlapBoth.cfg` | `OneGuide` が破れる (`violated` を期待) | 2 つの hook が別々に添えると重なる。1 つの hook にまとめた根拠 |
+| `NoticeOverlapPeerFirst.cfg` | `MemoNotMissed` が破れる (`violated` を期待) | セッションの知らせを先にすると、次に触るとは限らないファイルのメモが伝わらない。メモを先にした根拠 |
+| `NoticeOverlapDrop.cfg` | `ToldIsShown` が破れる (`violated` を期待) | 両方を選んでから片方を捨てると、捨てた知らせが伝えたことになる |
 | `EdgeBind.cfg` | `BindOnce`: 結びついた端点は、辺が消されるまで名前や別のセッションに戻らない | `Add`、`Remove`、`Bind` が `edges/.lock` の中で読んでから書く。`edge add` は辺があれば端点を残す |
 | | `NoResurrect`: `edge rm` で消した辺を結びつけの書き込みが作り直さない (辺を無い状態から作るのは `edge add` だけ) | `Bind` はロックの中で、辺があるときだけ書き直す |
 | `EdgeBindRaceAdd.cfg` | `BindOnce` が破れる (`violated` を期待) | ロック無しで `edge add` が読んでから書くと、間に結びついた端点を読んだ値 (名前) に戻す |
@@ -76,7 +84,7 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 
 mod の側 (取る → 送る → 届かなければ戻す、spawn で前景にならなければ戻さない、Discard は from open) は
 `hooks/deps.test.tsx` が `park` と `spawn` の呼び出しの列で固定する。`AtMostOnce` / `NoneMissed` / `Informed` は
-`hooks/notice.test.tsx` が並列の `tool.call` と `work get` の compact の回数で固定する。回数を数える側は
+`hooks/notice.test.tsx` が並列の `tool.call` と `work get` の compact の回数で固定し、`NoticeOverlap.cfg` の不変条件は `hooks/peer-notice.test.tsx` が固定する。回数を数える側は
 `worklog/worklog_test.go` が固定する。
 
 ## 前提

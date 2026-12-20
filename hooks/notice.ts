@@ -22,10 +22,10 @@ import type { ParkingItem, ParkingItemList, Work } from '../types'
 
 const notified = atom({ plugin: 'agents-daemon', key: 'notified' } as const, { compactions: 0, ids: [], delivered: [] })
 
-// kindLabel はメモの種類の語 (park tool の kind の語のまま)。終了したセッションから移したメモ (origin adopted) は
-// adopted を添える。アプリ (gui/frontend/src/memo.js) とバイナリ (parkhand) も同じ語で出す。
-export function kindLabel(memo: { kind: string; origin?: string }): string {
-  return memo.origin === 'adopted' ? `${memo.kind}・adopted` : memo.kind
+// originMark は題の前に添える印。終了したセッションから移したメモ (origin adopted) にだけ付ける。
+// アプリ (gui/frontend/src/memo.js) とバイナリ (parkhand) も同じ語で出す。
+function originMark(memo: ParkingItem): string {
+  return memo.origin === 'adopted' ? '[adopted] ' : ''
 }
 
 // repo の下に置く worktree (Claude Code の EnterWorktree の置き場)。
@@ -155,7 +155,7 @@ function inRepo(path: string, repo: string): string {
 function describe(path: string, memos: ParkingItem[]): string {
   const lines = [`${path} に関係するパーキングのメモ。ほかのセッションが脇で見つけて置いたもので、まだ片付いていない。`]
   for (const memo of memos) {
-    lines.push(`- [${kindLabel(memo)}] ${indent(memo.title)} (${memo.id})`)
+    lines.push(`- ${originMark(memo)}${indent(memo.title)} (${memo.id})`)
     if (memo.detail) lines.push(`  ${indent(memo.detail)}`)
     if (memo.default_taken) lines.push(`  置いた作業の中での既定: ${indent(memo.default_taken)}`)
   }

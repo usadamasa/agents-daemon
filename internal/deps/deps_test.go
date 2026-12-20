@@ -163,7 +163,7 @@ func TestBuild_memos(t *testing.T) {
 	const main, wt, other = "/src/home/agents-daemon", "/src/home/agents-daemon/.claude/worktrees/x", "/src/home/dotfile"
 	memo := parking.Item{
 		ID: "20261018T090000-aaaa", Repo: main, Status: parking.StatusOpen,
-		Kind: parking.KindAside, Title: "保持期間の根拠が無い", Detail: "d", Files: []string{"a.go"}, DefaultTaken: "やらない",
+		Title: "保持期間の根拠が無い", Detail: "d", Files: []string{"a.go"}, DefaultTaken: "やらない",
 		Sources: []parking.Source{
 			{SessionID: "B", TaskID: "1", CWD: wt, At: t0},
 			{SessionID: "A", CWD: main, Detail: "別の補足", At: t0.Add(time.Hour)},
@@ -171,7 +171,7 @@ func TestBuild_memos(t *testing.T) {
 	}
 	lone := parking.Item{
 		ID: "20261018T100000-bbbb", Repo: other, Status: parking.StatusOpen,
-		Kind: parking.KindPreference, Title: "alias の命名",
+		Title:   "alias の命名",
 		Sources: []parking.Source{{SessionID: "C", CWD: other, At: t0}},
 	}
 	d := build(input{
@@ -198,7 +198,7 @@ func TestBuild_memos(t *testing.T) {
 		t.Fatalf("memos = %+v", got)
 	}
 	p := got[0]
-	if p.ID != memo.ID || p.Kind != parking.KindAside || p.Title != memo.Title || p.Detail != "d" || p.DefaultTaken != "やらない" || len(p.Files) != 1 {
+	if p.ID != memo.ID || p.Title != memo.Title || p.Detail != "d" || p.DefaultTaken != "やらない" || len(p.Files) != 1 {
 		t.Errorf("memo = %+v", p)
 	}
 	if len(p.Sources) != 2 || p.Sources[0].SessionID != "A" || p.Sources[0].Detail != "別の補足" || p.Sources[1].SessionID != "B" {
@@ -220,7 +220,7 @@ func TestBuild_handed(t *testing.T) {
 	const main, other, otherWT, fresh = "/src/home/agents-daemon", "/src/home/dotfile", "/src/home/dotfile/.claude/worktrees/y", "/src/home/fresh"
 	handed := func(id, to string, at time.Time) parking.Item {
 		return parking.Item{
-			ID: id, Repo: main, Status: parking.StatusHanded, HandedTo: to, Kind: parking.KindAside, Title: "メモ " + id, Origin: parking.OriginPlaced,
+			ID: id, Repo: main, Status: parking.StatusHanded, HandedTo: to, Title: "メモ " + id, Origin: parking.OriginPlaced,
 			Sources: []parking.Source{{SessionID: "P", CWD: main, At: at}},
 		}
 	}

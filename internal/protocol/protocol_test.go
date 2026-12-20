@@ -7,29 +7,29 @@ import (
 
 func TestDecodeReadsValidInput(t *testing.T) {
 	var got Memo
-	if err := Decode(strings.NewReader(`{"kind":"aside","title":"t","files":["a"]}`), "Memo", &got); err != nil {
+	if err := Decode(strings.NewReader(`{"title":"t","files":["a"]}`), "Memo", &got); err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
-	if got.Kind != "aside" || got.Title != "t" || len(got.Files) != 1 {
+	if got.Title != "t" || len(got.Files) != 1 {
 		t.Errorf("Decode = %+v", got)
 	}
 }
 
 func TestDecodeRejectsInputOutsideSchema(t *testing.T) {
-	cases := map[string]string{
-		"空":          ``,
-		"JSON でない":   `{`,
-		"required":   `{"kind":"aside"}`,
-		"enum":       `{"kind":"other","title":"t"}`,
-		"型":          `{"kind":"aside","title":1}`,
-		"知らない欄":      `{"kind":"aside","title":"t","extra":1}`,
-		"object でない": `[]`,
+	cases := map[string]struct{ def, in string }{
+		"空":          {"Memo", ``},
+		"JSON でない":   {"Memo", `{`},
+		"required":   {"Memo", `{"detail":"d"}`},
+		"enum":       {"ParkListRequest", `{"status":"other"}`},
+		"型":          {"Memo", `{"title":1}`},
+		"知らない欄":      {"Memo", `{"title":"t","extra":1}`},
+		"object でない": {"Memo", `[]`},
 	}
-	for name, in := range cases {
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			var got Memo
-			if err := Decode(strings.NewReader(in), "Memo", &got); err == nil {
-				t.Errorf("Decode(%q) は error を返さない", in)
+			var got any
+			if err := Decode(strings.NewReader(c.in), c.def, &got); err == nil {
+				t.Errorf("Decode(%q) は error を返さない", c.in)
 			}
 		})
 	}

@@ -28,14 +28,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
-// 置ける種類。進めるのに要る判断と危ない操作の確認は置かずに聞く (#89)。
-const (
-	KindAside      = "aside"
-	KindScope      = "scope"
-	KindPreference = "preference"
-)
-
-// メモの出自。種類 (kind) とは別の軸。
+// メモの出自。
 const (
 	// OriginPlaced は model が park tool (park add) で置いたメモ。
 	OriginPlaced = "placed"
@@ -105,7 +98,7 @@ type (
 // itemOf は e の中身で新しいメモの記録を組む。
 func itemOf(id, repo string, e Entry, origin string, src Source) Item {
 	return Item{
-		ID: id, Repo: repo, Kind: e.Kind, Title: e.Title, Detail: e.Detail, Files: e.Files, DefaultTaken: e.DefaultTaken,
+		ID: id, Repo: repo, Title: e.Title, Detail: e.Detail, Files: e.Files, DefaultTaken: e.DefaultTaken,
 		Origin: origin, Sources: []Source{src}, Status: StatusOpen,
 	}
 }
@@ -137,9 +130,6 @@ type Added = protocol.ParkAdded
 func (s Store) add(repo string, e Entry, origin string, src Source) (Added, error) {
 	if s.Dir == "" {
 		return Added{}, errors.New("parking の置き場所が無い")
-	}
-	if err := validKind(e.Kind); err != nil {
-		return Added{}, err
 	}
 	e.Title = strings.TrimSpace(e.Title)
 	if e.Title == "" {
@@ -410,14 +400,6 @@ func validStatus(status string) error {
 		return nil
 	}
 	return fmt.Errorf("status %q は open / handed / discarded のどれでもない", status)
-}
-
-func validKind(kind string) error {
-	switch kind {
-	case KindAside, KindScope, KindPreference:
-		return nil
-	}
-	return fmt.Errorf("kind %q は aside / scope / preference のどれでもない", kind)
 }
 
 // validDestination は status に合う宛先かを確かめる。handed には sid:<session_id> か repo:<絶対パス> が要り、

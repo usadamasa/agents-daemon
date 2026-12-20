@@ -1709,11 +1709,29 @@ test("関係の行: 依存を外す操作は行の右端のアイコンだけの
   }
 });
 
-test("メモの単体ビュー: 見出しは repo と種類だけで、置いた出どころは表の From の行に 1 行で出す", async () => {
+test("終了したセッションから移したメモにだけ adopted の印を付け、ほかのメモには何も添えない", async () => {
+  const made = JSON.parse(fixtureDeps);
+  const placed = structuredClone(made.repos[0].memos[0]);
+  made.repos[0].memos.push({ ...placed, id: "memo-adopted", origin: "adopted", title: "残ったタスク" });
+  try {
+    await loadDeps(JSON.stringify(made));
+    q('.node[data-key="task:alpha/2"]').click();
+    const group = [...document.querySelectorAll("#pop .grp")].find((g) => g.querySelector(".gh .ph").textContent === "Memos placed");
+    const marks = new Map([...group.querySelectorAll(".lk")].map((row) => [row.querySelector("button").textContent, [...row.querySelectorAll(".chip")].map((c) => c.textContent)]));
+    assert.deepEqual(marks, new Map([[placed.title, []], ["残ったタスク", ["adopted"]]]));
+    q('.mrow[data-memo="memo-adopted"]').click();
+    assert.equal(q("#pop .head .ph").textContent, "agents-daemon · adopted");
+  } finally {
+    await loadDeps(fixtureDeps);
+    escape();
+  }
+});
+
+test("メモの単体ビュー: 見出しは repo だけで、置いた出どころは表の From の行に 1 行で出す", async () => {
   q('.mrow[data-memo="memo-1"]').click();
   try {
     const pop = q("#pop");
-    assert.equal(pop.querySelector(".head .ph").textContent, "agents-daemon · aside");
+    assert.equal(pop.querySelector(".head .ph").textContent, "agents-daemon");
     assert.deepEqual([...pop.querySelectorAll(".acts .act")].map((b) => b.textContent), ["Task", "Issue", "Discard"]);
     assert.deepEqual([...pop.querySelectorAll(".kv dt")].map((d) => d.textContent), ["Default", "Files", "From"]);
     const from = [...pop.querySelectorAll(".kv dd")].at(-1);
@@ -1746,7 +1764,7 @@ test("渡したメモ (sid:): 宛先のノードの単体ビューに Memos rece
     const pop = q("#pop");
     assert.equal(pop.hidden, false);
     assert.equal(pop.querySelector(".title").textContent, "beta に渡した脇のバグ");
-    assert.equal(pop.querySelector(".head .ph").textContent, "agents-daemon · aside");
+    assert.equal(pop.querySelector(".head .ph").textContent, "agents-daemon");
     assert.deepEqual([...pop.querySelectorAll(".head .chips .chip")].map((c) => c.textContent), ["handed"]);
     // 渡した後のメモに Task / Issue / Discard の動詞は出さない。
     assert.equal(pop.querySelectorAll(".acts .act").length, 0);
@@ -1889,8 +1907,7 @@ test("渡したメモ (repo:): パーキングロットの宛先の repo の節�
   }
 });
 
-test("メモの一覧: 種類は枠だけのラベルで、選んだ行は左の線を持たない", () => {
-  assert.match(css, /^\.mrow \.k \{[^}]*border: 1px solid/m);
+test("メモの一覧: 選んだ行は左の線を持たない", () => {
   assert.doesNotMatch(css, /^\.mrow\.sel \{[^}]*box-shadow/m);
 });
 

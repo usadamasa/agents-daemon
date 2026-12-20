@@ -49,7 +49,7 @@ func (w taskWorld) writeTask(t *testing.T, task record.Task) string {
 // exited は「終了したと確かめた」の代わり。
 func exited(string, time.Time) error { return nil }
 
-// 終了したセッションの未完了のタスクは、kind scope、出自 adopted のメモにしてからタスクの記録を消す。
+// 終了したセッションの未完了のタスクは、出自 adopted のメモにしてからタスクの記録を消す。
 // メモの repo はタスクの記録の repo の鍵で、worktree (cwd) が消えていても本来の repo になる (#618)。
 func TestAdopt_movesTaskToParking(t *testing.T) {
 	w := newTaskWorld()
@@ -62,7 +62,7 @@ func TestAdopt_movesTaskToParking(t *testing.T) {
 		t.Fatalf("Adopt() error = %v", err)
 	}
 	item := added.Item
-	if !added.Created || item.Kind != KindScope || item.Origin != OriginAdopted || item.Title != "README を直す" || item.Detail != "表の列がずれている" || item.Repo != repo {
+	if !added.Created || item.Origin != OriginAdopted || item.Title != "README を直す" || item.Detail != "表の列がずれている" || item.Repo != repo {
 		t.Errorf("item = %+v", item)
 	}
 	if item.DefaultTaken != AdoptedDefault {
@@ -133,14 +133,10 @@ func TestAdopt_requiresExitedSession(t *testing.T) {
 	}
 }
 
-// 種類は aside / scope / preference の 3 つだけ。task は種類ではない (出自は origin が持つ)。model が置いたメモの出自は placed。
-func TestPark_kindAndOrigin(t *testing.T) {
+// model が置いたメモの出自は placed。
+func TestPark_origin(t *testing.T) {
 	w := newTaskWorld()
-	req := Request{Entry: Entry{Kind: "task", Title: "t"}, SessionID: "s1"}
-	if _, err := w.s.Park(req, "/w", w.tasks, testNow); err == nil {
-		t.Errorf("Park() が kind task を通した")
-	}
-	added, err := w.s.Park(Request{Entry: Entry{Kind: KindScope, Title: "t"}, SessionID: "s1"}, "/w", w.tasks, testNow)
+	added, err := w.s.Park(Request{Entry: Entry{Title: "t"}, SessionID: "s1"}, "/w", w.tasks, testNow)
 	if err != nil || added.Item.Origin != OriginPlaced {
 		t.Errorf("Park() = %+v, %v", added, err)
 	}

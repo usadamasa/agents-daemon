@@ -19,7 +19,6 @@ function memo(id: string, title: string, files: string[], by: string[] = ['OTHER
   return {
     id,
     repo: CWD,
-    kind: 'aside',
     origin: 'placed',
     title,
     files,
@@ -205,10 +204,12 @@ test('メモの中身は報告として渡し、改行で案内の行に見せ�
   expect(text).not.toMatch(/^b$/m)
 })
 
-test('終了したセッションから移したメモ (origin adopted) は種類に adopted を添えて伝える', async ($, on) => {
-  world(on, { [LIST.join(' ')]: [memo('m1', '残ったタスク', ['a.go'], ['OTHER'], { kind: 'scope', origin: 'adopted' })] })
+test('終了したセッションから移したメモ (origin adopted) にだけ adopted の印を添えて伝える', async ($, on) => {
+  world(on, { [LIST.join(' ')]: [memo('m1', '残ったタスク', ['a.go'], ['OTHER'], { origin: 'adopted' }), memo('m2', '脇のバグ', ['a.go'])] })
   await $.session.start(START)
-  expect(context(await touch($, 'Read', `${CWD}/a.go`))).toMatch(/- \[scope・adopted\] 残ったタスク \(m1\)/)
+  const text = context(await touch($, 'Read', `${CWD}/a.go`))
+  expect(text).toMatch(/^- \[adopted\] 残ったタスク \(m1\)$/m)
+  expect(text).toMatch(/^- 脇のバグ \(m2\)$/m)
 })
 
 test('メモは tool の結果のたびに park list で読み、依存図の読み直しを待たない', async ($, on) => {

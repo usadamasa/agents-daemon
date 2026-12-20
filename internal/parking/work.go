@@ -13,7 +13,7 @@ type Works interface {
 	RemoveIfUnchanged(sessionID string, seen worklog.Record, before func() error) (bool, error)
 }
 
-// AdoptWork は終了したセッションの作業 (タスクの無いセッションの記録、#368) を、Adopt と同じ出自 adopted、種類 scope の
+// AdoptWork は終了したセッションの作業 (タスクの無いセッションの記録、#368) を、Adopt と同じ出自 adopted の
 // メモにし、作業の記録を消す。題は見せる題 (人が直した題、推定の題、最初の prompt の順)、detail は最後のターンの要約。
 // exited に渡す時刻は作業の記録の updated_at (Stop ごとに進む)。確かめられなければメモを書かず記録も消さない
 // (models/handoff の LiveTaskKept と同じ門)。メモの repo は記録の repo の鍵で、worktree が消えていても本来の repo に
@@ -33,7 +33,7 @@ func (s Store) AdoptWork(sessionID string, works Works, exited func(sessionID st
 	if err := exited(sessionID, w.UpdatedAt); err != nil {
 		return Added{}, fmt.Errorf("セッション %s の作業は移さない: %w", sessionID, err)
 	}
-	e := Entry{Kind: KindScope, Title: title, Detail: w.Summary, DefaultTaken: AdoptedDefault}
+	e := Entry{Title: title, Detail: w.Summary, DefaultTaken: AdoptedDefault}
 	// 記録の lock の中で、確認のときから変わっていなければメモを書いてから消す (Adopt と同じ)。書き換わっていれば
 	// メモを書かず記録も消さずにゼロ値の Added を返す。
 	var added Added

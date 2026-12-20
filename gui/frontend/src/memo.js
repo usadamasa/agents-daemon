@@ -1,4 +1,4 @@
-// パーキングのメモの見せ方 (時刻、古さ、種類の語)。
+// パーキングのメモの見せ方 (時刻、古さ、出自の印)。
 
 // lastPlacedAt はメモが最後に置かれた時刻 (sources は新しい順)。
 export function lastPlacedAt(memo) {
@@ -13,10 +13,9 @@ export function isStale(memo, now, days) {
   return !Number.isNaN(ms) && now - ms > days * DAY_MS;
 }
 
-// kindLabel はメモの種類の語 (park tool の kind の語のまま)。終了したセッションから移したメモ (origin adopted) は
-// adopted を添える。
-export function kindLabel(memo) {
-  return memo.origin === "adopted" ? `${memo.kind} · adopted` : memo.kind;
+// originMark はメモに添える印の語。終了したセッションから移したメモ (origin adopted) にだけ付き、ほかは空。
+export function originMark(memo) {
+  return memo.origin === "adopted" ? "adopted" : "";
 }
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;

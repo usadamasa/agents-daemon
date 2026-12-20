@@ -248,8 +248,6 @@ type EventLogField struct {
 
 // Memo はパーキングロットに置くメモの中身。park の tool の入力でもある。
 type Memo struct {
-	// メモの種類。
-	Kind string `json:"kind"`
 	// メモを 1 行で。同じ repo に同じ title の open のメモがあれば 1 つにまとまる。
 	Title string `json:"title"`
 	// 後で取り出した人が文脈を復元できる説明。
@@ -265,7 +263,6 @@ type ParkingItem struct {
 	ID string `json:"id"`
 	// 置いたときの cwd の main worktree のパス (git の外なら cwd)。依存図の repo の鍵と同じ。
 	Repo         string   `json:"repo"`
-	Kind         string   `json:"kind"`
 	Title        string   `json:"title"`
 	Detail       string   `json:"detail,omitempty"`
 	Files        []string `json:"files,omitempty"`
@@ -406,7 +403,6 @@ type DepsSession struct {
 // ParkingCard はメモ 1 つ。DepsRepo.memos では open のメモ、HandedMemo.memo では渡したメモ。
 type ParkingCard struct {
 	ID           string   `json:"id"`
-	Kind         string   `json:"kind"`
 	Origin       string   `json:"origin"`
 	Title        string   `json:"title"`
 	Detail       string   `json:"detail,omitempty"`

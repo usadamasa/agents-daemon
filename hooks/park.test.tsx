@@ -34,7 +34,7 @@ function output(stdout: string, exitCode = 0, stderr = ''): ProcessRunResult {
 }
 
 function item(id: string) {
-  return { id, kind: 'aside', title: 't', sources: [{ session_id: 'SELF', cwd: CWD, at: '2026-10-19T01:00:00Z' }] }
+  return { id, title: 't', sources: [{ session_id: 'SELF', cwd: CWD, at: '2026-10-19T01:00:00Z' }] }
 }
 
 // park add に答える。
@@ -55,19 +55,19 @@ test('session.start で park の tool を登録する', async ($, on) => {
   expect(tool.name).toBe('park')
   // 「聞く」の代わりとして prompt の tool 一覧に並べる。ToolSearch の裏に回さない。
   expect(tool.isDeferred).toBe(false)
-  expect(tool.inputSchema.properties.kind.enum).toEqual(['aside', 'scope', 'preference'])
-  expect(tool.inputSchema.required).toEqual(['kind', 'title'])
-  // session_id と cwd は model に書かせない。
-  expect(tool.inputSchema.properties.session_id).toBeUndefined()
-  expect(tool.inputSchema.properties.cwd).toBeUndefined()
+  expect(tool.inputSchema.required).toEqual(['title'])
+  expect(Object.keys(tool.inputSchema.properties)).toEqual(['title', 'detail', 'files', 'default_taken'])
+  // session_id と cwd は model に書かせない (上の欄の一覧に無い)。
   expect(tool.description).toMatch(/進めるのに要る判断/)
   expect(tool.description).toMatch(/危ない操作の確認/)
-  // 依頼の対象を狭める判断を scope に置くと、既定の「やらない」で依頼が欠けたまま進む。置かずに聞く側へ並べる。
+  // 依頼の対象を狭める判断をメモに置くと、依頼が欠けたまま進む。置かずに聞く側へ並べる。
   expect(tool.description).toMatch(/依頼の対象を狭める判断/)
-  // 置くときの「既定はやらない」は今の作業の中だけに効き、後で拾ってタスクにするときは着手が既定になる。
+  // 手を付けないのは今の作業の中だけで、後で拾ってタスクにするときは着手が既定になる。
   expect(tool.description).toMatch(/後で拾ってタスクにするときの既定は着手/)
   // 置いたメモの前提が作業の中で消えたら、unpark で取り下げる。
   expect(tool.description).toMatch(/前提が.*消えたら.*unpark/)
+  // 置いたメモに利用者が作業の終わりに気付けるよう、報告に題を並べさせる。
+  expect(tool.description).toMatch(/作業を終える報告.*メモの題を並べる/)
 
   // unpark はメモの id だけを受ける。
   const unpark = w.tools[1] as Registered
@@ -89,7 +89,7 @@ test('登録した tool はどれも、その名前の呼び出しに mod が答
   for (const { name } of w.tools) {
     const tool = `mcp__agents-daemon__${String(name)}`
     // matcher が外れていれば、答える hook が無く呼び出しが投げる。
-    const res = await $.tool.call({ tool, kind: 'aside', title: 't', id: 'm1', action: 'fixed' } as never).catch(err => ({ result: undefined, deny: undefined, err: `${tool}: ${String(err)}` }))
+    const res = await $.tool.call({ tool, title: 't', id: 'm1', action: 'fixed' } as never).catch(err => ({ result: undefined, deny: undefined, err: `${tool}: ${String(err)}` }))
     expect('err' in res ? res.err : '').toBe('')
   }
 })
@@ -101,7 +101,6 @@ test('tool の呼び出しは park add に JSON を stdin で渡し、新しく�
 
   const res = await $.tool.call({
     tool: TOOL,
-    kind: 'aside',
     title: '保持期間の根拠が無い',
     detail: 'housekeeping.go の定数',
     default_taken: 'やらない',
@@ -111,7 +110,7 @@ test('tool の呼び出しは park add に JSON を stdin で渡し、新しく�
   expect(JSON.parse(w.ran[0]?.stdin ?? '')).toEqual({
     session_id: 'SELF',
     cwd: CWD,
-    memo: { kind: 'aside', title: '保持期間の根拠が無い', detail: 'housekeeping.go の定数', default_taken: 'やらない' },
+    memo: { title: '保持期間の根拠が無い', detail: 'housekeeping.go の定数', default_taken: 'やらない' },
   })
   expect(String(res.result)).toMatch(/^メモを置きました \(20261019T010000-abcd1234\)。既定 \(やらない\) で進めてください/)
   // 置いた後に依存図は読み直さない (pane は開いている間だけ自分で読み直す)。
@@ -122,7 +121,7 @@ test('既に置かれていたメモにまとまったら、そう伝える', as
   const w = world(on, answer(false))
   await $.session.start(START)
 
-  const res = await $.tool.call({ tool: TOOL, kind: 'scope', title: 't' } as never)
+  const res = await $.tool.call({ tool: TOOL, title: 't' } as never)
   expect(String(res.result)).toMatch(/^既に置かれていたメモ \(20261019T010000-abcd1234\) にまとめました。既定で進めてください/)
   expect(w.ran.at(-1)?.argv).toEqual([BIN, 'park', 'add'])
 })
@@ -132,19 +131,19 @@ test('model が session_id を入れてきても、このセッションの ID �
   await $.session.start(START)
   w.ran.length = 0
 
-  await $.tool.call({ tool: TOOL, kind: 'aside', title: 't', session_id: 'OTHER' } as never)
+  await $.tool.call({ tool: TOOL, title: 't', session_id: 'OTHER' } as never)
   const req = JSON.parse(w.ran[0]?.stdin ?? '')
   expect(req.session_id).toBe('SELF')
   expect(req.memo.session_id).toBeUndefined()
 })
 
 test('park add が失敗したら、置けなかった理由を model へ返す', async ($, on) => {
-  world(on, () => output('', 1, 'kind "decision" は aside / scope / preference のどれでもない'))
+  world(on, () => output('', 1, 'title が空'))
   await $.session.start(START)
 
-  const res = await $.tool.call({ tool: TOOL, kind: 'decision', title: 't' } as never)
+  const res = await $.tool.call({ tool: TOOL, title: ' ' } as never)
   // deny の文面は model にエラーの結果として届く。
-  expect(res.deny).toMatch(/^メモを置けませんでした: kind "decision"/)
+  expect(res.deny).toMatch(/^メモを置けませんでした: title が空/)
 })
 
 const UNPARK = 'mcp__agents-daemon__unpark'

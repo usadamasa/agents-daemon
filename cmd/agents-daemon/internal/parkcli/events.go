@@ -23,7 +23,7 @@ func parkAdd(stateDir string, s parking.Store, req protocol.ParkAddRequest, cwd 
 		parkFailed(stateDir, now, "add", req.SessionID, err)
 		return added, err
 	}
-	fields := []string{kv("memo", added.Item.ID), kv("kind", added.Item.Kind), kv("created", added.Created)}
+	fields := []string{kv("memo", added.Item.ID), kv("created", added.Created)}
 	// 同じ置き方をまとめたときは sources に足さないので、最後の source では今回のタスクを引けない。
 	if task := tasks.ActiveTaskID(req.SessionID); task != "" {
 		fields = append(fields, kv("task", task))

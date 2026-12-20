@@ -15,7 +15,7 @@ func TestBuild_githubRepo(t *testing.T) {
 	d := build(input{
 		Tasks: []record.Task{task("A", "1", "調査", "pending", main), task("B", "1", "実装", "pending", wt)},
 		Parking: []parking.Item{{
-			ID: "20261018T100000-bbbb", Repo: other, Status: parking.StatusOpen, Kind: parking.KindAside, Title: "メモだけの repo",
+			ID: "20261018T100000-bbbb", Repo: other, Status: parking.StatusOpen, Title: "メモだけの repo",
 			Sources: []parking.Source{{SessionID: "C", CWD: other, At: t0}},
 		}},
 		Locate: places(map[string]gitrepo.Place{main: {Repo: main, Branch: "main"}, wt: {Repo: main, Branch: "x"}}),

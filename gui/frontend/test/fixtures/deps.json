@@ -15,7 +15,6 @@
       "memos": [
         {
           "id": "memo-1",
-          "kind": "aside",
           "origin": "placed",
           "title": "ついでに見つけた空の配列の扱い",
           "detail": "deps の repos が空のときに一覧の見出しが 0 件と出ない",
@@ -27,7 +26,6 @@
         },
         {
           "id": "memo-2",
-          "kind": "scope",
           "origin": "placed",
           "title": "ラベルの文言も揃えるか",
           "detail": "gui/main.go:5 の文言と #7 を見る。issue:usadamasa/workspace#8 の #8 も見る",
@@ -52,7 +50,6 @@
     {
       "memo": {
         "id": "handed-repo",
-        "kind": "scope",
         "origin": "placed",
         "title": "other の README を直す",
         "sources": [{ "session_id": "sid-alpha", "task_ref": "task:alpha/2", "session": "alpha", "live": true, "at": "2026-11-07T02:20:00Z" }]
@@ -64,7 +61,6 @@
     {
       "memo": {
         "id": "handed-session",
-        "kind": "aside",
         "origin": "placed",
         "title": "beta に渡した脇のバグ",
         "detail": "gui/main.go:5 を見る",
@@ -77,7 +73,6 @@
     {
       "memo": {
         "id": "handed-gone",
-        "kind": "aside",
         "origin": "placed",
         "title": "終わったセッションに渡したメモ",
         "sources": [{ "session_id": "sid-alpha", "session": "alpha", "live": true, "at": "2026-11-07T01:00:00Z" }]

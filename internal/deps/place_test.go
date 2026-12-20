@@ -35,7 +35,7 @@ func TestBuild_worktreeが消えた終了セッションを記録のrepoの鍵�
 			exited("X", gone, main),
 			exited("Y", goneTask, main),
 		},
-		Parking: []parking.Item{{ID: "m1", Repo: main, Status: parking.StatusOpen, Origin: parking.OriginAdopted, Kind: parking.KindScope, Title: "移した作業"}},
+		Parking: []parking.Item{{ID: "m1", Repo: main, Status: parking.StatusOpen, Origin: parking.OriginAdopted, Title: "移した作業"}},
 		Locate:  places(map[string]gitrepo.Place{main: {Repo: main, Branch: "main"}}),
 	})
 

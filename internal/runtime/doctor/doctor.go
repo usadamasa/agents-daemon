@@ -1,6 +1,6 @@
 // Package doctor は `doctor` サブコマンド (daemon が動作するための前提条件の診断) の実装を提供する。
-// 多重化ツールへの到達性、pane の見え方 (session の出どころと transcript の末尾を含む)、rex の前提、statusline の
-// state、設定、daemon の稼働、peer messaging、解決済みパスを Report に集めてから書く。文字の出力 (write) と `--json` の
+// 多重化ツールへの到達性、pane の見え方 (session の出どころと transcript の末尾を含む)、rex の前提、
+// 設定、daemon の稼働、peer messaging、解決済みパスを Report に集めてから書く。文字の出力 (write) と `--json` の
 // 出力が同じ判定を見るためで、JSON の形は Report の json tag が決める。他の読むだけの診断 (inspect / status / logs) は
 // verify パッケージ。
 package doctor
@@ -20,7 +20,6 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/claudesessions"
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
-	"github.com/usadamasa/agents-daemon/internal/ratelimit"
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
 	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
@@ -64,7 +63,6 @@ type Report struct {
 	Backend       BackendReport        `json:"backend"`
 	Panes         *PanesReport         `json:"panes,omitempty"`
 	Premises      *PremisesReport      `json:"premises,omitempty"`
-	RateLimits    *RateLimitsReport    `json:"rate_limits,omitempty"`
 	Config        *ConfigReport        `json:"config,omitempty"`
 	DreamPolicy   *DreamPolicyReport   `json:"dream_policy,omitempty"`
 	Daemon        *DaemonReport        `json:"daemon,omitempty"`
@@ -145,33 +143,6 @@ type PremisesReport struct {
 	Findings []multiplexer.PremiseFinding `json:"findings"`
 }
 
-// RateLimitsReport は Claude agent の pane ごとの利用上限 state (statusline が書く rate-limits/)。
-// daemon は読まない。statusline が配線されているかの確認に出す。
-type RateLimitsReport struct {
-	Sessions []SessionRateLimitReport `json:"sessions"`
-}
-
-// SessionRateLimitReport は 1 pane (1 セッション) ぶんの state。State が nil ならファイルがまだ無い。
-type SessionRateLimitReport struct {
-	PaneID    string                `json:"pane_id"`
-	SessionID string                `json:"session_id,omitempty"`
-	Error     string                `json:"error,omitempty"`
-	State     *RateLimitStateReport `json:"state"`
-}
-
-// RateLimitStateReport は state ファイルの中身。ウィンドウはどちらも state にあるときだけ埋まる
-// (5 時間ウィンドウの無いプランでは seven_day だけ)。
-type RateLimitStateReport struct {
-	ObservedAt       time.Time  `json:"observed_at"`
-	AgeSeconds       int64      `json:"age_seconds"`
-	FiveHourUsed     *float64   `json:"five_hour_used_percentage,omitempty"`
-	FiveHourResetsAt *time.Time `json:"five_hour_resets_at,omitempty"`
-	SevenDayUsed     *float64   `json:"seven_day_used_percentage,omitempty"`
-	SevenDayResetsAt *time.Time `json:"seven_day_resets_at,omitempty"`
-	// SessionIDMismatch はファイル名と中身の session_id が食い違うときの中身の値。
-	SessionIDMismatch string `json:"session_id_mismatch,omitempty"`
-}
-
 // ConfigReport は設定ファイル (config.json) の有無と実効値。Fields はファイルがあるときだけ埋まる。
 type ConfigReport struct {
 	Path      string              `json:"path"`
@@ -225,7 +196,6 @@ type PeerMessagingReport struct {
 type PathsReport struct {
 	Config      string `json:"config"`
 	StateDir    string `json:"state_dir"`
-	RateLimits  string `json:"rate_limits"`
 	Transcripts string `json:"transcripts"`
 	Registry    string `json:"registry"`
 	PIDFile     string `json:"pid_file"`
@@ -260,7 +230,6 @@ func Collect(ctx context.Context, in Input) (Report, error) {
 	}
 	rep.Panes = collectPanes(ctx, in.Client, panes, in.ClaudeConfigDir, in.Now)
 	rep.Premises = collectPremises(ctx, in.Premises, in.Place)
-	rep.RateLimits = collectRateLimitStates(in.Paths, rep.Panes.Claude, in.Now)
 	rep.Config = collectConfigState(in.Paths)
 	rep.DreamPolicy = collectDreamPolicy(in.DreamPolicy)
 	rep.Daemon = collectDaemonState(in.Paths, in.Now)
@@ -357,46 +326,6 @@ func collectPremises(ctx context.Context, checker multiplexer.PremiseChecker, pl
 		return rep
 	}
 	rep.Findings = append(rep.Findings, checker.CheckPremises(ctx, place.Block)...)
-	return rep
-}
-
-// collectRateLimitStates は ingest-statusline が書き出す rate-limits.json の有無と中身を集める。ファイルが無いこと自体は
-// 異常ではない (statusline から ingest-statusline がまだ 1 度も rate_limits を受け取っていない)。
-func collectRateLimitStates(p apppath.Paths, panes []PaneReport, now time.Time) *RateLimitsReport {
-	rep := &RateLimitsReport{Sessions: []SessionRateLimitReport{}}
-	for _, pane := range panes {
-		rep.Sessions = append(rep.Sessions, collectSessionRateLimitState(p, pane, now))
-	}
-	return rep
-}
-
-// collectSessionRateLimitState は 1 セッションぶんの state を集める。
-func collectSessionRateLimitState(p apppath.Paths, pane PaneReport, now time.Time) SessionRateLimitReport {
-	rep := SessionRateLimitReport{PaneID: pane.PaneID, SessionID: pane.SessionID}
-	state, err := ratelimit.New(p.StateDir()).Load(pane.SessionID)
-	if err != nil {
-		rep.Error = err.Error()
-		return rep
-	}
-	if state == nil {
-		return rep
-	}
-	rep.State = &RateLimitStateReport{
-		ObservedAt: state.ObservedAt,
-		AgeSeconds: roundSeconds(now.Sub(state.ObservedAt)),
-	}
-	if state.HasFiveHour() {
-		rep.State.FiveHourUsed, rep.State.FiveHourResetsAt = new(state.FiveHourUsed), new(state.FiveHourResetsAt)
-	}
-	if state.HasSevenDay() {
-		rep.State.SevenDayUsed, rep.State.SevenDayResetsAt = new(state.SevenDayUsed), new(state.SevenDayResetsAt)
-	}
-	// ファイル名と中身の session_id は必ず一致するはずなので、一致しているときは
-	// 出さない。食い違っていたら state の対応付けが壊れているということなので、
-	// そのときだけ報告する。
-	if state.SessionID != "" && state.SessionID != pane.SessionID {
-		rep.State.SessionIDMismatch = state.SessionID
-	}
 	return rep
 }
 
@@ -527,7 +456,6 @@ func collectPaths(p apppath.Paths, claudeConfigDir string) *PathsReport {
 	return &PathsReport{
 		Config:      p.ConfigFile(),
 		StateDir:    p.StateDir(),
-		RateLimits:  ratelimit.New(p.StateDir()).Dir + "/<session_id>.json",
 		Transcripts: transcript.New(claudeConfigDir).Dir + "/*/<session_id>.jsonl",
 		Registry:    claudesessions.New(claudeConfigDir).Dir + "/<pid>.json",
 		PIDFile:     p.PIDFile(),

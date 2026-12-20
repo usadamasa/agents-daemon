@@ -34,7 +34,6 @@ func newTestRuntime(t *testing.T, client multiplexerClient, startedAt time.Time)
 	statusPath := filepath.Join(dir, "status.json")
 	// sidecar file のディレクトリは置き場を指すだけで作らない。
 	// 存在しないディレクトリは「state 無し」として扱われる。
-	// 利用上限 state が要るテストは r.store.RateLimits.Dir へ書く。
 	r := newDaemonRuntime(client, log, statusPath, sessionstate.NewFS(fsys, dir), func(time.Duration) {}, startedAt)
 	r.fs = fsys
 	r.repoKey = func(cwd string) string { return cwd }

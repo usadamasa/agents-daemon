@@ -21,7 +21,7 @@ import (
 )
 
 // ランタイム状態は揮発物として扱い、daemon 自身が古いものを消す。sidecar file の
-// 保持期間は書式のパッケージ (ratelimit、sessioncontext、tasklog、parking、edge、ledger、limitlog、turnfailure、quotaresume) が持つ (どれだけ古い state が
+// 保持期間は書式のパッケージ (sessioncontext、tasklog、parking、edge、ledger、limitlog、turnfailure、quotaresume) が持つ (どれだけ古い state が
 // 判定に効くかは、その state を読む側の知識のため)。ここに残すのはログの保持期間と、掃除の間隔だけ。
 const (
 	// logRetention は rotate 済みログ (daemon.log.YYYY-MM-DD と events.log.YYYY-MM-DD) を残す期間。
@@ -120,14 +120,13 @@ func (r *daemonRuntime) housekeep(logPath string, now time.Time) {
 		}
 		logs += n
 	}
-	states, contexts, err := r.store.Prune(now)
+	contexts, err := r.store.Prune(now)
 	if err != nil {
 		r.log.Logf("sidecar file の削除でエラー: %v", err)
 	}
-	removed := logs + states + contexts
+	removed := logs + contexts
 	counts := []string{
 		fmt.Sprintf("rotated ログ %d 件", logs),
-		fmt.Sprintf("利用上限 state %d 件", states),
 		fmt.Sprintf("context state %d 件", contexts),
 	}
 	for _, s := range r.sidecars() {

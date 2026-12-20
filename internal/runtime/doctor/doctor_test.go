@@ -16,10 +16,8 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer/multiplexerfake"
-	"github.com/usadamasa/agents-daemon/internal/ratelimit"
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
-	"github.com/usadamasa/agents-daemon/internal/statefile"
 )
 
 var errFakeUnreachable = errors.New("fake: rex unreachable")
@@ -54,7 +52,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("rex に到達できれば pane 一覧・state・設定・daemon・パスを報告して nil を返す", func(t *testing.T) {
+	t.Run("rex に到達できれば pane 一覧・設定・daemon・パスを報告して nil を返す", func(t *testing.T) {
 		home := t.TempDir()
 		client := &multiplexerfake.Client{
 			ReachableFunc: func(context.Context) error { return nil },
@@ -77,7 +75,6 @@ func TestRun(t *testing.T) {
 			"backend: rex (rex の block の中)",
 			"OK: rex server は稼働しています",
 			"pane=p1", "session_id=session-abc",
-			"state ファイルはまだありません",
 			"は存在しません。全項目デフォルト値で動作します",
 			"daemon は起動していません",
 			"-- peer messaging",
@@ -90,101 +87,6 @@ func TestRun(t *testing.T) {
 		}
 		if strings.Contains(out, "pane=p2") {
 			t.Errorf("Claude agent でない pane を列挙してしまっている: %s", out)
-		}
-	})
-
-	t.Run("rate-limits.json があれば観測時刻と使用率と解除時刻を報告する (判定には使わない)", func(t *testing.T) {
-		home := t.TempDir()
-		p := apppath.New(home, "", "")
-		writeJSONFile(t, mustRateLimitFile(t, p, "sess-1"), map[string]any{
-			"five_hour":   map[string]any{"used_percentage": 95, "resets_at": fixedNow.Add(time.Hour).Unix()},
-			"observed_at": fixedNow.Add(-time.Minute).Unix(),
-			"session_id":  "sess-1",
-		})
-		client := &multiplexerfake.Client{
-			ReachableFunc: func(context.Context) error { return nil },
-			PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) {
-				return []multiplexer.Pane{{
-					Agent:       "claude-code",
-					AgentStatus: multiplexer.AgentStatusIdle,
-					PaneID:      "p1",
-					SessionID:   "sess-1",
-				}}, nil
-			},
-		}
-
-		var buf bytes.Buffer
-		if err := Run(context.Background(), &buf, doctorInput(client, sessioncontext.MultiplexerKindRex, p, fixedNow)); err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
-		out := buf.String()
-		// 時刻はファイルの epoch 秒から time.Unix で組み立てるので、表示はローカルの tz になる。
-		resetsAt := time.Unix(fixedNow.Add(time.Hour).Unix(), 0).Format(time.RFC3339)
-		for _, want := range []string{"(1m0s 前)", "five_hour.used_percentage: 95.0%", "five_hour.resets_at: " + resetsAt} {
-			if !strings.Contains(out, want) {
-				t.Errorf("出力に %q が無い: %s", want, out)
-			}
-		}
-		for _, stale := range []string{"鮮度", "閾値", "ゲート"} {
-			if strings.Contains(out, stale) {
-				t.Errorf("旧判定の語 %q が残っている: %s", stale, out)
-			}
-		}
-	})
-
-	t.Run("seven_day だけの state は seven_day を報告し five_hour を出さない", func(t *testing.T) {
-		// 5 時間ウィンドウの無いプラン (Ultra) の state (#338)
-		home := t.TempDir()
-		p := apppath.New(home, "", "")
-		writeJSONFile(t, mustRateLimitFile(t, p, "sess-1"), map[string]any{
-			"seven_day":   map[string]any{"used_percentage": 47, "resets_at": fixedNow.Add(48 * time.Hour).Unix()},
-			"observed_at": fixedNow.Add(-time.Minute).Unix(),
-			"session_id":  "sess-1",
-		})
-		client := &multiplexerfake.Client{
-			ReachableFunc: func(context.Context) error { return nil },
-			PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) {
-				return []multiplexer.Pane{{
-					Agent:       "claude-code",
-					AgentStatus: multiplexer.AgentStatusIdle,
-					PaneID:      "p1",
-					SessionID:   "sess-1",
-				}}, nil
-			},
-		}
-
-		rep, err := Collect(context.Background(), doctorInput(client, sessioncontext.MultiplexerKindRex, p, fixedNow))
-		if err != nil {
-			t.Fatalf("Collect() error = %v", err)
-		}
-		st := rep.RateLimits.Sessions[0].State
-		if st == nil || st.FiveHourUsed != nil || st.FiveHourResetsAt != nil {
-			t.Fatalf("state = %+v, want five_hour 無し", st)
-		}
-		if st.SevenDayUsed == nil || *st.SevenDayUsed != 47 || st.SevenDayResetsAt == nil {
-			t.Fatalf("state = %+v, want seven_day 47%%", st)
-		}
-		body, err := json.Marshal(st)
-		if err != nil {
-			t.Fatalf("json.Marshal() error = %v", err)
-		}
-		if strings.Contains(string(body), "five_hour") {
-			t.Errorf("JSON に five_hour が出ている: %s", body)
-		}
-
-		var buf bytes.Buffer
-		write(&buf, rep)
-		out := buf.String()
-		resetsAt := time.Unix(fixedNow.Add(48*time.Hour).Unix(), 0).Format(time.RFC3339)
-		for _, want := range []string{"seven_day.used_percentage: 47.0%", "seven_day.resets_at: " + resetsAt} {
-			if !strings.Contains(out, want) {
-				t.Errorf("出力に %q が無い: %s", want, out)
-			}
-		}
-		for _, absent := range []string{"five_hour", "0001-01-01"} {
-			if strings.Contains(out, absent) {
-				t.Errorf("出力に %q が出ている: %s", absent, out)
-			}
 		}
 	})
 
@@ -337,11 +239,6 @@ func TestCollectDoctor_JSON(t *testing.T) {
 	})
 
 	t.Run("到達できれば全節が埋まり JSON の key で読める", func(t *testing.T) {
-		writeJSONFile(t, mustRateLimitFile(t, p, "sess-1"), map[string]any{
-			"five_hour":   map[string]any{"used_percentage": 95, "resets_at": fixedNow.Add(time.Hour).Unix()},
-			"observed_at": fixedNow.Add(-90 * time.Second).Unix(),
-			"session_id":  "sess-1",
-		})
 		client := &multiplexerfake.Client{
 			ReachableFunc: func(context.Context) error { return nil },
 			PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) {
@@ -367,7 +264,7 @@ func TestCollectDoctor_JSON(t *testing.T) {
 		if err := json.Unmarshal(body, &got); err != nil {
 			t.Fatalf("json.Unmarshal() error = %v", err)
 		}
-		for _, key := range []string{"backend", "panes", "premises", "rate_limits", "config", "daemon", "peer_messaging", "paths"} {
+		for _, key := range []string{"backend", "panes", "premises", "config", "daemon", "peer_messaging", "paths"} {
 			if _, ok := got[key]; !ok {
 				t.Errorf("JSON に %q が無い:\n%s", key, body)
 			}
@@ -378,17 +275,13 @@ func TestCollectDoctor_JSON(t *testing.T) {
 		if len(rep.Premises.Findings) != 1 || rep.Premises.Skipped != "" {
 			t.Errorf("premises = %+v, want finding 1 件", rep.Premises)
 		}
-		st := rep.RateLimits.Sessions[0].State
-		if st == nil || st.AgeSeconds != 90 || st.FiveHourUsed == nil || *st.FiveHourUsed != 95 {
-			t.Errorf("rate_limits の state = %+v, want 90 秒前で 95%%", st)
-		}
 		if rep.Config.Exists || rep.Daemon.Running {
 			t.Errorf("config/daemon = %+v / %+v, want 設定なし・未起動", rep.Config, rep.Daemon)
 		}
 		// 文字の出力は同じ struct から書く (値の食い違いが無いことの確認)。
 		var buf bytes.Buffer
 		write(&buf, rep)
-		for _, want := range []string{"(1m30s 前)", "OK: rex_version: 0.0.1", "pane=p1 cwd=/repo agent_status=blocked kind=permission"} {
+		for _, want := range []string{"OK: rex_version: 0.0.1", "pane=p1 cwd=/repo agent_status=blocked kind=permission"} {
 			if !strings.Contains(buf.String(), want) {
 				t.Errorf("出力に %q が無い:\n%s", want, buf.String())
 			}
@@ -543,17 +436,6 @@ func findLineContaining(out, substr string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// mustRateLimitFile は sessionID に対応する利用上限 state のパスを返す。
-// ファイル名の組み立ては statefile.SessionPath が唯一の実装元なので、テストもそこを通す。
-func mustRateLimitFile(t *testing.T, p apppath.Paths, sessionID string) string {
-	t.Helper()
-	path, err := statefile.SessionPath(ratelimit.New(p.StateDir()).Dir, sessionID, ".json")
-	if err != nil {
-		t.Fatalf("SessionPath(%q) error = %v", sessionID, err)
-	}
-	return path
 }
 
 // writeJSONFile はテスト用に path へ v を JSON として書き込む (親ディレクトリも作る)。

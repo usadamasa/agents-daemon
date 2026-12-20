@@ -323,7 +323,6 @@ dream が読む `dream.policy` は、daemon の設定と違って既定値に落
   (`doctor` の pane 一覧に `⚠`、status.json に `detect_reason`)。claude を wrapper の shell から起動すると
   pid が合わず、statusline の配線が要る。
 - **statusline を切っていても判定は変わらない。** 上限かどうかと解除時刻は transcript の末尾の entry から取る。
-  `rate-limits/` の state は daemon が読まない (statusline の配線の確認に `doctor` が出すだけ)。
 - **SessionStart から statusline の初回描画までの数秒は対応が無い。** sidecar は statusline が書くため。
   daemon は tick ごとに引き直すので、その後の tick から見える。
 - **上限中に開いた新規セッションは、プロンプトを打って弾かれていないと再開しても

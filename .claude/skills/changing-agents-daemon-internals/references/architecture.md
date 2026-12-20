@@ -9,7 +9,6 @@ statusline・hook・daemon が別々のタイミングで動き、ファイル�
 [1] Claude Code ──再実行──stdin──> agents-daemon statusline (statusLine.command)
                                    または 利用者の statusline ──stdin──> agents-daemon ingest-statusline
                                                    ├──> context/<session_id>.json     (毎回。block → session の対応)
-                                                   ├──> rate-limits/<session_id>.json (あれば。doctor が出すだけ)
                                                    └──> cost/<YYYY-MM-DD>/<session_id>.json (statusline だけ、上限の env があるとき)
                                                                           │
 [2] SessionStart hook ──daemon --ensure──> daemon (常駐 1 プロセス)        │ pane の
@@ -27,7 +26,7 @@ statusline・hook・daemon が別々のタイミングで動き、ファイル�
 
 | 段 | 実体 |
 | ---- | ---- |
-| [1] statusline が block と session の対応を渡す | `sessionstate`、`sessioncontext`、`ratelimit`。記録の無い pane は `claudesessions` が登録簿で補う |
+| [1] statusline が block と session の対応を渡す | `sessionstate`、`sessioncontext`。記録の無い pane は `claudesessions` が登録簿で補う |
 | [2] SessionStart hook が daemon を起こす | `hooks/ensure-daemon.sh`、`daemonstate` (起動の排他)。バイナリの用意は `hooks/build-daemon.sh`、動いている daemon の入れ替わりは `daemon/selfupdate.go`、`update` は `selfupdate` |
 | [3] daemon が監視して再開する | `monitor`、`detect`、`transcript`。毎 tick の判定の順は `monitor` の package doc、不変条件は `monitor/invariants_test.go` |
 | pane の列挙・読み取り・送信 | `multiplexer` (呼び手ごとの interface)、`backend` (rex の外では起こさない)、`rex` (操作と method の対応)、`rex/watch` と `rex/blockstate` (購読の cache)。daemon は rex を control API だけで操作し、CLI を叩くのは spawn の包み (`rex/wrap`) だけ |
@@ -51,7 +50,6 @@ daemon が担わないもの:
 | パス | 書く主体 | 消す主体 (保持期間) | 実体 |
 | ---- | ---- | ---- | ---- |
 | `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` | 人間 | 消さない | `config` |
-| `$STATE/rate-limits/<session_id>.json` | `statusline`、`ingest-statusline` | daemon (24 時間) | `ratelimit` |
 | `$STATE/context/<session_id>.json` | `statusline`、`ingest-statusline` | daemon (pane が見えなくなってから 7 日) | `sessioncontext` |
 | `$STATE/cost/<YYYY-MM-DD>/<session_id>.json` | `statusline` (`CLAUDE_STATUSLINE_SPEND_CAP` があるとき) | `statusline` (45 日) | `statusline/spend` |
 | `$STATE/tasks/<session_id>/<task_id>.json`、`…/todos.json` | `ingest-task` (PostToolUse hook) | daemon (完了 1 日、ほか 7 日)、`park adopt`、`task dismiss` | `tasklog` |

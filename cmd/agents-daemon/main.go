@@ -13,7 +13,7 @@
 //	inspect   画面テキストの分類結果と判定根拠の表示
 //	simulate  使い捨て pane を使った end-to-end 検証
 //	statusline         Claude Code の statusline を描画し、同じプロセスで state file と cost の記録を書く
-//	ingest-statusline  statusline の stdin から context/ と rate-limits/ の state file を書く (自前の statusline から呼ぶ)
+//	ingest-statusline  statusline の stdin から context/ の state file を書く (自前の statusline から呼ぶ)
 //	ingest-task  PostToolUse hook の stdin からタスクを tasks/ に記録する
 //	ingest-turn-failure  StopFailure hook の stdin から turn を終わらせた API error を turn-failures/ に記録する (Stop と UserPromptSubmit で消す)
 //	ingest-quota-resume  Notification hook の stdin から本体の上限待ちの結末 (quota_auto_resume_*) を quota-resume/ に記録する

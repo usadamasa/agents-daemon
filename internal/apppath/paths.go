@@ -3,7 +3,7 @@
 // 設定とランタイム状態で置き場所を分ける。どちらも XDG Base Directory に従い、
 // ハーネスが管理する ~/.claude/ には置かない。設定 (config.json) は利用者が書く
 // ものなので config ($XDG_CONFIG_HOME、無ければ ~/.config) 配下に置く。daemon が
-// 書くランタイム状態 (PID / status / logs / rate-limits) は揮発物なので state
+// 書くランタイム状態 (PID / status / logs / context) は揮発物なので state
 // ($XDG_STATE_HOME、無ければ ~/.local/state) 配下に置く。
 package apppath
 
@@ -96,14 +96,14 @@ func (p Paths) ConfigFile() string {
 	return filepath.Join(p.configDir, "config.json")
 }
 
-// StateDir はランタイム状態 (PID / status / rate-limits / logs) を置くディレクトリ。
+// StateDir はランタイム状態 (PID / status / context / logs) を置くディレクトリ。
 // 構成管理の対象外で、daemon が必要に応じて作成する。
 func (p Paths) StateDir() string {
 	return p.stateDir
 }
 
-// 別プロセスと共有する sidecar file (rate-limits / context) の
-// ディレクトリとファイル名は ratelimit と sessioncontext が StateDir から導出する。
+// 別プロセスと共有する sidecar file (context) の
+// ディレクトリとファイル名は sessioncontext が StateDir から導出する。
 // 読み込み側と同じ場所に置いて、書き出し先の規則が二重にならないようにするため。
 // cost/ (spend) と dream/ (dream) も同じく、書き手のパッケージが StateDir から導出する。
 

@@ -16,7 +16,7 @@ import (
 	"github.com/usadamasa/agents-daemon/tools/release-verify/releaseverify/record"
 )
 
-// stateDirs は複製する state。daemon の動作の引き金になるもの (spawned-sessions、rate-limits、quota-resume、
+// stateDirs は複製する state。daemon の動作の引き金になるもの (spawned-sessions、quota-resume、
 // turn-failures) と daemon 自身のファイルは写さない。
 var stateDirs = []string{"work", "tasks", "edges", "parking", "refs", "sessions", "context", "dream"}
 

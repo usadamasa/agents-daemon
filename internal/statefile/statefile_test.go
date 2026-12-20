@@ -26,9 +26,9 @@ func TestValidSessionID(t *testing.T) {
 
 func TestSessionPath(t *testing.T) {
 	t.Run("dir 配下に session ID と拡張子で組み立てる", func(t *testing.T) {
-		path, err := SessionPath("/state/rate-limits", "sess-1", ".json")
-		if err != nil || path != "/state/rate-limits/sess-1.json" {
-			t.Errorf("SessionPath() = %q, %v, want /state/rate-limits/sess-1.json, nil", path, err)
+		path, err := SessionPath("/state/context", "sess-1", ".json")
+		if err != nil || path != "/state/context/sess-1.json" {
+			t.Errorf("SessionPath() = %q, %v, want /state/context/sess-1.json, nil", path, err)
 		}
 	})
 

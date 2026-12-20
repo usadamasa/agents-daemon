@@ -1,4 +1,4 @@
-# agents-daemon のコマンド・設定・制約
+# agents-daemon のコマンド・設定・アプリ・制約
 
 ## コマンド
 
@@ -258,12 +258,64 @@ issue にする。
 
 ## 設定
 
-daemon と `tell` に設定は無い。`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` は dream だけが読み、
-使うキーは `dream.policy` になる。ほかのキーは無視する。
+`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` は dream だけが読み、使うキーは `dream.policy` だけになる。
+最上位のほかのキーは無視し、`dream` の下の未知のキーはエラーにする。
+形と、キーが無い・規約を読めないときの挙動は dream skill の [policy.md](../../dream/references/policy.md) にある。
 
-`dream.policy` が無ければ dream のコマンドは規約なしで動き、
-キーがあるのに規約が読めなければ dream のコマンドがエラーで止まる。dream skill は `skillGuides` が空なら進まない。
-形と挙動は [README の「利用者の設定」](../../../README.md#利用者の設定) にある。
+利用者が settings の `env` に置く環境変数は [README の「設定」](../../../README.md#設定) にある。
+
+### 置き場を決める環境変数
+
+どれも無ければ既定の置き場を使う。
+
+- `CLAUDE_CONFIG_DIR`: Claude Code の設定ディレクトリ。無ければ `~/.claude`
+- `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME`: 設定・state・バイナリの置き場。`HOME` は既定の起点。
+  絶対パスでない値 (相対、空白だけ) は無いものとして扱い、`HOME` も絶対パスでなければ置き場を決められずに失敗する
+- `REX_BIN_PATH`: spawn した session の包みが実行する rex のバイナリ。無ければ PATH と rex の既定の置き場から探す
+
+### Claude Code と rex が渡す環境変数
+
+利用者は置かない。
+
+- `REX_SERVER`: rex の control API の socket (`unix://` の URL)。無ければ `~/Library/Application Support/rex/server.sock`
+- `REX_BLOCK`: rex が端末に入れる自分の block。rex の中かの判定と `spawn` の足し先の既定に使う。Go のコードで読むのは
+  `rexplace` だけで、ほかに spawn の包みの sh が読む。block の中かの確かめ方は `agents-daemon:setup` skill の 2 段目にある
+- `CLAUDE_CODE_SESSION_ID`: `edge` と `scripts/get-session-id.sh` が自分のセッションを指す
+- `CLAUDE_CODE_MESSAGING_SOCKET` / `CLAUDE_CODE_TMPDIR`: `doctor` が peer messaging の socket を点検する
+- `COLUMNS`: `statusline` の幅
+- `AGENTS_DAEMON_SHARED_REX_SESSION`: 共有の rex session にタブとして起きた印。タブの包みが置き、SessionStart hook と
+  タブの名前を付け直す mod が読む
+
+### Claude Code の設定ディレクトリから読むもの
+
+`CLAUDE_CONFIG_DIR` (無ければ `~/.claude`) の配下を、Claude Code が書いた形のまま読む。書き換えるのは auto memory を消す
+`dream forget` だけ。dream が読む置き場は dream skill の [cli.md](../../dream/references/cli.md) の各 Flags にある。
+
+| パス | 読み手 | 読むもの |
+| ---- | ------ | -------- |
+| `settings.json` | `spawn`、`park hand` | `env.CLAUDE_CODE_SUBAGENT_MODEL` だけ |
+| `sessions/` | daemon、`doctor`、`statusline` | セッションの登録簿 (pid、session id、名前) |
+| `projects/` | `doctor`、`tell` | transcript |
+| `plugins/installed_plugins.json` | `update` | plugin の install 先 |
+
+## 依存図のアプリ (agent-tasks)
+
+SessionStart hook が plugin のソースから建てて、`~/Applications/agent-tasks.app` に置く。
+macOS 以外の環境と、Go toolchain か Xcode Command Line Tools が欠けた Mac では、建てずに `build.log` に 1 行残す。
+アプリがまだ建っていない最初のセッションでは開かず、次のセッションから開く。新しいバージョンへの入れ替わりは
+[plugin の更新後に daemon を入れ替える](#plugin-の更新後に-daemon-を入れ替える) にある。
+
+- アプリはバイナリのサブコマンドを呼ぶだけで、状態はバイナリが持つ。数秒おきに `deps` を読み直し、操作は stdin の JSON で
+  渡す。ログに添える操作主体は `app`
+- 生きているセッションへの指示と依頼は、`tell` が pane の入力欄に文面を入力し、Enter を送って届ける。
+  利用者の答えを待つ prompt が開いている pane、上限の画面が出ている pane、入力欄に書きかけの文がある pane には送らず、
+  理由を文面の下に出す
+- メモやタスクを新しいセッションへ渡すときは、rex の session を新しく作り、その中で Claude Code を起動する
+- 単体ビューの端末のアイコンのボタンは、`focus` でそのセッションの pane の居る window を Rex.app に表示し、Rex.app を手前に
+  出す。PR のノードでは、その PR を作ったセッションが生きていればその pane を開く。Rex.app の Settings で Remote Control を
+  有効にしておく (無効だと Rex.app が断る)
+- 英字のキーの長押しは、アクセント記号の候補ではなく文字の繰り返しになる。候補を出したいときは
+  `defaults write com.github.usadamasa.agents-daemon.agent-tasks ApplePressAndHoldEnabled -bool true` で戻す
 
 ## 既知の制約
 

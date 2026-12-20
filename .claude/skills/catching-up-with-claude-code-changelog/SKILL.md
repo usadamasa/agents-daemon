@@ -89,8 +89,8 @@ rg -a -o -N '.{0,160}(<CHANGELOG で見た設定キーや env 名>).{0,200}' "$B
 
 | ページ | 見る節 | 突き合わせる先 |
 | ---- | ---- | ---- |
-| `https://code.claude.com/docs/en/hooks.md` (27 万文字。SessionStart は先頭付近) | SessionStart の input と stdout の扱い、hook timeout | `hooks/*.sh`、`architecture.md` [2] |
-| `https://code.claude.com/docs/en/statusline.md` | 「When the status line updates」、JSON の field 表、`rate_limits` の節 | `sessionstate`、`architecture.md` [1] |
+| `https://code.claude.com/docs/en/hooks.md` (27 万文字。SessionStart は先頭付近) | SessionStart の input と stdout の扱い、hook timeout | `hooks/*.sh` |
+| `https://code.claude.com/docs/en/statusline.md` | 「When the status line updates」、JSON の field 表、`rate_limits` の節 | `sessionstate`、`statusline` |
 | `https://code.claude.com/docs/en/settings-reference.md`、`env-vars.md` | usage limit、retry の設定キー | `detect` |
 
 ### 5. mod の型の写しを上げる
@@ -117,9 +117,9 @@ task typecheck
    flag 待ちか、window の大きさなど条件、対処の選択肢
 2. 取り込める新機能 (アイデア): 本体の新 field・新 event・新コマンドで daemon の役目を直接果たせるもの、
    daemon に足せる機能。何を置き換えるか、何が簡単になるかを 1〜2 行
-3. 前提が古くなっていた: 今回の範囲より前からの変化で、references の記述が成り立たないもの。別件として分ける
+3. 前提が古くなっていた: 今回の範囲より前からの変化で、この repo の文書かコメントの記述が成り立たないもの。別件として分ける
 4. 文言の確認: 表で「バイナリの文言 / detect / 判定」。変更不要も明示する (書かないと未確認に読める)
-5. docs の直し: references の記述と docs の食い違い。コードは変わらないもの
+5. docs の直し: この repo の文書の記述と公式 docs の食い違い。コードは変わらないもの
 6. 確認して変更不要と判断したもの: 1 行ずつ根拠つき
 7. 手順上の落とし穴: 次回の自分へ
 

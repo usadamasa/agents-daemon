@@ -1,8 +1,7 @@
 package daemon
 
 // 依存図とパーキングロットが読む記録の保持期間の表と、その間の関係。値と根拠は記録を書くパッケージの定数が持ち、
-// ここは関係だけを固定する (どの定数を変えても、関係が崩れればここで落ちる)。値は architecture.md の
-// 「出力されるファイル」の消す主体の列と揃える。
+// ここは関係だけを固定する (どの定数を変えても、関係が崩れればここで落ちる)。
 
 import (
 	"testing"
@@ -19,7 +18,7 @@ import (
 
 func TestRetention_関係(t *testing.T) {
 	const day = 24 * time.Hour
-	// 表。値を変えたらここと architecture.md を直す。
+	// 表。値を変えたらここを直す。
 	table := []struct {
 		name string
 		got  time.Duration
@@ -38,7 +37,7 @@ func TestRetention_関係(t *testing.T) {
 	}
 	for _, r := range table {
 		if r.got != r.want {
-			t.Errorf("%s = %v, want %v (値を変えたら表と architecture.md を直す)", r.name, r.got, r.want)
+			t.Errorf("%s = %v, want %v (値を変えたら表を直す)", r.name, r.got, r.want)
 		}
 	}
 

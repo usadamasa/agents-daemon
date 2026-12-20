@@ -13,7 +13,7 @@ import (
 )
 
 // TestNew_ディレクトリ名が固定されている は protocol の固定。setup skill の確認手順と
-// architecture.md がパスを直に書くので固定する。
+// state-files.md がパスを直に書くので固定する。
 func TestNew_ディレクトリ名が固定されている(t *testing.T) {
 	if got, want := New("/state").Context.Dir, "/state/context"; got != want {
 		t.Errorf("Context = %q, want %q", got, want)

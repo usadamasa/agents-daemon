@@ -7,6 +7,7 @@ set -euo pipefail
 # BASE_SHA は比べる先。CI は pull_request の base.sha か push の before を渡す。
 # 未設定なら origin/main との merge-base と比べる。空かすべて 0 (新しいブランチの最初の push) なら比べない。
 # base も今の checkout の flake.lock が固定する、PATH の同じバイナリで測る。
+# パッケージの統合は、両方を import している呼び手の Ce と I を下げて D を悪くすることがある。
 
 cd "$(dirname "$0")/.."
 

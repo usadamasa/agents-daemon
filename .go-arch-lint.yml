@@ -17,6 +17,7 @@ exclude:
 # runtime は internal/runtime/ の下に集めたので glob で書く。ほかの家族と共有層は internal/ 直下に並び、
 # ディレクトリが家族か共有層かを表さないので、in はパッケージの明示的なリスト。
 # 新しいパッケージは、どの家族か共有層かを決めて in に足さないと analyze-arch-lint の uncovered で落ちる。
+# _test.go の import も依存として数える。component の境界を切り直すときは、テストが import する先を先に動かす。
 # この設定自体の健全性は `go tool analyze-arch-lint --metrics` と `--strict .` で見る。
 components:
   cmd:

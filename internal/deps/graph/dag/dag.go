@@ -15,12 +15,11 @@ type Graph struct {
 	preds  map[string][]string
 	succs  map[string][]string
 	depths map[string]int
-	chains map[string][]string
 }
 
-// New は辺 (before, after) から表を組む。前後のノードは less の順に並べ、鎖を選ぶときの順にする。
+// New は辺 (before, after) から表を組む。前後のノードは less の順に並べ、原因の鎖を選ぶときの順にする。
 func New(links [][2]string, less func(a, b string) bool) *Graph {
-	g := &Graph{preds: map[string][]string{}, succs: map[string][]string{}, depths: map[string]int{}, chains: map[string][]string{}}
+	g := &Graph{preds: map[string][]string{}, succs: map[string][]string{}, depths: map[string]int{}}
 	for _, l := range links {
 		g.succs[l[0]] = append(g.succs[l[0]], l[1])
 		g.preds[l[1]] = append(g.preds[l[1]], l[0])
@@ -40,7 +39,8 @@ func (g *Graph) Depth(key string) int {
 }
 
 // depthFrom は深さと、輪で辺を切らずに数えられたか (clean) を返す。切った値はたどり始めの位置で変わるので
-// 覚えない (どのノードから数えても同じ値にする)。
+// 覚えない (どのノードから数えても同じ値にする)。切らずに数えた値は覚える。覚えないと菱形が重なった DAG で
+// 経路の数だけたどり直す。
 func (g *Graph) depthFrom(key string, onPath map[string]bool) (int, bool) {
 	if d, ok := g.depths[key]; ok {
 		return d, true
@@ -145,38 +145,4 @@ func (g *Graph) Fold(order []string, shown func(string) bool) []Folded {
 		}
 	}
 	return out
-}
-
-// Longest は key から下流をたどった最長の鎖 (key を含む)。長さが同じなら less の順で先のものを選ぶ。
-func (g *Graph) Longest(key string) []string {
-	chain, _ := g.longestFrom(key, map[string]bool{})
-	return chain
-}
-
-// longestFrom は depthFrom と同じく、輪で辺を切らずに数えられた鎖だけを覚える。覚えないと菱形が重なった DAG で
-// 経路の数だけたどり直す。
-func (g *Graph) longestFrom(key string, onPath map[string]bool) ([]string, bool) {
-	if chain, ok := g.chains[key]; ok {
-		return chain, true
-	}
-	onPath[key] = true
-	var best []string
-	clean := true
-	for _, s := range g.succs[key] {
-		if onPath[s] {
-			clean = false
-			continue
-		}
-		tail, tc := g.longestFrom(s, onPath)
-		clean = clean && tc
-		if len(tail) > len(best) {
-			best = tail
-		}
-	}
-	delete(onPath, key)
-	chain := append([]string{key}, best...)
-	if clean {
-		g.chains[key] = chain
-	}
-	return chain, clean
 }

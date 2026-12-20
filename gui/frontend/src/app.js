@@ -244,14 +244,6 @@ function visibleNodes() {
   return state.graph.view(state.showCompleted).nodes;
 }
 
-// chainEdges は longest_chain の隣り合う 2 つを before→after の辺として持つ。
-function chainEdges(graph) {
-  const set = new Set();
-  const c = graph.longest_chain ?? [];
-  for (let i = 0; i + 1 < c.length; i++) set.add(`${c[i]}\u0000${c[i + 1]}`);
-  return set;
-}
-
 function nodeCard(n, highlight, grouped = false) {
   const b = document.createElement("button");
   b.type = "button";
@@ -306,11 +298,11 @@ const SVG = "http://www.w3.org/2000/svg";
 const JUMP_R = 8;
 const JUMP_MARGIN = 20;
 
-function edgePath(d, cls, marker, hint) {
+function edgePath(d, cls, hint) {
   const p = document.createElementNS(SVG, "path");
   p.setAttribute("d", d);
   if (cls) p.setAttribute("class", cls);
-  p.setAttribute("marker-end", `url(#${marker})`);
+  p.setAttribute("marker-end", "url(#arrow)");
   if (!hint) return p;
   // 線は細くてホバーしにくいので、太い透明な線を重ねて当たりにする。
   const group = document.createElementNS(SVG, "g");
@@ -329,15 +321,14 @@ function foldedHint(l) {
   return `via ${l.via.map((key) => state.graph.node(key)?.title ?? key).join(" → ")}`;
 }
 
-function arrowMarker(id, cls) {
+function arrowMarker() {
   const m = document.createElementNS(SVG, "marker");
-  m.setAttribute("id", id);
+  m.setAttribute("id", "arrow");
   m.setAttribute("orient", "auto");
   m.setAttribute("markerWidth", "5");
   m.setAttribute("markerHeight", "5");
   m.setAttribute("refX", "4");
   m.setAttribute("refY", "2");
-  if (cls) m.setAttribute("class", cls);
   const path = document.createElementNS(SVG, "path");
   path.setAttribute("d", "M0 0 L4 2 L0 4 Z");
   m.append(path);
@@ -376,7 +367,7 @@ function renderGraph() {
   const view = { width: host.clientWidth, height: host.clientHeight - CONTROLS_BAND };
   // 線のある図の折り返しを選ぶときは、下の枠が 1 行に並び、どの区切りもカードを 1 段に広げるとみて高さを数える。
   const below = Math.max(0, ...groupByRex(tree.free, state.data.rex_placement, state.refs).map((g) => groupSize(spread(g, 1)).height + MARGIN_Y));
-  const graphSize = connected.length > 0 ? renderLinked(canvas, tree, tones, links, depth, graph, highlight, { ...view, below }) : { width: 0, height: 0 };
+  const graphSize = connected.length > 0 ? renderLinked(canvas, tree, tones, links, depth, highlight, { ...view, below }) : { width: 0, height: 0 };
   const groups = renderGroups(canvas, tree.free, tones, highlight, graphSize, view);
   canvas.style.width = `${Math.ceil(Math.max(graphSize.width, groups.width))}px`;
   canvas.style.height = `${Math.ceil(Math.max(graphSize.height, groups.height))}px`;
@@ -386,13 +377,9 @@ function renderGraph() {
 
 // renderLinked は線のある図のノードを枠と線と箱で canvas に描き、その大きさを返す。枠は線と箱より奥に置く。
 // view は折り返しを選ぶための見える領域 (layout)。
-function renderLinked(canvas, tree, tones, links, depth, graph, highlight, view) {
+function renderLinked(canvas, tree, tones, links, depth, highlight, view) {
   const connected = tree.nodes;
-  const chain = chainEdges(graph);
-  const onChain = (l) => chain.has(`${l.before}\u0000${l.after}`);
-  // 最長の鎖の辺は色が違うので、ほかの辺と 1 本の線に束ねないよう lane で分ける。
-  const laned = links.map((l) => ({ ...l, lane: onChain(l) ? "chain" : "" }));
-  const { pos, boxes, edges: spread, stacks, width, height } = scene(tree, laned, depth, view);
+  const { pos, boxes, edges: spread, stacks, width, height } = scene(tree, links, depth, view);
   renderFrames(canvas, tree.frames, tones, boxes);
   renderStacks(canvas, stacks);
 
@@ -401,15 +388,15 @@ function renderLinked(canvas, tree, tones, links, depth, graph, highlight, view)
   svg.setAttribute("width", String(Math.ceil(width)));
   svg.setAttribute("height", String(Math.ceil(height)));
   const defs = document.createElementNS(SVG, "defs");
-  defs.append(arrowMarker("arrow", ""), arrowMarker("arrow-chain", "chain"));
+  defs.append(arrowMarker());
   svg.append(defs);
 
   const jumps = findJumps(spread.map((l) => l.points), { radius: JUMP_R, margin: JUMP_MARGIN });
   const hintOf = (l) => (l.kind === "folded" ? foldedHint(l) : (l.edge?.note ?? ""));
   spread.forEach((l, i) => {
-    const cls = [l.kind === "task" ? "" : l.kind, l.lane].filter(Boolean).join(" ");
+    const cls = l.kind === "task" ? "" : l.kind;
     const hint = [...new Set((l.links ?? [l]).map(hintOf).filter(Boolean))].join("\n");
-    svg.append(edgePath(jumpPath(l.points, jumps[i], JUMP_R), cls, l.lane === "chain" ? "arrow-chain" : "arrow", hint));
+    svg.append(edgePath(jumpPath(l.points, jumps[i], JUMP_R), cls, hint));
   });
   canvas.append(svg);
 

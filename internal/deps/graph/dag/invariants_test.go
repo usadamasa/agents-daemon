@@ -84,15 +84,6 @@ func (rf ref) upstream(key string) int {
 	return d
 }
 
-// downstream は輪の無いグラフで key から下る最長の鎖のノード数 (key を含む)。
-func (rf ref) downstream(key string) int {
-	n := 1
-	for _, s := range rf.succs[key] {
-		n = max(n, rf.downstream(s)+1)
-	}
-	return n
-}
-
 func isEdge(links [][2]string, before, after string) bool {
 	return slices.Contains(links, [2]string{before, after})
 }
@@ -109,7 +100,7 @@ func TestGraph_乱択のグラフで参照実装と一致する(t *testing.T) {
 			t.Fatalf("seed %d links=%v key=%s: %s", seed, links, key, msg)
 		}
 		for _, key := range order {
-			checkDepthAndLongest(t, fail, links, rf, shared, key, nodes)
+			checkDepth(fail, links, rf, shared, key, nodes)
 			reach, cyclic := shared.Reach(key)
 			if wantReach, wantCyclic := rf.reach(key); !reflect.DeepEqual(reach, wantReach) || cyclic != wantCyclic {
 				fail(key, fmt.Sprintf("Reach = %v/%v, want %v/%v", reach, cyclic, wantReach, wantCyclic))
@@ -169,35 +160,15 @@ func TestFold_見せるノードの間の到達関係を保つ(t *testing.T) {
 	}
 }
 
-// checkDepthAndLongest は Depth と Longest が問い合わせの順に依らず、輪が無ければ総当たりと一致し、
-// Longest が辺をたどる重複の無い鎖であることを見る。
-func checkDepthAndLongest(t *testing.T, fail func(key, msg string), links [][2]string, rf ref, shared *Graph, key string, nodes []string) {
-	t.Helper()
-	fresh := New(links, less)
-	depth, longest := shared.Depth(key), shared.Longest(key)
-	if d := fresh.Depth(key); d != depth {
+// checkDepth は Depth が問い合わせの順に依らず、輪が無ければ総当たりと一致することを見る。
+func checkDepth(fail func(key, msg string), links [][2]string, rf ref, shared *Graph, key string, nodes []string) {
+	depth := shared.Depth(key)
+	if d := New(links, less).Depth(key); d != depth {
 		fail(key, fmt.Sprintf("Depth が問い合わせの順で変わる: shared %d, fresh %d", depth, d))
-	}
-	if l := fresh.Longest(key); !reflect.DeepEqual(l, longest) {
-		fail(key, fmt.Sprintf("Longest が問い合わせの順で変わる: shared %v, fresh %v", longest, l))
-	}
-	if len(longest) == 0 || longest[0] != key {
-		fail(key, fmt.Sprintf("Longest %v が key から始まらない", longest))
-	}
-	for i := 1; i < len(longest); i++ {
-		if !isEdge(links, longest[i-1], longest[i]) {
-			fail(key, fmt.Sprintf("Longest %v の %s → %s が辺でない", longest, longest[i-1], longest[i]))
-		}
-	}
-	if uniq := slices.Compact(slices.Sorted(slices.Values(longest))); len(uniq) != len(longest) {
-		fail(key, fmt.Sprintf("Longest %v に同じノードが 2 回出る", longest))
 	}
 	if rf.acyclic(nodes) {
 		if want := rf.upstream(key); depth != want {
 			fail(key, fmt.Sprintf("Depth = %d, want %d (総当たり)", depth, want))
-		}
-		if want := rf.downstream(key); len(longest) != want {
-			fail(key, fmt.Sprintf("len(Longest) = %d, want %d (総当たり)", len(longest), want))
 		}
 	}
 }

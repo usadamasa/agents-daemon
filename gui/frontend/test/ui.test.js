@@ -147,9 +147,8 @@ test("完了を隠した既定の図: マージせずに閉じた PR は完了�
   assert.equal(card.querySelector(".st").getAttribute("class"), "st drop icon pr-closed");
 });
 
-test("完了を隠した既定の図: 見える辺と隠した完了を通り抜けた辺を描き、longest chain の辺に印を付ける", () => {
+test("完了を隠した既定の図: 見える辺と隠した完了を通り抜けた辺を描く", () => {
   assert.equal(count(EDGE), 5);
-  assert.equal(count(`${EDGE}.chain`), 2);
   assert.equal(count(`${EDGE}.folded`), 1);
   assert.equal(count(`${EDGE}.edge`), 2);
   const hints = [...document.querySelectorAll("svg.edges g.hint title")].map((t) => t.textContent);
@@ -637,8 +636,8 @@ test("辺の無い window の多い図: 窓に合わせて線のある箱の下�
   }
 });
 
-// withFanIn は fixture の beta-tab へ、最下流の task:beta/3 だけを待たせるタスクを n 個足した deps。1 個目から
-// 出る辺は最長の鎖に載せ、2 個目と 3 個目の辺には補足を付ける。
+// withFanIn は fixture の beta-tab へ、最下流の task:beta/3 だけを待たせるタスクを n 個足した deps。2 個目と
+// 3 個目の辺には補足を付ける。
 function withFanIn(n) {
   const data = JSON.parse(fixtureDeps);
   const base = data.graph.nodes.find((m) => m.key === "task:beta/2");
@@ -648,11 +647,10 @@ function withFanIn(n) {
     data.graph.folded.nodes.push({ key, depth: 0 });
     data.graph.links.push({ before: key, after: "task:beta/3", kind: "task", ...(i === 2 || i === 3 ? { edge: { note: `補足 ${i}` } } : {}) });
   }
-  data.graph.longest_chain = ["task:beta/fan1", "task:beta/3"];
   return data;
 }
 
-test("1 つのカードへ集まるカードの多い図: 列に積んで枠で囲み、線を束ね、鎖の線は束ねず、広い窓では積まない", async () => {
+test("1 つのカードへ集まるカードの多い図: 列に積んで枠で囲み、線を束ね、広い窓では積まない", async () => {
   const before = count(EDGE);
   await loadDeps(JSON.stringify(withFanIn(9)));
   try {
@@ -667,9 +665,7 @@ test("1 つのカードへ集まるカードの多い図: 列に積んで枠で�
         return c.left >= l && c.left + 240 <= l + w && c.top >= t && c.top + 72 <= t + h;
       });
     };
-    assert.equal(inStack("task:beta/fan1"), false);
-    for (let i = 2; i <= 9; i++) assert.equal(inStack(`task:beta/fan${i}`), true, `fan${i}`);
-    assert.equal(count("svg.edges path.chain[marker-end]"), 1);
+    for (let i = 1; i <= 9; i++) assert.equal(inStack(`task:beta/fan${i}`), true, `fan${i}`);
     const hints = [...document.querySelectorAll("svg.edges g.hint title")].map((t) => t.textContent);
     assert.ok(hints.includes("補足 2\n補足 3"), JSON.stringify(hints));
     await snapshot("graph-fan-in");

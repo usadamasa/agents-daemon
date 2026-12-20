@@ -18,9 +18,11 @@ function load(name) {
   return cases.map((row) => ({ input: Object.fromEntries(fields.map((f, i) => [f, row[i]])), answer: row.at(-1) }));
 }
 
-// noteEnd はモデルの端点。参照は種類を kind にする。
+// noteEnd はモデルの端点。参照は種類を kind にする。GitHub の owner/repo は大文字小文字を区別しないので、before の参照だけ
+// 大文字で書き、同じ repo と数えることも見る。
 function noteEnd(input, side, kind) {
-  const ref = input[`${side}Kind`] === "ref" ? `${kind}:${GITHUB[input[`${side}Ref`]]}#${input[`${side}Num`]}` : "sid:s1";
+  const repo = GITHUB[input[`${side}Ref`]];
+  const ref = input[`${side}Kind`] === "ref" ? `${kind}:${side === "before" ? repo.toUpperCase() : repo}#${input[`${side}Num`]}` : "sid:s1";
   return { ref, repo: `/repo/${input[`${side}Home`]}` };
 }
 
@@ -31,7 +33,7 @@ function diffs(cases, rule) {
     assert.ok(answer in GITHUB, `知らない答え ${answer}`);
     for (const [b, a] of [["pr", "pr"], ["pr", "issue"], ["issue", "pr"], ["issue", "issue"]]) {
       const edge = { before: noteEnd(input, "before", b), after: noteEnd(input, "after", a) };
-      const got = rule(edge, repos, Number(input.n));
+      const got = rule(edge, repos, Number(input.n))?.toLowerCase();
       if (got !== GITHUB[answer]) out.push({ edge, n: input.n, got, want: GITHUB[answer] });
     }
   }

@@ -90,6 +90,36 @@ test("文: #N のリンクの repo と種類は、同じ文の番号の合う参
   });
 });
 
+// GitHub の owner/repo は大文字小文字を区別しない。recase は表記だけを変えた同じ repo、lower は比べるための表記。
+const recase = (r, repo) => [...repo].map((c) => (r.bool() ? c.toUpperCase() : c)).join("");
+const lower = (segs) => bareLinks(segs).map((s) => s.target.toLowerCase());
+
+test("辺の note: 端点と repos の owner/repo の大文字小文字を変えても、#N のリンク先は変わらない", () => {
+  forSeeds(SEEDS, (r) => {
+    const ends = [0, 1].map(() => ({ kind: r.pick(["pr", "issue", "sid"]), github: r.pick(GITHUB), n: r.pick(NUMBERS), repo: r.pick(repos).repo }));
+    const n = r.pick(NUMBERS);
+    const links = (spell) => {
+      const [before, after] = ends.map((e) => ({ ref: e.kind === "sid" ? "sid:s1" : `${e.kind}:${spell(e.github)}#${e.n}`, repo: e.repo }));
+      const edge = { before, after };
+      const rs = repos.map((x) => ({ ...x, github_repo: spell(x.github_repo) }));
+      return lower(segments(`#${n}`, { githubRepo: (k) => edgeNoteRepo(edge, rs, k), githubKind: (k, repo) => edgeNoteKind(edge, repo, k) }));
+    };
+    assert.deepEqual(links((repo) => recase(r, repo)), links((repo) => repo), JSON.stringify({ ends, n }));
+  });
+});
+
+test("文: 参照の owner/repo の大文字小文字を変えても、#N のリンク先は変わらない", () => {
+  forSeeds(SEEDS, (r) => {
+    const refs = Array.from({ length: r.int(1, 4) }, () => ({ kind: r.pick(["pr", "issue"]), repo: r.pick(GITHUB), n: r.pick(NUMBERS) }));
+    const n = r.pick(NUMBERS);
+    const links = (spell) => {
+      const text = [...refs.map((x) => `${x.kind}:${spell(x.repo)}#${x.n}`), `#${n}`].join(" と ");
+      return lower(segments(text, { githubRepo: (k) => textNoteRepo(text, k, "o/r"), githubKind: (k, repo) => textNoteKind(text, repo, k) }));
+    };
+    assert.deepEqual(links((repo) => recase(r, repo)), links((repo) => repo), JSON.stringify({ refs, n }));
+  });
+});
+
 // PIECES は segments に渡す本文の部品。リンクになる形、なりかけの形、区切りの記号、日本語を混ぜる。
 const PIECES = ["https://", "http://", "x.example", "/", "//", "a", "b.go", ":12", ".", "..", "~", "#", "#7", "o/r", "pr:", "issue:", "(", ")", "[", "]", "{", "}", ",", " ", "\n", "見る", "@", "+", "-", "_", "'", '"', "<", ">", "`", "&", "?", "!", ";", ":", "0", "123"];
 

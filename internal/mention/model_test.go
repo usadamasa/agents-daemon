@@ -17,11 +17,16 @@ import (
 // github は NoteRepo.tla の repo を owner/repo にする。
 var github = map[string]string{"r1": "o/r1", "r2": "o/r2", "nolink": ""}
 
-// noteEnd はモデルの端点。参照は種類を kind にする。
+// noteEnd はモデルの端点。参照は種類を kind にする。GitHub の owner/repo は大文字小文字を区別しないので、before の参照だけ
+// 大文字で書き、同じ repo と数えることも見る。
 func noteEnd(in modeltest.State, side, kind string) end {
 	e := end{Ref: "sid:s1", Repo: github[in[side+"Home"]]}
 	if in[side+"Kind"] == "ref" {
-		e.Ref = kind + ":" + github[in[side+"Ref"]] + "#" + in[side+"Num"]
+		repo := github[in[side+"Ref"]]
+		if side == "before" {
+			repo = strings.ToUpper(repo)
+		}
+		e.Ref = kind + ":" + repo + "#" + in[side+"Num"]
 	}
 	return e
 }
@@ -43,7 +48,7 @@ func noteDiffs(cases []modeltest.Case, rule noteRule) []string {
 	for _, c := range cases {
 		for _, kinds := range [][2]string{{"pr", "pr"}, {"pr", "issue"}, {"issue", "pr"}, {"issue", "issue"}} {
 			ends := [2]end{noteEnd(c.Input, "before", kinds[0]), noteEnd(c.Input, "after", kinds[1])}
-			if got, want := rule("#"+c.Input["n"], ends), github[c.Answer]; got != want {
+			if got, want := rule("#"+c.Input["n"], ends), github[c.Answer]; !strings.EqualFold(got, want) {
 				diffs = append(diffs, fmt.Sprintf("%v の #%s\n  実装   %q\n  モデル %q", ends, c.Input["n"], got, want))
 			}
 		}

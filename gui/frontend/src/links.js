@@ -76,22 +76,26 @@ export function mentionUrl(m) {
   return refUrl(m.ref ?? "") ?? issueUrl(m.repo, m.number);
 }
 
+// GitHub の owner/repo は大文字小文字を区別しない (daemon の mention と同じ)。
+const sameRepo = (a, b) => a.toLowerCase() === b.toLowerCase();
+const distinctRepos = (repos) => [...new Map(repos.map((r) => [r.toLowerCase(), r])).values()];
+
 // edgeNoteRepo は辺の note の #number を補う owner/repo。repos は deps の repos。決め方の性質は models/noterepo が持つ。
 // 辺の向きでは選ばない (note の番号は before の参照のことも after の参照のこともある)。番号の合う端点の参照があれば
 // その repo。両端が同じ番号で別 repo なら決めない。合わなければ辺が触れる repo が 1 つのときだけそれを使う。
 export function edgeNoteRepo(edge, repos, number) {
   const ends = [edge.before, edge.after];
-  const matched = new Set(
+  const matched = distinctRepos(
     ends.flatMap((e) => {
       const m = REF.exec(e.ref);
       return m !== null && Number(m.groups.number) === number ? [m.groups.repo] : [];
     }),
   );
-  if (matched.size > 0) return matched.size === 1 ? [...matched][0] : undefined;
-  const touched = new Set(ends.flatMap((e) => [refRepo(e.ref), repos.find((r) => r.repo === e.repo)?.github_repo]).filter((r) => r !== undefined));
+  if (matched.length > 0) return matched.length === 1 ? matched[0] : undefined;
+  const touched = distinctRepos(ends.flatMap((e) => [refRepo(e.ref), repos.find((r) => r.repo === e.repo)?.github_repo]).filter((r) => r !== undefined));
   // 端点の repo を repos で引けなければ、触れる repo が 1 つかは分からない。
   const known = ends.every((e) => repos.some((r) => r.repo === e.repo && r.github_repo));
-  return known && touched.size === 1 ? [...touched][0] : undefined;
+  return known && touched.length === 1 ? touched[0] : undefined;
 }
 
 // edgeNoteKind は辺の note の #number を repo で補ったときの種類 ("pr" か "issue")。番号と repo の合う端点の参照の
@@ -100,7 +104,7 @@ export function edgeNoteKind(edge, repo, number) {
   const kinds = new Set(
     [edge.before, edge.after].flatMap((e) => {
       const m = REF.exec(e.ref);
-      return m !== null && m.groups.repo === repo && Number(m.groups.number) === number ? [e.ref.startsWith("pr:") ? "pr" : "issue"] : [];
+      return m !== null && sameRepo(m.groups.repo, repo) && Number(m.groups.number) === number ? [e.ref.startsWith("pr:") ? "pr" : "issue"] : [];
     }),
   );
   return kinds.size === 1 ? [...kinds][0] : undefined;
@@ -109,13 +113,10 @@ export function edgeNoteKind(edge, repo, number) {
 // textNoteRepo は text の #number を補う owner/repo。text の中の番号の合う pr: / issue: の参照があればその repo
 // (別 repo が 2 つ以上なら決めない)。無ければ fallback。参照は segments がリンクにする位置のものだけを数える。
 export function textNoteRepo(text, number, fallback) {
-  const matched = new Set();
-  for (const m of text.matchAll(PATTERN)) {
-    const g = m.groups;
-    if (g.kind !== undefined && Number(g.number) === number) matched.add(g.repo);
-  }
-  if (matched.size === 0) return fallback;
-  return matched.size === 1 ? [...matched][0] : undefined;
+  const refs = [...text.matchAll(PATTERN)].map((m) => m.groups).filter((g) => g.kind !== undefined && Number(g.number) === number);
+  const matched = distinctRepos(refs.map((g) => g.repo));
+  if (matched.length === 0) return fallback;
+  return matched.length === 1 ? matched[0] : undefined;
 }
 
 // textNoteKind は text の #number を repo で補ったときの種類 ("pr" か "issue")。text の中の番号と repo の合う
@@ -125,7 +126,7 @@ export function textNoteKind(text, repo, number) {
   const kinds = new Set();
   for (const m of text.matchAll(PATTERN)) {
     const g = m.groups;
-    if (g.kind !== undefined && g.repo === repo && Number(g.number) === number) kinds.add(g.kind);
+    if (g.kind !== undefined && sameRepo(g.repo, repo) && Number(g.number) === number) kinds.add(g.kind);
   }
   return kinds.size === 1 ? [...kinds][0] : undefined;
 }

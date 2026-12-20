@@ -1,7 +1,7 @@
 # Claude Code が自動管理する frontmatter (dream 対象外)
 
 auto memory の各メモリファイルには、Claude Code 本体が保存時に以下の metadata を自動付与する。
-これらは本体が管理する内部状態であり、dream で削除しても次回保存で再付与されるため、**手動編集の対象外** とする。
+これらは本体が管理する内部状態で、dream で削除しても次回保存で再付与されるため、手で編集しない。
 
 - `metadata.originSessionId`: メモリを生成・更新したセッションの UUID
 - `metadata.node_type: memory`: ノード種別の判別フラグ

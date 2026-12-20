@@ -37,7 +37,7 @@ agents-daemon focus < request.json             # 生きているセッション�
 
 ### `--dry-run`
 
-検知も判定も本番と同じ経路で行い、**pane への送信とラベル更新と、起こした session の後片付けだけをしない**。
+検知も判定も本番と同じ経路で行い、pane への送信とラベル更新と、起こした session の後片付けだけをしない。
 「本来なら何を送っていたか」「どの session を閉じていたか」がログに残る。
 
 稼働中のセッションへ誤ってプロンプトを打ち込む事故は取り返しがつかないため、
@@ -45,7 +45,7 @@ agents-daemon focus < request.json             # 生きているセッション�
 このフラグは引き継がれる (引き継がないと `--ensure --dry-run` が実際には送信する
 デーモンを生む、という最も危険な取り違えになる)。
 
-SessionStart hook は `--dry-run` **なし**で配線してある。検知の挙動を疑ったときや、
+SessionStart hook は `--dry-run` を付けずに配線してある。検知の挙動を疑ったときや、
 設定を変えて様子を見たいときに、手動で `--foreground --dry-run` を回す使い方を想定している。
 
 ### plugin の更新後に daemon を入れ替える
@@ -307,51 +307,51 @@ dream が読む `dream.policy` は、daemon の設定と違って既定値に落
 
 ## 既知の制約
 
-- **起こし方によっては `stop` の SIGTERM が届かない。** SessionStart hook から起動された
+- 起こし方によっては `stop` の SIGTERM が届かない。SessionStart hook から起動された
   デーモンには届く (実測)。一方、エージェントセッションの Bash ツールがバックグラウンド
   ジョブとして起こしたデーモンへは `operation not permitted` で弾かれる。デーモン側の
   シグナル処理・PID ファイルの後始末・終了ログはいずれも正常なので、落ちているのは
   送信側だけ。弾かれたら通常のターミナルから実行するか、`idleShutdownMinutes` による
   自己終了に任せる。
-- **plugin を有効にしていない環境では動かない。** hook が配線されないため、デーモンが起きない。
+- plugin を有効にしていない環境では動かない。hook が配線されないため、デーモンが起きない。
   config.json だけ置いても何も起きない。
-- **Go が無いとバイナリが建たない。** SessionStart hook は `go build` でバイナリを用意する。
+- Go が無いとバイナリが建たない。SessionStart hook は `go build` でバイナリを用意する。
   `go` が PATH に無ければ `$STATE/logs/build.log` に ERROR を残し、デーモンは起きない。
   go が古いだけなら toolchain を取りに行く。取得にも失敗したときは「build の失敗から建て直す」。
-- **rex が要る。** rex の server に到達できないときデーモンは起動せず、rex の block の外のセッションの
+- rex が要る。rex の server に到達できないときデーモンは起動せず、rex の block の外のセッションの
   SessionStart では起こさない。Ghostty 単体では pane へキーを送る手段が無いため、この機能は成立しない。
-- **session_id が引けない pane は上限を判定しない。** block とセッションの対応は `context/<sid>.json` の
+- session_id が引けない pane は上限を判定しない。block とセッションの対応は `context/<sid>.json` の
   `multiplexer` (statusline が継いだ環境の rex の block を書く) で引き、無ければ rex の前景の pid で Claude Code の
   登録簿 (`~/.claude/sessions/<pid>.json`) から補う。どちらも引けなければ transcript を読めないので手を出さない
   (`doctor` の pane 一覧に `⚠`、status.json に `detect_reason`)。claude を wrapper の shell から起動すると
   pid が合わず、statusline の配線が要る。
-- **statusline を切っていても判定は変わらない。** 上限かどうかと解除時刻は transcript の末尾の entry から取る。
-- **SessionStart から statusline の初回描画までの数秒は対応が無い。** sidecar は statusline が書くため。
+- statusline を切っていても判定は変わらない。上限かどうかと解除時刻は transcript の末尾の entry から取る。
+- SessionStart から statusline の初回描画までの数秒は対応が無い。sidecar は statusline が書くため。
   daemon は tick ごとに引き直すので、その後の tick から見える。
-- **上限中に開いた新規セッションは、プロンプトを打って弾かれていないと再開しても
-  始まらない。** `retryMessage` は「続き」を頼む文面で、何も無いセッションでは
+- 上限中に開いた新規セッションは、プロンプトを打って弾かれていないと再開しても
+  始まらない。`retryMessage` は「続き」を頼む文面で、何も無いセッションでは
   続きが無い。弾かれたプロンプトがあればそれが会話に残っているので進む。
-- **ネイティブの auto-continue が再開を予約している間は何もしない。** 既定ではそちらに任せる
+- ネイティブの auto-continue が再開を予約している間は何もしない。既定ではそちらに任せる
   (`deferToNativeAutoContinue`)。ネイティブが降りた画面から改めて拾う。
-- **週の上限は解除が 24 時間以内のときだけ待つ。** それより先なら待たず記録だけ残し (`weekly-cap`)、毎 tick 見直して
+- 週の上限は解除が 24 時間以内のときだけ待つ。それより先なら待たず記録だけ残し (`weekly-cap`)、毎 tick 見直して
   24 時間以内に入った tick で待機に入る。本体の auto-continue が降りる線と同じ。
-- **解除から 24 時間より経った上限には送らない。** daemon の起動前や `claude --resume` の前に止まったまま誰も戻っていない
+- 解除から 24 時間より経った上限には送らない。daemon の起動前や `claude --resume` の前に止まったまま誰も戻っていない
   pane に再開の文面を送らないため (`stale-turn`)。解除時刻の無い一時エラーは entry の時刻で見る。
-- **spend limit / usage credit では待機に入らない。** 待っても解除されないため。
+- spend limit / usage credit では待機に入らない。待っても解除されないため。
   `/usage-credits` での引き上げは人間の操作なので、このツールは何もしない。
-- **Fable の週次上限でも待機に入らない。** 5 時間ウィンドウの解除では解けず、続きを別モデルにするか
+- Fable の週次上限でも待機に入らない。5 時間ウィンドウの解除では解けず、続きを別モデルにするか
   使用クレジットで続けるかは利用者が選ぶため。上限のダイアログには何も送らない。
-- **pane の中で tmux が動いていると送信が入力行へ届かない。** agent teams
+- pane の中で tmux が動いていると送信が入力行へ届かない。agent teams
   (`tmux -L claude-swarm-*`) を開いたセッションの pane に `send-text` すると、
   文字列は tmux 側でフォーカスを持つペイン (teammate 一覧など) に吸われ、Claude の
   入力行は空のままになる (実測)。この形の pane には再開が届かない。
-- **rex は常に可視領域だけを読む。** scrollback を読む手段が無い。画面を読むのは待機明けに送るキーを選ぶ
+- rex は常に可視領域だけを読む。scrollback を読む手段が無い。画面を読むのは待機明けに送るキーを選ぶ
   通知欄 (prompt のすぐ上の 2 行) だけなので、block の高さで検知が変わることは無い。
-- **待機中のラベルは出ない。** 表示に使える `block rename` は利用者が付けた label を潰すため。
+- 待機中のラベルは出ない。表示に使える `block rename` は利用者が付けた label を潰すため。
   待機の状況は `agents-daemon status` で見る。
-- **rex の状態は Claude Code の OSC 7501 の報告に頼る。** どの状況でどの値が来るかは公式ドキュメントに無く、
+- rex の状態は Claude Code の OSC 7501 の報告に頼る。どの状況でどの値が来るかは公式ドキュメントに無く、
   Claude Code の版で変わりうる。
-- **kind の無い `blocked` (Session paused などの dialog) が開いた pane にも再開を送る。** 送らないのは kind が
+- kind の無い `blocked` (Session paused などの dialog) が開いた pane にも再開を送る。送らないのは kind が
   `permission` / `question` / `auth` のときだけ。上限到達時の record が kind 無しの `blocked` で来るかを
   実測していないため、全部の `blocked` を止めると上限からの再開そのものが止まりかねない (#77)。
   上限を踏んだときの record は daemon.log の「待機に入りました」の行に `agent_status=… kind=… msg="…"` で残る。

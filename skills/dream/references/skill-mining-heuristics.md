@@ -2,7 +2,7 @@
 
 dream 5-phase pipeline の Phase 2 Mine (`agents-daemon dream mine`) が候補分類に使う判定基準と閾値。
 
-**用途**: 実装 (agents-daemon の `mine/coverage.go`) が本ファイルの閾値をハードコードして反映している。
+実装 (agents-daemon の `mine/coverage.go`) は、本ファイルの閾値をハードコードして反映している。
 本ファイルを spec/実装の single source of truth とする。数値を変更したら
 Go 定数 (`tokenMatchThreshold` / `shingleMatchThreshold` と `classify` の分岐) も同時に更新すること。
 
@@ -21,8 +21,7 @@ feedback memory の内容を反映するとき、対象 skill を絞り込む。
 `skillNamePrefixes` に `team` があれば、memory 名の `notes` が skill の `team-notes` に一致する。
 `skillNamePrefixes` が空 (規約が無いときも) なら、二段目も skill 名の全体で照合する。
 
-**既知の限界 (name-based の false negative)**: 名前の一致は memory 名と skill 名の綴りが違うと
-domain overlap を拾えない。たとえば memory 名 `background-job-tmp-denied` と skill 名 `sandbox-troubleshooting` は、
+名前の一致には false negative がある。memory 名と skill 名の綴りが違うと domain overlap を拾えない。たとえば memory 名 `background-job-tmp-denied` と skill 名 `sandbox-troubleshooting` は、
 同じ domain (sandbox の書き込み拒否) を扱っていても名前が一致しない。このため CLI は association 判定に失敗する。
 
 この取りこぼしを skip せず `kind: unhomed` として出すのが `generateCandidates` の設計。
@@ -36,7 +35,8 @@ unhomed は coverage 判定を持たない (`confidence: unknown`) ため、
 `agents-daemon dream mine` の中核は、memory の主要フレーズが skill body に既に inline されているかの判定にある。
 substring/token/shingle の match で coverage ratio を求め、その値で分類する。
 
-**閾値** (`classifyCoverage` in `coverage.go`)。部分的な inline を積極的に「未完了 migration」として拾うため、`skill_body` 側は緩めに設定する。
+閾値は次の表のとおり (`classifyCoverage` in `coverage.go`)。部分的な inline を積極的に「未完了 migration」として
+拾うため、`skill_body` 側は緩めに設定する。
 
 | coverage ratio | 分類 | Confidence |
 |---------------|------|-----------|
@@ -46,10 +46,10 @@ substring/token/shingle の match で coverage ratio を求め、その値で分
 | ≤ 40% | `skill_body` | medium (部分的に inline、要判断) |
 | その他 (40-80%) | `skill_body` | low (人間判断) |
 
-**根拠の数** (`generateCandidates` in `candidate.go`): `evidence_sessions` が 1 つだけの候補は、
-上の表で high / medium でも `confidence: low` に落とす。1 セッションの根拠は noise と区別できない。
+`evidence_sessions` が 1 つだけの候補は、上の表で high / medium でも `confidence: low` に落とす
+(`generateCandidates` in `candidate.go`)。1 セッションの根拠は noise と区別できない。
 
-**Coverage 計算の 3 段判定** (`computeCoverage`):
+coverage は次の 3 段で判定する (`computeCoverage`)。
 
 1. phrase 全体の substring match (完全一致)
 2. token match: 空白・句読点・記号で分割し、3 rune 以上の token の 60%+ が hit

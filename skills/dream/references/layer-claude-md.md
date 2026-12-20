@@ -15,7 +15,7 @@
 
 ## 昇格の条件
 
-auto memory から昇格させるのは **1〜2 行に圧縮できるものだけ**。CLAUDE.md は全文が毎ターン
+auto memory から昇格させるのは、1〜2 行に圧縮できるものだけにする。CLAUDE.md は全文が毎ターン
 注入されるため、長い記述を寄せると常時ロードが太る。圧縮できないなら skill 側へ置く
 (判定は [layer-auto-memory](layer-auto-memory.md) の行き先テーブル)。
 

@@ -66,7 +66,7 @@ func randomDepsInput(r *rand.Rand) input {
 		if r.IntN(3) == 0 {
 			to = parking.ToRepo("/w/b")
 		}
-		in.Handed = append(in.Handed, parking.Item{ID: "h" + strconv.Itoa(i), Repo: "/w/a", Status: parking.StatusHanded, HandedTo: to, Kind: parking.KindAside, Title: "メモ",
+		in.Handed = append(in.Handed, parking.Item{ID: "h" + strconv.Itoa(i), Repo: "/w/a", Status: parking.StatusHanded, HandedTo: to, Title: "メモ",
 			Sources: []parking.Source{{SessionID: "P", CWD: "/w/a", At: t0}}})
 	}
 	return in

@@ -25,9 +25,7 @@ func (s Store) Park(req Request, cwd string, tasks Tasks, now time.Time) (Added,
 	return s.add(s.repoKey(cwd), req.Entry, OriginPlaced, src)
 }
 
-// Adopt は終了したセッションに残った未完了のタスクを、出自 adopted、種類 scope のメモにし、タスクの記録を消す。
-// 種類を scope にするのは、残ったタスクを拾うかがまさに範囲の相談で、既定 (default_taken) が「未完了のまま」
-// (やらないで進んだ) になるため。
+// Adopt は終了したセッションに残った未完了のタスクを、出自 adopted のメモにし、タスクの記録を消す。
 // exited はセッションが終了したと確かめる (daemonstate.SessionExited。タスクの記録の時刻より後の pane の一覧に無いこと)。
 // 確かめられなければメモを書かず記録も消さない。pane が exited と描いた後に daemon が止まっていても、
 // 生きているセッションの記録を消さないため (models/handoff の LiveTaskKept)。
@@ -47,7 +45,7 @@ func (s Store) Adopt(sessionID, taskID string, tasks Tasks, exited func(sessionI
 	if err := exited(sessionID, t.UpdatedAt); err != nil {
 		return Added{}, fmt.Errorf("タスク %s/%s は移さない: %w", sessionID, taskID, err)
 	}
-	e := Entry{Kind: KindScope, Title: t.Subject, Detail: t.Description, DefaultTaken: AdoptedDefault}
+	e := Entry{Title: t.Subject, Detail: t.Description, DefaultTaken: AdoptedDefault}
 	// 記録のロックの中で、確認のときから変わっていなければメモを書いてから消す。消し損ねてもメモは残り、タスクは保持期間で
 	// 消える。確認の後に記録が書き換わっていれば、resume したセッションのタスクなので、メモを書かず記録も消さずにゼロ値の
 	// Added を返す (models/work の WorkDismiss)。

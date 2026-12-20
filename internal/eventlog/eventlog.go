@@ -20,7 +20,7 @@
 //	work.dismiss.failed       作業の記録を消さなかった (ref、reason)
 //	ref.dismiss               済んだ issue / PR を端点に持つ辺を消した (ref、edges)
 //	ref.dismiss.failed        済んでいない参照の辺を消さなかった (ref、reason)
-//	park.add                  メモを置いた (memo、kind、created、task)
+//	park.add                  メモを置いた (memo、created、task)
 //	park.set                  メモの status を書き換えた (memo、from、to)
 //	park.discard              古い open のメモをまとめて捨てた (days、memos、ids)
 //	park.withdraw             置いたセッションが自分の open のメモを取り下げた (memo)

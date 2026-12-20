@@ -309,10 +309,6 @@ select { font: inherit; color: inherit; }
 }
 .mrow:hover { background: var(--row-hover); }
 .mrow.sel { background: var(--row-selected); font-weight: 600; }
-.mrow .k {
-  display: inline-flex; align-items: center; justify-content: center; height: 20px; min-width: 56px; box-sizing: border-box; padding: 0 6px;
-  border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1; flex: 0 0 auto;
-}
 .mrow .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mrow .s { color: var(--muted); font-size: 12px; font-weight: 400; flex: 0 0 auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .mrow .w { color: var(--muted); font-size: 12px; font-weight: 400; width: 84px; text-align: right; flex: 0 0 auto; }

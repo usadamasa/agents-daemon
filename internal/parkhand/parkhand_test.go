@@ -20,7 +20,7 @@ const (
 )
 
 var memo = parking.Item{
-	ID: memoID, Repo: repo, Kind: "scope", Title: "lint の閾値を見直す", Detail: "複雑度の上限が低い",
+	ID: memoID, Repo: repo, Title: "lint の閾値を見直す", Detail: "複雑度の上限が低い",
 	Files: []string{".golangci.yml"}, DefaultTaken: "やらない", Origin: "adopted", Status: "open",
 	Sources: []parking.Source{
 		{SessionID: "s-new", Detail: "後から足した補足", At: time.Date(2026, 11, 6, 15, 0, 0, 0, time.UTC)},
@@ -106,7 +106,7 @@ func TestRunner_Run_toSession(t *testing.T) {
 	}
 	text := strings.TrimPrefix(f.told[0], peerSID+"\n")
 	for _, s := range []string{
-		"メモ「lint の閾値を見直す」(種類: scope・adopted) をタスクにしてください。",
+		"メモ「lint の閾値を見直す」 (adopted) をタスクにしてください。",
 		"先に、メモの前提",
 		"メモの id (" + memoID + ")",
 		"詳細: 複雑度の上限が低い",
@@ -361,6 +361,12 @@ func TestText(t *testing.T) {
 	issue := text(memo, "issue", repo, "URL を貼って", nil)
 	if !strings.Contains(issue, "repo: agents-daemon。") || !strings.HasSuffix(issue, "\n利用者からの補足: URL を貼って") {
 		t.Errorf("issue:\n%s", issue)
+	}
+	// adopted の印は、終了したセッションから移したメモにだけ付ける。
+	placed := memo
+	placed.Origin = parking.OriginPlaced
+	if got := text(placed, "task", repo, "", nil); !strings.HasPrefix(got, "パーキングロットのメモ「lint の閾値を見直す」をタスクにしてください。") {
+		t.Errorf("placed のメモの task:\n%s", got)
 	}
 	// 名前の無いセッションは ID で書く。
 	if !strings.Contains(task, "補足 (s-new): 後から足した補足") {

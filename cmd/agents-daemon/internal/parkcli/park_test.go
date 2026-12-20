@@ -78,7 +78,7 @@ const memoTitle = "保持期間の根拠が無い"
 // addReq は session が cwd で title のメモを置く park add の stdin。title を変えると別のメモになる。
 func addReq(t *testing.T, session, cwd, title string) string {
 	t.Helper()
-	memo := map[string]any{"kind": "aside", "title": title, "detail": "d", "files": []string{"a.go"}, "default_taken": "やらない"}
+	memo := map[string]any{"title": title, "detail": "d", "files": []string{"a.go"}, "default_taken": "やらない"}
 	return req(t, map[string]any{"session_id": session, "cwd": cwd, "memo": memo})
 }
 
@@ -208,10 +208,9 @@ func TestParkAdd_invalidInput(t *testing.T) {
 	cwd := filepath.Join(root, "src", "home")
 	for name, in := range map[string]string{
 		"壊れた JSON":      `{"memo": `,
-		"kind が範囲外":     `{"session_id": "s1", "cwd": "` + cwd + `", "memo": {"kind": "decision", "title": "t"}}`,
-		"kind が task":   `{"session_id": "s1", "cwd": "` + cwd + `", "memo": {"kind": "task", "title": "t"}}`,
-		"session_id 無し": `{"cwd": "` + cwd + `", "memo": {"kind": "aside", "title": "t"}}`,
-		"平らなメモ":         `{"session_id": "s1", "cwd": "` + cwd + `", "kind": "aside", "title": "t"}`,
+		"memo に知らない欄":   `{"session_id": "s1", "cwd": "` + cwd + `", "memo": {"kind": "aside", "title": "t"}}`,
+		"session_id 無し": `{"cwd": "` + cwd + `", "memo": {"title": "t"}}`,
+		"平らなメモ":         `{"session_id": "s1", "cwd": "` + cwd + `", "title": "t"}`,
 	} {
 		if _, _, err := runPark(t, "add", in); err == nil {
 			t.Errorf("%s: park add が通った", name)
@@ -371,7 +370,7 @@ func TestParkAdopt(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &added); err != nil {
 		t.Fatal(err)
 	}
-	if item := added.Item; item.Kind != parking.KindScope || item.Origin != parking.OriginAdopted || item.Title != "README を直す" {
+	if item := added.Item; item.Origin != parking.OriginAdopted || item.Title != "README を直す" {
 		t.Errorf("item = %+v", item)
 	}
 	if _, err := os.Stat(filepath.Join(root, "state", "agents-daemon", "tasks", "dead", "4.json")); !os.IsNotExist(err) {
@@ -392,7 +391,7 @@ func TestParkAdopt(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &added); err != nil {
 		t.Fatal(err)
 	}
-	if item := added.Item; item.Kind != parking.KindScope || item.Origin != parking.OriginAdopted || item.Title != "推定の題" || item.Detail != "最後の応答" {
+	if item := added.Item; item.Origin != parking.OriginAdopted || item.Title != "推定の題" || item.Detail != "最後の応答" {
 		t.Errorf("item = %+v", item)
 	}
 	if _, err := os.Stat(filepath.Join(root, "state", "agents-daemon", "work", "gone.json")); !os.IsNotExist(err) {
@@ -442,7 +441,7 @@ func TestParkDiscard(t *testing.T) {
 	// add は今の時刻で置くので、古いメモは記録を直接置く。
 	const old = "20260901T000000-0ld0ld00"
 	writeTestConfig(t, filepath.Join(root, "state", "agents-daemon", "parking", old+".json"),
-		`{"id":"`+old+`","repo":"`+cwd+`","kind":"aside","title":"古い","status":"open","sources":[{"session_id":"s1","cwd":"`+cwd+`","at":"2026-09-01T00:00:00Z"}]}`)
+		`{"id":"`+old+`","repo":"`+cwd+`","title":"古い","status":"open","sources":[{"session_id":"s1","cwd":"`+cwd+`","at":"2026-09-01T00:00:00Z"}]}`)
 	fresh := add(t, addReq(t, "s1", cwd, memoTitle)).Item
 
 	out, _, err := runPark(t, "discard", `{"days": 30, "session_id": "viewer"}`)

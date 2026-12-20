@@ -645,19 +645,9 @@ export const definitions = {
     "type": "object",
     "additionalProperties": false,
     "required": [
-      "kind",
       "title"
     ],
     "properties": {
-      "kind": {
-        "type": "string",
-        "enum": [
-          "aside",
-          "scope",
-          "preference"
-        ],
-        "description": "メモの種類"
-      },
       "title": {
         "type": "string",
         "description": "メモを 1 行で。同じ repo に同じ title の open のメモがあれば 1 つにまとまる"
@@ -686,7 +676,6 @@ export const definitions = {
     "required": [
       "id",
       "repo",
-      "kind",
       "title",
       "origin",
       "sources",
@@ -699,14 +688,6 @@ export const definitions = {
       "repo": {
         "type": "string",
         "description": "置いたときの cwd の main worktree のパス (git の外なら cwd)。依存図の repo の鍵と同じ"
-      },
-      "kind": {
-        "type": "string",
-        "enum": [
-          "aside",
-          "scope",
-          "preference"
-        ]
       },
       "title": {
         "type": "string"
@@ -1115,7 +1096,6 @@ export const definitions = {
     "additionalProperties": false,
     "required": [
       "id",
-      "kind",
       "origin",
       "title",
       "sources"
@@ -1123,14 +1103,6 @@ export const definitions = {
     "properties": {
       "id": {
         "type": "string"
-      },
-      "kind": {
-        "type": "string",
-        "enum": [
-          "aside",
-          "scope",
-          "preference"
-        ]
       },
       "origin": {
         "type": "string",

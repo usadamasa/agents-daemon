@@ -63,8 +63,8 @@ func TestWrite_parking(t *testing.T) {
 	p := paths(t)
 	dir := filepath.Join(p.StateDir(), "parking")
 	src := `"sources":[{"session_id":"H","cwd":"/src/home/a","at":"2026-10-18T09:00:00Z"}]`
-	writeFile(t, filepath.Join(dir, "1.json"), `{"id":"1","repo":"/src/home/a","kind":"aside","title":"開いている","status":"open",`+src+`}`)
-	writeFile(t, filepath.Join(dir, "2.json"), `{"id":"2","repo":"/src/home/a","kind":"aside","title":"捨てた","status":"discarded",`+src+`}`)
+	writeFile(t, filepath.Join(dir, "1.json"), `{"id":"1","repo":"/src/home/a","title":"開いている","status":"open",`+src+`}`)
+	writeFile(t, filepath.Join(dir, "2.json"), `{"id":"2","repo":"/src/home/a","title":"捨てた","status":"discarded",`+src+`}`)
 
 	home := writeDeps(t, p)
 	if len(home.Repos) != 1 || len(home.Repos[0].Memos) != 1 || home.Repos[0].Memos[0].Title != "開いている" {
@@ -81,7 +81,7 @@ func TestWrite_memos(t *testing.T) {
 	p := paths(t)
 	const id = "20261025T010000-0000000a"
 	writeFile(t, filepath.Join(p.StateDir(), "tasks", "H", "1.json"), `{"id":"1","subject":"渡されたメモ","description":"(メモ `+id+`)","status":"pending","session_id":"H","cwd":"/src/home/a"}`)
-	writeFile(t, filepath.Join(p.StateDir(), "parking", id+".json"), `{"id":"`+id+`","repo":"/src/home/a","kind":"aside","title":"渡した","status":"handed","sources":[{"session_id":"H","cwd":"/src/home/a","at":"2026-10-18T09:00:00Z"}]}`)
+	writeFile(t, filepath.Join(p.StateDir(), "parking", id+".json"), `{"id":"`+id+`","repo":"/src/home/a","title":"渡した","status":"handed","sources":[{"session_id":"H","cwd":"/src/home/a","at":"2026-10-18T09:00:00Z"}]}`)
 
 	home := writeDeps(t, p)
 	if len(home.Graph.Nodes) != 1 || len(home.Graph.Nodes[0].Memos) != 1 || home.Graph.Nodes[0].Memos[0].Title != "渡した" {

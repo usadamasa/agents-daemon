@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { adopt, askUnlink, discardStale, dismissAll, dismissOne, handOff, handOffTask, instruct, rename, setStatus, showPane, start, toParking } from "../src/actions.js";
 
-const memo = { id: "m1", kind: "aside", origin: "placed", title: "T", sources: [] };
+const memo = { id: "m1", origin: "placed", title: "T", sources: [] };
 const spawnTo = { route: "spawn", repo: "/r/a", title: "a" };
 const peerTo = { route: "peer", session_id: "s2", session: "fix-lint", subject: "" };
 const task = { key: "task:s1/3", kind: "task", task_id: "3", title: "lint を直す", description: "閾値を見直す", session: "deps-app", session_id: "s1", live: true, state: "pending", memos: [] };

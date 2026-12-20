@@ -177,9 +177,8 @@ printf '%s' '{"status":"open","here":true,"cwd":"/abs/dir"}' | agents-daemon par
 printf '%s' '{"id":"<id>","status":"open"}' | agents-daemon park set                      # 渡せなかったメモを手で戻す
 ```
 
-- メモは種類 `kind` (aside / scope / preference) と出自 `origin` を持つ。`placed` は model が park tool で置いたメモ、
-  `adopted` は終了したセッションの未完了のタスクをアプリの `Memo` (`park adopt`) で
-  移したメモ (種類は scope)
+- メモは出自 `origin` を持つ。`placed` は model が park tool で置いたメモ、
+  `adopted` は終了したセッションの未完了のタスクか作業を、アプリの `Memo` (`park adopt`) で移したメモ
 - handed のメモは宛先 `handed_to` (`sid:<session_id>` か、新しく起こしたセッションの `repo:<path>`) を持つ。
   アプリは保持期間 (7 日) の間、`sid:` の宛先をそのセッションのノード (無ければそのセッションのタスクのノード) の
   `Memos received` に、`repo:` の宛先をパーキングロットのその repo の `Handed` の節に出す

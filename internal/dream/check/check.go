@@ -1,8 +1,7 @@
 // Package check は dream の adopt の後に、判断の要らない点検を機械で行う。read-only で、何も直さない。
 //
 // 項目は error と warning に分かれ、exit code に効くのは error だけ。warning は人が判断する合図で、
-// まだ無い memory を指す [[name]] (Claude Code の memory の仕様では「後で書く」の印) と、
-// 細分化か剪定かを決める長さの memory がこれに当たる。
+// まだ無い memory を指す [[name]] (Claude Code の memory の仕様では「後で書く」の印) がこれに当たる。
 // [[name]] は指す先の memory の frontmatter の name で解く (ファイル名ではない)。
 package check
 
@@ -35,7 +34,7 @@ const (
 )
 
 // indexMaxLines は MEMORY.md の行数の上限 (この行数以上で落ちる)。Claude Code がセッション開始時に読み込むのは
-// MEMORY.md の先頭 200 行 (か 25KB) までで、その先は読み込まれない (dream skill のトリガー条件)。
+// MEMORY.md の先頭 200 行 (か 25KB) までで、その先は読み込まれない (dream skill の layer-auto-memory)。
 const indexMaxLines = 200
 
 // Opts は check サブコマンドの実行パラメータ。

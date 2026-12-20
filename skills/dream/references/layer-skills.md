@@ -18,18 +18,18 @@ CLAUDE.md と重複していたら CLAUDE.md 側を skill 名参照へ置き換�
 
 ## description の見直し
 
-`description` を **増減の両方向** で見直す。description は全 skill ぶんが毎ターン注入されるため、
+`description` は、増やす方向と減らす方向の両方で見直す。description は全 skill ぶんが毎ターン注入されるため、
 索引と同じく lean に保つ。
 書き方は、skill を書く規範の skill (利用者の規約の `skillGuides`) のうち、範囲 (`scope`) が対象の skill と
 合うものに従う。
 
-dream で特に見るのは **本文の変更が description に染み出していないか** の一点。
+dream で特に見るのは、本文の変更が description に染み出していないかの一点。
 
 | 本文側で起きたこと | description の扱い |
 |---|---|
 | 機能を足した | 「いつ使うか」の判断が変わらないなら伸ばさない。伸びていれば戻す |
 | `references/` へ分離した | 分離した内容の記述を description からも落とす |
-| 何も変わっていないが起動されない | ここで初めて「いつ使うか」を**補う** |
+| 何も変わっていないが起動されない | ここで初めて「いつ使うか」を補う |
 
 ## 変更の検証
 

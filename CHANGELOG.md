@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.1220.1](https://github.com/usadamasa/agents-daemon/compare/2026.1220.0...2026.1220.1) - 2026-12-20
+
+### Features
+- 依存図で線の無いカードを複数の列に並べ、縦長の図を大きく、速く描く by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/845
+- ファイルのメモの通知を動きにつなげ、反応したかをログで確かめられるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/848
+- 依存図のアプリで、メモの一覧の高さを変えられるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/854
+### Refactoring
+- 使われていない desktop コマンドを消し、daemon の機能を絞る by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/844
+- 読み手の無い利用上限の記録 rate-limits/ を消し、statusline の書き込みを減らす by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/847
+### Documentation
+- skill に残る太字と「必ず」を平叙文にし、書き方を揃える by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/853
+
 ## [2026.1220.0](https://github.com/usadamasa/agents-daemon/compare/2026.1214.0...2026.1220.0) - 2026-12-20
 
 ### Features

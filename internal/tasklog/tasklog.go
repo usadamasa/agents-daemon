@@ -4,13 +4,17 @@
 //	tasks/<session_id>/<task_id>.json   タスク 1 つ (1 タスク 1 ファイル)
 //	tasks/<session_id>/todos.json       TodoWrite のリスト全体
 //	tasks/<session_id>/<task_id>.deleted TaskUpdate (status=deleted) で消したタスクの墓標
+//	tasks/<session_id>/<tool_use_id>.listing TaskList の一覧の目印 (listing)
 //
 // 書き込みは lockedSession (セッションのディレクトリと tasks/ のディレクトリへのロック) の中で読んでから書く。並列の
 // TaskUpdate が互いの更新を失わず、Prune が書きかけのセッションのディレクトリを消さない。
 //
-// 墓標は、消した後に古い TaskList の一覧の hook が届いても、そのタスクを作り直させない。PostToolUse の入力には
-// 一覧を取った時点と更新の前後を比べる材料 (時刻や連番) が無いので、古い一覧が status を巻き戻すのは防げない。
-// cc-premise: 2.1.332 hooks PostToolUse の入力に時刻と連番は無い。tool_use_id と duration_ms はあるが、docs は順序を述べていない
+// 墓標は、消した後に古い TaskList の一覧の hook が届いても、そのタスクを作り直させない。一覧の目印は、一覧を取った後の
+// TaskUpdate を古い一覧が巻き戻すのを防ぎ、一覧の後に作られた記録と一覧の前に本体から消えた記録を分ける
+// (models/handoff の TaskUpdate と TaskLog)。PostToolUse の入力には一覧と更新の前後を比べる
+// 材料 (時刻や連番) が無いので、一覧を取る前に動く PreToolUse の hook で目印を置く。同じタスクへの TaskUpdate どうしの
+// 前後は見分けない。並列に status を 2 回変えると、後から届いた hook の値が残る。
+// cc-premise: 2.1.353 hooks PostToolUse の入力に時刻と連番は無い。tool_use_id と duration_ms はあるが、docs は順序を述べていない
 //
 // 記録の書式は record が持つ。
 //
@@ -74,15 +78,17 @@ func NewFS(fsys statefs.FS, stateDir string) Store {
 	return Store{FS: fsys, Dir: filepath.Join(stateDir, "tasks"), repoKey: gitrepo.RepoKey}
 }
 
-// hookInput は PostToolUse hook の stdin のうち、記録に使う欄。
+// hookInput は PreToolUse と PostToolUse の hook の stdin のうち、記録に使う欄。
 // cc-premise: 2.1.302 hooks PostToolUse の tool_input / tool_response (Task 系の形は testdata の実測)
 type hookInput struct {
-	SessionID    string          `json:"session_id"`
-	AgentID      string          `json:"agent_id"`
-	CWD          string          `json:"cwd"`
-	ToolName     string          `json:"tool_name"`
-	ToolInput    json.RawMessage `json:"tool_input"`
-	ToolResponse json.RawMessage `json:"tool_response"`
+	SessionID     string          `json:"session_id"`
+	AgentID       string          `json:"agent_id"`
+	CWD           string          `json:"cwd"`
+	HookEventName string          `json:"hook_event_name"`
+	ToolName      string          `json:"tool_name"`
+	ToolUseID     string          `json:"tool_use_id"`
+	ToolInput     json.RawMessage `json:"tool_input"`
+	ToolResponse  json.RawMessage `json:"tool_response"`
 }
 
 // Result は 1 回の Ingest で何をしたか。出来事のログ (eventlog) に出す。Tool が空なら記録しない
@@ -95,8 +101,8 @@ type Result struct {
 	Written, Removed int
 }
 
-// Ingest は PostToolUse hook の stdin を読み、ツールに応じてタスクを書く。Task 系でも TodoWrite でもない
-// ツールは何もしない。失敗しても、分かったところまでの Result を返す。
+// Ingest は PostToolUse hook の stdin を読み、ツールに応じてタスクを書く。TaskList の PreToolUse hook では一覧の目印だけを
+// 置き、空の Result を返す。Task 系でも TodoWrite でもないツールは何もしない。失敗しても、分かったところまでの Result を返す。
 func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 	if s.Dir == "" {
 		return Result{}, errors.New("tasks の置き場所が無い")
@@ -107,6 +113,13 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 	}
 	if !validSession(in.SessionID) {
 		return Result{Tool: in.ToolName}, fmt.Errorf("session ID %q はファイル名に使えない", in.SessionID)
+	}
+	if in.HookEventName == "PreToolUse" {
+		if in.ToolName != "TaskList" {
+			return Result{}, nil
+		}
+		w := &writer{fs: s.FS, dir: filepath.Join(s.Dir, in.SessionID), in: in, now: now}
+		return Result{}, s.lockedSession(in.SessionID, w.startListing)
 	}
 	switch in.ToolName {
 	case "TaskCreate", "TaskUpdate", "TaskList", "TodoWrite":
@@ -274,7 +287,7 @@ func (w *writer) create() error {
 			return fmt.Errorf("墓標を消せない: %w", err)
 		}
 	}
-	return nil
+	return w.touchListings(t.ID, true)
 }
 
 func (w *writer) update() error {
@@ -320,28 +333,28 @@ func (w *writer) update() error {
 	t.BlockedBy = appendUnique(t.BlockedBy, input.AddBlockedBy)
 	w.setCWD(&t.CWD, &t.Repo)
 	t.UpdatedAt = w.now
-	return w.write(t)
+	if err := w.write(t); err != nil {
+		return err
+	}
+	return w.touchListings(t.ID, false)
 }
 
-// sync は TaskList の結果で全件を同期し直す。一覧に無いタスクのファイルのうち、一覧の最大の id より小さい id のものを消す。
+// sync は TaskList の結果で全件を同期し直し、一覧に無いタスクのファイルを消す。
 // 一覧は tool が実行された時点のもので、hook はその後に順序の決まらない形で動くので、一覧の後に TaskCreate の hook が
-// 書いた記録 (一覧のどの id より大きい) は消さない (models/handoff の TaskLog)。墓標のあるタスクは一覧に載っていても
-// 作り直さない。
+// 書いた記録は消さない (models/handoff の TaskLog)。それは目印の後に書いた記録なので、この一覧の目印の Created に載る。
+// 目印が無ければ (PreToolUse の hook が落ちた)、一覧の最大の id より大きい id の記録を一覧の後に作られたものとして残す。
+// 墓標のあるタスクは一覧に載っていても作り直さない。この一覧の目印の Touched に書かれたタスクは、一覧より新しいかも
+// しれないので記録の値を残す (題だけは、無ければ一覧で埋める)。目印が無ければ一覧で置き換える。
 // TaskList の blockedBy には完了していない blocker しか載らないので、そのまま置き換える。
 // cc-premise: 2.1.302 hooks タスクの id はセッションの中で 1 から順に増える整数 (TaskCreate の tool_response の task.id)
 func (w *writer) sync() error {
 	var resp struct {
-		Tasks []struct {
-			ID        string   `json:"id"`
-			Subject   string   `json:"subject"`
-			Status    string   `json:"status"`
-			Owner     string   `json:"owner"`
-			BlockedBy []string `json:"blockedBy"`
-		} `json:"tasks"`
+		Tasks []listedTask `json:"tasks"`
 	}
 	if err := json.Unmarshal(w.in.ToolResponse, &resp); err != nil {
 		return fmt.Errorf("TaskList の結果を読めない: %w", err)
 	}
+	since, marked := w.sinceListing()
 	listed := map[string]bool{}
 	newest := 0
 	for _, item := range resp.Tasks {
@@ -352,27 +365,13 @@ func (w *writer) sync() error {
 		if n, err := strconv.Atoi(item.ID); err == nil && n > newest {
 			newest = n
 		}
-		t, ok := w.read(item.ID)
-		if !ok {
-			if w.deleted(item.ID) {
-				// 一覧を取った後に消したタスク。古い一覧から作り直さない。
-				continue
-			}
-			t = w.base(item.ID)
-		}
-		t.Subject = item.Subject
-		t.Status = item.Status
-		t.Owner = item.Owner
-		t.BlockedBy = item.BlockedBy
-		w.setCWD(&t.CWD, &t.Repo)
-		t.UpdatedAt = w.now
-		if err := w.write(t); err != nil {
+		if err := w.syncTask(item, slices.Contains(since.Touched, item.ID)); err != nil {
 			return err
 		}
 	}
 	var errs []error
 	for _, name := range taskFiles(w.fs, w.dir) {
-		if listed[name] || createdAfter(name, newest) {
+		if listed[name] || createdAfter(name, since, marked, newest) {
 			continue
 		}
 		if err := w.fs.Remove(filepath.Join(w.dir, name)); err != nil {
@@ -383,13 +382,47 @@ func (w *writer) sync() error {
 		}
 		w.removed++
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, w.endListing())...)
 }
 
-// createdAfter は記録のファイル名 (<id>.json) の id が newest (一覧の最大の id) より大きいか。整数でない id は順序が
-// 分からないので false (一覧に無ければ消す)。
-func createdAfter(name string, newest int) bool {
-	n, err := strconv.Atoi(strings.TrimSuffix(name, ".json"))
+// listedTask は TaskList の結果のタスク 1 つ。
+type listedTask struct {
+	ID        string   `json:"id"`
+	Subject   string   `json:"subject"`
+	Status    string   `json:"status"`
+	Owner     string   `json:"owner"`
+	BlockedBy []string `json:"blockedBy"`
+}
+
+// syncTask は一覧のタスク 1 つを記録に書く。touched は一覧の目印の後に TaskUpdate の hook が書いたか。
+func (w *writer) syncTask(item listedTask, touched bool) error {
+	t, ok := w.read(item.ID)
+	switch {
+	case ok && touched && t.Subject != "", !ok && w.deleted(item.ID):
+		// 記録か墓標が、一覧を取った後のもの。
+		return nil
+	case ok && touched:
+		t.Subject = item.Subject
+	default:
+		if !ok {
+			t = w.base(item.ID)
+		}
+		t.Subject, t.Status, t.Owner, t.BlockedBy = item.Subject, item.Status, item.Owner, item.BlockedBy
+	}
+	w.setCWD(&t.CWD, &t.Repo)
+	t.UpdatedAt = w.now
+	return w.write(t)
+}
+
+// createdAfter は記録のファイル名 (<id>.json) のタスクが一覧の後に作られたかもしれないか。目印があれば (marked)、
+// 目印の後に TaskCreate の hook が書いたか。無ければ id が newest (一覧の最大の id) より大きいか。整数でない id は
+// 順序が分からないので false (一覧に無ければ消す)。
+func createdAfter(name string, since listing, marked bool, newest int) bool {
+	id := strings.TrimSuffix(name, ".json")
+	if marked {
+		return slices.Contains(since.Created, id)
+	}
+	n, err := strconv.Atoi(id)
 	return err == nil && n > newest
 }
 

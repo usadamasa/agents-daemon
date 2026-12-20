@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
-# PostToolUse hook (ingest-task.sh) の分岐を検証する。
+# PostToolUse と PreToolUse の hook (ingest-task.sh) の分岐と配線を検証する。
 #
+# - TaskList の PreToolUse でも呼ばれる (一覧の目印。無いと古い一覧が後の TaskUpdate を巻き戻す)
 # - cache のバイナリか stamp が無ければ何もせず exit 0
 # - stamp が plugin の version より古ければ、両方の version を stderr に 1 行出して exit 0 (旧版のバイナリは
 #   このサブコマンドを知らないかもしれない)
@@ -24,6 +25,16 @@ teardown() {
 write_current_stamp() {
   mkdir -p "$BIN_DIR"
   printf '%s\n' "$PLUGIN_VERSION" >"$STAMP"
+}
+
+@test "hooks.json が TaskList の PreToolUse と PostToolUse の両方で ingest-task.sh を呼ぶ" {
+  local event
+  for event in PreToolUse PostToolUse; do
+    run jq -e --arg event "$event" \
+      '.hooks[$event] | any((.matcher | split("|") | index("TaskList")) and any(.hooks[]; .command | contains("/hooks/ingest-task.sh")))' \
+      "$REPO_ROOT/hooks/hooks.json"
+    [ "$status" -eq 0 ]
+  done
 }
 
 @test "バイナリが無ければ何もせず exit 0 (stdout も stderr も空)" {

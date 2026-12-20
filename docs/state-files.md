@@ -10,6 +10,7 @@
 | `$STATE/cost/<YYYY-MM-DD>/<session_id>.json` | `statusline` | `statusline` | `statusline/spend` |
 | `$STATE/tasks/<session_id>/<task_id>.json`、`…/todos.json` | `ingest-task` | daemon、`park adopt`、`task dismiss` | `tasklog` |
 | `$STATE/tasks/<session_id>/<task_id>.deleted` | `ingest-task` (TaskUpdate の deleted) | daemon、同じ id の TaskCreate | `tasklog` |
+| `$STATE/tasks/<session_id>/<tool_use_id>.listing` | `ingest-task` (TaskList の PreToolUse) | 同じ TaskList の PostToolUse、daemon | `tasklog` |
 | `$STATE/work/<session_id>.json` | `ingest-work`、`work set` | daemon、`park adopt`、`task dismiss` | `worklog` |
 | `$STATE/parking/<id>.json` | `park add` / `set` / `discard` / `withdraw` / `adopt` | daemon | `parking` |
 | `$STATE/edges/<id>.json` | `edge add` / `rm`、daemon (端点の結びつけ、PR への辺) | daemon、`edge rm`、`task dismiss` | `edge`、`refpoll` |

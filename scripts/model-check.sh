@@ -77,6 +77,8 @@ run models/handoff Handoff Handoff.cfg holds
 # 取るのと宛先を書くのを別の park set にすると、宛先の無い handed が見える (HandedHasDestination の反例)。
 run models/handoff Handoff HandoffSplit.cfg violated
 run models/handoff TaskLog TaskLog.cfg holds
+# 目印を置かずに一覧の最大の id で消す記録を決めると、一覧の前に消えたタスクのうち一覧の最大の id より大きいものが残る (UnlistedRemoved の反例)。
+run models/handoff TaskLog TaskLogNewest.cfg violated
 # 選ぶのと told に足すのを 1 回の update で行い、compact の回数が変わっていれば told を空にする形 (hooks/notice.ts)。
 run models/handoff FileNotice FileNotice.cfg holds slow
 # told を読んでから別のステップで書くと、並列の Read が同じメモを 2 回添える (AtMostOnce の反例)。
@@ -301,9 +303,9 @@ run models/spawnedclose SpawnedClose SpawnedCloseIgnoreMark.cfg violated
 run models/handoff HandoffTyped HandoffTyped.cfg holds
 # 文面を打った後の失敗も open に戻すと、残った文面の Enter と取り直した送信で 2 回届く (AtMostOneDelivery の反例)。
 run models/handoff HandoffTyped HandoffTypedRevert.cfg violated
-# update をロックの中で読んで書き、墓標を残し、sync は status を進める向きにだけ書いて blockedBy の和を取る (sync の 2 つは未実装で、実装は一覧の値で置き換える)。
-run models/handoff TaskUpdate TaskUpdate.cfg holds
-# sync が一覧の値で status を置き換えると、古い一覧の sync が後の TaskUpdate の completed を巻き戻す (StatusConverges の反例、残る窓)。
+# update をロックの中で読んで書き、墓標を残し、sync は TaskList の目印の後に更新されたタスクを一覧で置き換えない。
+run models/handoff TaskUpdate TaskUpdate.cfg holds slow
+# 目印を置かずに一覧の値で置き換えると、古い一覧の sync が後の TaskUpdate の completed を巻き戻す (StatusConverges の反例)。
 run models/handoff TaskUpdate TaskUpdateStaleList.cfg violated
 # 墓標を残さないと、消したタスクの記録を古い一覧の sync が作り直す (DeletedStays の反例)。
 run models/handoff TaskUpdate TaskUpdateResurrect.cfg violated

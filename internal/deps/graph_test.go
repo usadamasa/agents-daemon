@@ -672,9 +672,6 @@ func TestGraph_refStates(t *testing.T) {
 	if n := got["task:A/1"]; !reflect.DeepEqual(n.BlockedBy, []string{"pr:o/r#5"}) {
 		t.Errorf("task:A/1 の原因 = %v, want 取りやめの参照", n.BlockedBy)
 	}
-	if !reflect.DeepEqual(b.Graph.LongestChain, []string{"pr:o/r#5", "task:A/1"}) {
-		t.Errorf("longest chain = %v", b.Graph.LongestChain)
-	}
 }
 
 // セッションのタスクがすべて輪になっていて根も末端も無ければ、タスク全部につなぐ (before 側は sid: のノードに集める)。
@@ -700,9 +697,9 @@ func TestGraph_refEndpointsEdgeCases(t *testing.T) {
 	}
 }
 
-// 止まっているノードから下流の最長の鎖 (longest chain) と、ノードごとに上流をたどった原因の鎖 (blocked by)。
-// 原因の鎖は完了していない上流だけをたどり、止まっているもの、進行中のものの順に選ぶ。
-func TestGraph_chains(t *testing.T) {
+// ノードごとに上流をたどった原因の鎖 (blocked by) は、完了していない上流だけをたどり、止まっているもの、進行中のものの
+// 順に選ぶ。
+func TestGraph_blockedBy(t *testing.T) {
 	const cwd = "/w/a"
 	b := build(input{
 		PID: 42,
@@ -724,9 +721,6 @@ func TestGraph_chains(t *testing.T) {
 			{ID: "e1", Before: edge.Endpoint{Ref: "task:B/1", CWD: cwd}, After: edge.Endpoint{Ref: "task:A/2", CWD: cwd}},
 		},
 	})
-	if want := []string{"task:A/1", "task:A/2", "task:A/3", "task:A/4"}; !reflect.DeepEqual(b.Graph.LongestChain, want) {
-		t.Errorf("longest chain = %v, want %v", b.Graph.LongestChain, want)
-	}
 	got := nodes(b.Graph)
 	if want := []string{"task:A/3", "task:A/2", "task:A/1"}; !reflect.DeepEqual(got["task:A/4"].BlockedBy, want) {
 		t.Errorf("task:A/4 blocked by = %v, want %v", got["task:A/4"].BlockedBy, want)
@@ -941,15 +935,9 @@ func TestGraph_waitingRef(t *testing.T) {
 	}
 }
 
-// 止まっているノードも待ちの輪も無ければ longest chain は空。循環した辺があっても止まらずに組む。
-func TestGraph_noBlockedAndCycle(t *testing.T) {
+// 循環した辺があっても止まらずに組む。
+func TestGraph_cycle(t *testing.T) {
 	const cwd = "/w/a"
-	calm := build(input{
-		Tasks: []record.Task{task("A", "1", "x", "pending", cwd), task("A", "2", "y", "pending", cwd, "1")},
-	})
-	if len(calm.Graph.LongestChain) != 0 {
-		t.Errorf("longest chain = %v, want 空", calm.Graph.LongestChain)
-	}
 	b := build(input{
 		Tasks: []record.Task{
 			task("A", "1", "x", "pending", cwd, "2"),
@@ -985,10 +973,6 @@ func TestGraph_deadlock(t *testing.T) {
 	}
 	if got["task:A/3"].Stuck {
 		t.Errorf("輪の下流にいるだけのノードは stuck ではない")
-	}
-	// 待ちの輪も止まっているノードとして longest chain の起点にする (pane は輪を ■ に数える)。
-	if want := []string{"task:A/1", "task:A/2"}; !reflect.DeepEqual(b.Graph.LongestChain, want) {
-		t.Errorf("longest chain = %v, want %v", b.Graph.LongestChain, want)
 	}
 }
 

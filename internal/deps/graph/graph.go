@@ -69,7 +69,6 @@ var halted = map[string]bool{StateQuestion: true, StatePermission: true, StateLi
 // DAG の形は protocol の schema が持つ。組み方の規則はここが持つ:
 //   - ノードはタスク 1 つで、同じセッションの blockedBy と edge list の辺を 1 つにする
 //   - Nodes は下流の多い順 (同じなら Key の順)、Links は before、after の Key の順
-//   - LongestChain は止まっているノード (待ちの輪を含む) から数え、止まっているノードが無ければ空
 //   - BlockedBy は完了していない上流を、止まっているもの、進行中のものの順に選ぶ。Memos は消えたメモの id を落とす
 //   - before 側の sid: の端点が末端のタスクを複数持つと、末端をセッションのノード (sid:) に集め、辺の記録は
 //     そのノードからの 1 本にする (#405)。after 側の sid: は根のタスクの数だけの Link になる。導いた辺の after 側の
@@ -438,7 +437,7 @@ func (g *builder) finish() Graph {
 	// 原因の鎖に選ぶ上流。まだ引いていない外部の参照は済んだか分からないので選ばない。
 	open := func(key string) bool { s := g.nodes[key].State; return s != StateCompleted && s != StateExternal }
 	rankOf := func(key string) int { return rank(g.nodes[key].State) }
-	out := Graph{Nodes: make([]Node, 0, len(g.nodes)), Links: g.links, LongestChain: []string{}}
+	out := Graph{Nodes: make([]Node, 0, len(g.nodes)), Links: g.links}
 	memos := g.mentionedMemos()
 	for key, n := range g.nodes {
 		down, cyclic := a.Reach(key)
@@ -466,12 +465,6 @@ func (g *builder) finish() Graph {
 		}
 		return KeyLess(out.Links[i].After, out.Links[j].After)
 	})
-	for _, n := range out.Nodes {
-		if n.Stuck {
-			out.LongestChain = a.Longest(n.Key)
-			break
-		}
-	}
 	order := make([]string, 0, len(out.Nodes))
 	for _, n := range out.Nodes {
 		order = append(order, n.Key)

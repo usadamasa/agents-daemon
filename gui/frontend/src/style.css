@@ -1,4 +1,4 @@
-/* 色は次の手: 赤 直す / 橙 人の返事を待つ / 青 押せば終わる / 紫 時間を待つ / 緑 機械が動いている (と longest chain) / 灰 次の手が無い。
+/* 色は次の手: 赤 直す / 橙 人の返事を待つ / 青 押せば終わる / 紫 時間を待つ / 緑 機械が動いている / 灰 次の手が無い。
    形は手番: 太い枠と塗り 人 / 細い枠と動き 機械 / 枠なし 待つものが無い。印の形は種類: 丸 タスクとセッション / 枝 PR / 二重丸 issue。
    値は GitHub Primer (@primer/primitives 11.10.0、MIT) のライトのトークン。色はここだけに書き、下では変数で引く。
    余白は 4px 刻み、角丸は 6px、本文 14px・小さい字 12px、ボタンの高さは 32 / 28 / 24px */
@@ -212,12 +212,10 @@ select { font: inherit; color: inherit; }
 .graph svg.edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .graph svg.edges path { fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .graph svg.edges path.edge { stroke-dasharray: 6 6; }
-.graph svg.edges path.chain { stroke: var(--green); }
 /* 完了したノードを隠して畳んだ辺。薄い点線にし、ホバーで経由したタスクの題を出す */
 .graph svg.edges path.folded { stroke-dasharray: 2 5; opacity: 0.55; }
 .graph svg.edges g.hint path.hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
 .graph svg.edges marker path { fill: var(--line-strong); stroke: none; }
-.graph svg.edges marker.chain path { fill: var(--green); }
 .empty { position: absolute; left: 24px; top: 24px; color: var(--muted); }
 
 .node {
@@ -288,7 +286,6 @@ select { font: inherit; color: inherit; }
 .lg > span { display: inline-flex; align-items: center; gap: 8px; }
 .lg i { display: inline-block; width: 28px; border-top: 2px solid var(--line-strong); }
 .lg i.d { border-top-style: dashed; }
-.lg i.c { border-top-color: var(--green); }
 
 /* 高さの割合 (--park-share) は app.js が境界のドラッグで置く。割合のままでは依存図の下限を割る低い窓では縮む */
 .park {

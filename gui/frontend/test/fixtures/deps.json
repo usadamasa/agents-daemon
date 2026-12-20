@@ -194,7 +194,6 @@
         "mentions": [{ "repo": "usadamasa/agents-daemon", "number": 254, "ref": "pr:usadamasa/agents-daemon#254", "title": "依存図の色を状態ごとに分ける" }]
       }
     ],
-    "longest_chain": ["task:beta/1", "task:beta/2", "task:beta/3"],
     "folded": {
       "nodes": [
         { "key": "task:alpha/2", "depth": 0 },

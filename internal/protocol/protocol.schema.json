@@ -515,11 +515,10 @@
       "description": "タスクの依存の DAG",
       "type": "object",
       "additionalProperties": false,
-      "required": ["nodes", "links", "longest_chain", "folded", "column_order"],
+      "required": ["nodes", "links", "folded", "column_order"],
       "properties": {
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/GraphNode" }, "description": "下流の多い順 (同じなら key の順)" },
         "links": { "type": "array", "items": { "$ref": "#/$defs/GraphLink" } },
-        "longest_chain": { "type": "array", "items": { "type": "string" }, "description": "下流の最も多い止まっているノードから、下流をたどった最長の鎖の key" },
         "folded": { "$ref": "#/$defs/FoldedGraph" },
         "column_order": { "type": "array", "items": { "type": "string" }, "description": "依存の無いノードを図の領域のセッションの枠と右の列に並べる順 (全ノードの key)。手当てが要るもの、作業中、返事待ち、未着手、外部の参照、完了、終了の段で、同じ段は最後に動いた時刻の新しい順" }
       }

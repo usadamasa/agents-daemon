@@ -1,5 +1,6 @@
 // Package detect は Claude Code のセッションが上限 (か一時エラー) で止まっているかを、transcript の末尾の entry から
-// 分類し (ClassifyTurn)、止まった pane へ送るキーを選ぶために画面の通知欄を読む (ClassifyScreen)。
+// 分類し (ClassifyTurn)、Claude Code 本体が出している通知欄を画面から読む (ClassifyScreen)。tell が、上限で止まった
+// セッションと、Enter に別の意味がある画面へ文面を打たないために使う。
 //
 // 上限の判定を画面の文字列で行わないのは、pane の画面には Claude Code が描いた通知と、tool の出力に引用された任意の
 // 文章が同じ平面に並ぶため。引用を字面で弾くことはできない (fixture は本物の文言を持つ)。判定の入力は Claude Code が
@@ -18,17 +19,15 @@ import (
 type Kind int
 
 const (
-	// KindNone は上限にも一時エラーにも該当しない (turn が普通に終わった、まだ始まっていない、daemon が扱わない error)。
+	// KindNone は上限にも一時エラーにも該当しない (turn が普通に終わった、まだ始まっていない、ほかの error)。
 	KindNone Kind = iota
-	// KindLimit は 5 時間ウィンドウの利用上限に当たり、解除を待つべき状態。
+	// KindLimit は 5 時間ウィンドウの利用上限に当たった状態。
 	KindLimit
-	// KindWeeklyLimit は週のウィンドウ (seven_day 系) の上限に当たった状態。解除は数日先になりうるので、待つかどうかは
-	// 解除時刻で決める (monitor)。
+	// KindWeeklyLimit は週のウィンドウ (seven_day 系) の上限に当たった状態。
 	KindWeeklyLimit
-	// KindTransient は 5xx や過負荷、アカウント全体の rate limit (429 の Request rejected) で、短い待機で再試行すべき状態。
+	// KindTransient は 5xx や過負荷、アカウント全体の rate limit (429 の Request rejected) で、短い時間で回復しうる状態。
 	KindTransient
 	// KindSpendLimit はウィンドウの解除を待っても解けない上限 (spend limit / usage credit、Fable のモデル単位の上限)。
-	// 待機に入ってはいけない。
 	KindSpendLimit
 )
 
@@ -48,12 +47,7 @@ func (k Kind) String() string {
 	}
 }
 
-// Limited は daemon が待機に入る種類 (解除か回復を待って送る) かを返す。
-func (k Kind) Limited() bool {
-	return k == KindLimit || k == KindWeeklyLimit || k == KindTransient
-}
-
-// Windowed はウィンドウの解除時刻 (quotaLimits.resetsAt) を持ち、その解除を待つ種類かを返す。
+// Windowed はウィンドウの解除時刻 (quotaLimits.resetsAt) を持つ種類かを返す。
 func (k Kind) Windowed() bool {
 	return k == KindLimit || k == KindWeeklyLimit
 }
@@ -65,7 +59,7 @@ var transientErrors = []string{"overloaded", "server_error"}
 // hardCapPatterns は待っても解除されない上限の文言 (entry の本文)。2.1.251 の Fable の上限は quotaLimits が無く、
 // 本文が `You've reached your Fable 5 limit. Run /usage-credits to continue …` の形 (実物)。spend limit と usage credit は
 // 2.1.239 の画面の文言 (native_continue_test.go)。Fable の上限の後に出るダイアログは別モデルか使用クレジットで続けるかを
-// 聞き、Enter が選ぶ既定はクレジットで続ける側にある。モデルの切り替えは本体と利用者の判断なので、待たずに手を引く。
+// 聞き、Enter が選ぶ既定はクレジットで続ける側にある。
 // cc-premise: 2.1.319 limit-screen spend limit / usage credit / Fable の上限の文言
 // cc-premise: 2.1.316 limit-screen Fable の上限の後のダイアログと Enter の既定 (バイナリのテンプレート、実機未確認)
 var hardCapPatterns = []*regexp.Regexp{
@@ -87,10 +81,9 @@ var apiErrorTextPattern = regexp.MustCompile(`^\s*API Error\b`)
 //   - error が rate_limit で quotaLimits に resetsAt があれば、rateLimitType が seven_day 系なら KindWeeklyLimit、
 //     それ以外 (five_hour) は KindLimit
 //   - error が rate_limit で quotaLimits が無ければ本文で分ける。spend limit / credits / Fable の形なら KindSpendLimit、
-//     `API Error` で始まれば KindTransient。どちらでもなければ KindNone (2.1.233 以前の形は追わない。解除時刻が無いので
-//     待てず、見逃しは StopFailure の記録との食い違いのログで気づく)
+//     `API Error` で始まれば KindTransient。どちらでもなければ KindNone (2.1.233 以前の形は追わない)
 //   - error が overloaded / server_error なら KindTransient
-//   - それ以外の error (invalid_request、billing_error、unknown) は daemon が送って直るものではないので KindNone
+//   - それ以外の error (invalid_request、billing_error、unknown) は上限ではないので KindNone
 func ClassifyTurn(e *transcript.Entry) Kind {
 	if e == nil || e.Type != "assistant" || e.Error == "" {
 		return KindNone
@@ -118,20 +111,20 @@ func ClassifyTurn(e *transcript.Entry) Kind {
 }
 
 // Hint は ClassifyScreen の結果。上限で止まった pane の画面に、Claude Code 本体がどの通知を出しているか。
-// 送るキーを選ぶためだけに使い、上限かどうかの判定には使わない。
+// 上限かどうかの判定には使わない。
 type Hint int
 
 const (
-	// HintNone は通知欄に何も無い。通常の再開 (esc → 文面 → enter) を送る。
+	// HintNone は通知欄に何も無い。
 	HintNone Hint = iota
-	// HintNativeRetrying は Claude Code が request の中でリトライしている (unattended retry mode)。手を出さない。
+	// HintNativeRetrying は Claude Code が request の中でリトライしている (unattended retry mode)。
 	HintNativeRetrying
-	// HintNativeArmed は Claude Code 自身の auto-continue が解除を待っている。Escape が取り消しキーなので手を出さない。
+	// HintNativeArmed は Claude Code 自身の auto-continue が解除を待っている。文字を打つと予約が取り消される。
 	HintNativeArmed
 	// HintResumeReady は上限が解除済みで、Claude Code が Enter だけを待っている。テキストを打つと中断された turn ではなく
-	// 新しい依頼になるため、Enter だけを送る。
+	// 新しい依頼になる。
 	HintResumeReady
-	// HintLowerPriority は `/low-priority` で低優先度の作業を続けている。pane は動いているので手を出さない (#251)。
+	// HintLowerPriority は `/low-priority` で低優先度の作業を続けている (#251)。
 	HintLowerPriority
 )
 
@@ -162,13 +155,11 @@ var (
 	// autoContinueArmedPattern は Claude Code 自身の auto-continue (2.1.234 の autoContinueAtUsageLimit、既定 on) が
 	// カウントダウン中に transcript へ足す 1 行。文言は 6 種あり、どれも「usage limit の話 → continuing …」の並びになる。
 	// 単に "continuing automatically" とだけ書かれた無関係な文章では発火しないよう、同じ行に上限の語を要求する。
-	// この状態では Escape が取り消しキーなので、検知したら手を出さない。
 	// cc-premise: 2.1.299 limit-screen auto-continue のバナーと降りた通知の文言 (native_continue_test.go)
 	autoContinueArmedPattern = regexp.MustCompile(`(?i)(?:usage limit|limit (?:has )?reset).*\bcontinuing (?:automatically|shortly|now)\b`)
 
 	// nativeStoodDownPattern はネイティブが継続を諦めたことを伝える通知。予約中のバナーは画面下部で描き直される要素なので、
-	// 取り消されても直前のフレームがスクロールバックに残ることがある。古いバナーを見て手を引き続けると、ネイティブも
-	// 動かずこのツールも動かない状態で固まる。そのため予約の判定より先に見る。
+	// 取り消されても直前のフレームがスクロールバックに残ることがある。そのため予約の判定より先に見る。
 	nativeStoodDownPattern = regexp.MustCompile(`(?i)automatic continue (?:cancelled|stopped|was turned off|did not run)`)
 
 	// lowerPriorityActivePattern は session limit の後に `/low-priority` で低優先度の作業を続けていることを示す。
@@ -201,8 +192,12 @@ var (
 	footerStaleNextPattern   = regexp.MustCompile(`(?i)^\s*press enter to continue\s*(?:·|$)`)
 )
 
+// NoticeLines は通知欄を探す画面の末尾の行数。通知欄は入力欄のすぐ上に出るので、その下の入力欄と statusline を足して
+// 収まる長さにし、それより上の会話に引用された文言を拾わない。
+const NoticeLines = 15
+
 // ClassifyScreen は画面の末尾 n 行 (0 以下なら全行) から、Claude Code 本体の通知欄を読む。
-// 優先順位は次のとおり。上のものほど「このツールが手を出してはいけない」度合いが高い:
+// 複数の通知が同じ画面にあるときの優先順位は次のとおり:
 //
 //  1. request の中でリトライ中 (HintNativeRetrying)。本体が待っているので、ほかの何よりも優先する
 //  2. ネイティブ auto-continue がカウントダウン中 (HintNativeArmed)。取り消しの通知が同じ画面にあれば予約中と見なさない

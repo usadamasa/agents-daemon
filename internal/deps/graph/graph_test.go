@@ -11,7 +11,7 @@ func TestKeyLess(t *testing.T) {
 
 // ノードの状態は作業の進み、セッションの生死、セッションの活動だけで決まる。完了は生死より先、終了は未着手より先に見る。
 func TestNodeState(t *testing.T) {
-	activities := []string{StateWorking, StateDone, StateQuestion, StatePermission, StateError, StateLimit, StateUnknown}
+	activities := []string{StateWorking, StateDone, StateQuestion, StatePermission, StateError, StateUnknown}
 	for _, act := range activities {
 		for _, c := range []struct {
 			progress string
@@ -37,7 +37,7 @@ func TestNodeState(t *testing.T) {
 	}
 }
 
-// 止まっているかは 2 つ: halted はセッション自身が人の手か時間を待っているか失敗した状態、stuck はそれに
+// 止まっているかは 2 つ: halted はセッション自身が人の手を待っているか失敗した状態、stuck はそれに
 // 完了していない待ちの輪を足したもの。
 func TestStuck(t *testing.T) {
 	for _, c := range []struct {
@@ -48,7 +48,6 @@ func TestStuck(t *testing.T) {
 	}{
 		{StateQuestion, false, true, true},
 		{StatePermission, false, true, true},
-		{StateLimit, false, true, true},
 		{StateError, false, true, true},
 		{StateWorking, false, false, false},
 		{StateDone, false, false, false},

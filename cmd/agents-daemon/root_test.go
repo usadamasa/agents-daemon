@@ -17,8 +17,8 @@ func TestRootCmd_registersAllCommands(t *testing.T) {
 		names = append(names, c.Name())
 	}
 	want := []string{
-		"daemon", "deps", "doctor", "dream", "edge", "event-log", "focus", "ingest-quota-resume", "ingest-statusline", "ingest-task", "ingest-turn-failure", "ingest-work",
-		"inspect", "logs", "park", "simulate", "spawn", "spawned-session", "status", "statusline", "stop", "tab-label", "task", "tell", "update",
+		"daemon", "deps", "doctor", "dream", "edge", "event-log", "focus", "ingest-statusline", "ingest-task", "ingest-work",
+		"logs", "park", "spawn", "spawned-session", "status", "statusline", "stop", "tab-label", "task", "tell", "update",
 		"version", "work",
 	}
 	slices.Sort(names)
@@ -74,14 +74,12 @@ func TestRootCmd_doesNotPrintErrorsItself(t *testing.T) {
 // 新しいコマンドはこの表に足すまで落ちる (既定が対応なので、JSON を出し忘れたまま黙って通さない)。
 func TestRootCmd_jsonFlag(t *testing.T) {
 	unsupported := map[string]bool{
-		"agents-daemon event-log":           true,
-		"agents-daemon ingest-quota-resume": true,
-		"agents-daemon ingest-statusline":   true,
-		"agents-daemon ingest-task":         true,
-		"agents-daemon ingest-turn-failure": true,
-		"agents-daemon ingest-work":         true,
-		"agents-daemon statusline":          true,
-		"agents-daemon update":              true,
+		"agents-daemon event-log":         true,
+		"agents-daemon ingest-statusline": true,
+		"agents-daemon ingest-task":       true,
+		"agents-daemon ingest-work":       true,
+		"agents-daemon statusline":        true,
+		"agents-daemon update":            true,
 	}
 	supported := map[string]bool{
 		"agents-daemon daemon":                true,
@@ -98,7 +96,6 @@ func TestRootCmd_jsonFlag(t *testing.T) {
 		"agents-daemon edge list":             true,
 		"agents-daemon edge rm":               true,
 		"agents-daemon focus":                 true,
-		"agents-daemon inspect":               true,
 		"agents-daemon logs":                  true,
 		"agents-daemon park add":              true,
 		"agents-daemon park adopt":            true,
@@ -107,7 +104,6 @@ func TestRootCmd_jsonFlag(t *testing.T) {
 		"agents-daemon park list":             true,
 		"agents-daemon park set":              true,
 		"agents-daemon park withdraw":         true,
-		"agents-daemon simulate":              true,
 		"agents-daemon spawn":                 true,
 		"agents-daemon spawned-session close": true,
 		"agents-daemon spawned-session mark":  true,

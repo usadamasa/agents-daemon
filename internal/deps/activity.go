@@ -10,38 +10,30 @@ import (
 )
 
 // activity は生きているセッションの pane からセッションの活動 (graph の StateWorking など) を導く。pane を解釈する
-// のはここだけで、ノードの状態は graph がこの活動と作業の進みから決める。detail は上限の解除時刻。
-// 上限待ちは agent の自己申告より先に見る。上限で止まった pane は Claude Code の申告では idle や error に見えるが、
-// 利用者が一番知りたいのは「daemon が再開を待っている」ことなので。
+// のはここだけで、ノードの状態は graph がこの活動と作業の進みから決める。
 // cc-premise: 2.1.302 osc7501 agent_status は idle / working / blocked / done / error、blocked の kind は permission / question / auth
-func activity(p *daemonstate.PaneStatus) (act, detail string) {
-	if p.MonitorStatus == "waiting" {
-		if p.WaitUntil != nil {
-			detail = p.WaitUntil.Local().Format("15:04")
-		}
-		return graph.StateLimit, detail
-	}
+func activity(p *daemonstate.PaneStatus) string {
 	switch multiplexer.AgentStatus(p.AgentStatus) {
 	case multiplexer.AgentStatusBlocked:
 		// permission 以外の待ち (auth、kind の無い dialog) も人の手を待つものとして permission に寄せる。
 		if p.AgentKind == "question" {
-			return graph.StateQuestion, ""
+			return graph.StateQuestion
 		}
-		return graph.StatePermission, ""
+		return graph.StatePermission
 	case multiplexer.AgentStatusError:
-		return graph.StateError, ""
+		return graph.StateError
 	case multiplexer.AgentStatusDone, multiplexer.AgentStatusIdle:
-		return graph.StateDone, ""
+		return graph.StateDone
 	case multiplexer.AgentStatusWorking:
-		return graph.StateWorking, ""
+		return graph.StateWorking
 	default:
-		return graph.StateUnknown, ""
+		return graph.StateUnknown
 	}
 }
 
-// sessionActivity は session ID → 活動と補足と、Claude Code が申告した今の作業 (msg)。生きているセッションだけを持つ。
+// sessionActivity は session ID → 活動と、Claude Code が申告した今の作業 (msg)。生きているセッションだけを持つ。
 type sessionActivity struct {
-	act, detail, msg string
+	act, msg string
 }
 
 // activities は生きているセッションごとに活動を 1 回だけ導く。works は作業の記録で、pane の写しより後に prompt を
@@ -53,11 +45,11 @@ func activities(panes map[string]*daemonstate.PaneStatus, works []worklog.Record
 	}
 	out := make(map[string]sessionActivity, len(panes))
 	for id, p := range panes {
-		act, detail := activity(p)
+		act := activity(p)
 		if act == graph.StateDone && promptedSince(bySession[id], p.LastTickAt) {
 			act = graph.StateWorking
 		}
-		out[id] = sessionActivity{act: act, detail: detail, msg: p.AgentMessage}
+		out[id] = sessionActivity{act: act, msg: p.AgentMessage}
 	}
 	return out
 }

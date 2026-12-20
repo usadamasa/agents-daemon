@@ -18,8 +18,8 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
 
-// Retention は context state を残す期間。block から session を逆引きする記録で、
-// 5 時間の上限待ちを跨いでも対応が残るよう長めに取る。
+// Retention は context state を残す期間。依存図が終了したセッションの名前をここから引くので、その作業とタスクの記録
+// (worklog.Retention、tasklog.Retention) が残る間は消さない。期間の関係は `daemon/retention_test.go` が確かめる。
 // pane が見えている間は daemon が tick ごとに mtime を進める (Touch) ので、消えるのは閉じたセッションの記録だけ。
 // 「この state がいつまで意味を持つか」は書式の知識なので、消す側
 // (sessionstate.Prune) ではなくここに置く。

@@ -81,7 +81,7 @@ func Spawn(exe string, dryRun bool, p apppath.Paths, lock *os.File) error {
 	args := []string{"daemon", "--foreground"}
 	if dryRun {
 		// detach 起動でも dry-run を引き継ぐ。引き継がないと --ensure --dry-run が
-		// 実際には送信する daemon を生む、という最も危険な取り違えになる。
+		// 起こした session を実際に閉じる daemon を生む。
 		args = append(args, "--dry-run")
 	}
 	cmd := exec.Command(exe, args...) // #nosec G204 -- 自分自身の実行ファイルパスのみを起動する

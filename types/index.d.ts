@@ -461,7 +461,7 @@ export type GraphNode = {
   key: string
   kind: 'task' | 'todo' | 'session' | 'ref'
   // external は daemon がまだ状態を引けていない外部の参照 (issue / PR)。daemon が open と引けた参照は waiting、merged の PR、completed で閉じた issue と引けた参照は completed、マージせずに閉じた PR、not planned / duplicate で閉じた issue は dropped (取りやめ)
-  state: 'working' | 'done' | 'unknown' | 'question' | 'permission' | 'error' | 'limit' | 'pending' | 'completed' | 'exited' | 'external' | 'waiting' | 'dropped'
+  state: 'working' | 'done' | 'unknown' | 'question' | 'permission' | 'error' | 'pending' | 'completed' | 'exited' | 'external' | 'waiting' | 'dropped'
   // ノードの題。issue: / pr: の置き場は daemon が引いた題で、引けていなければ番号と repo
   title: string
   // kind session のノードの題の出どころ。prompt は最初の prompt、inferred は companion の推定 (推定と分かるように見せる)、human は人が直した、pane は作業の記録が無く pane の名前から付けた
@@ -474,8 +474,6 @@ export type GraphNode = {
   pr_stages?: ('ci_failing' | 'conflicting' | 'draft' | 'changes_requested' | 'review_required' | 'ci_running' | 'behind' | 'mergeable' | 'ci_passing' | 'approved')[]
   // セッションの今の作業。生きていれば Claude Code が申告したもの (OSC 7501 の msg)、終了していれば最後のターンの応答の 1 行目 (作業の記録)。kind session のノードと、進行中のタスクと TodoWrite の項目のノードに付く
   summary?: string
-  // 状態の補足 (上限の解除時刻)
-  detail?: string
   // key をそのまま edge add の端点に書けるか (TodoWrite の項目は書けない)
   endpoint: boolean
   cwd?: string
@@ -509,7 +507,7 @@ export type GraphNode = {
   blocked_by: string[]
   // 待ちが輪になっていて、たどると自分へ戻ってくるか
   deadlock: boolean
-  // セッション自身が止まっているか (question、permission、limit、error)
+  // セッション自身が止まっているか (question、permission、error)
   halted: boolean
   // 止まっているノードか (halted か、完了していない待ちの輪)。mod は状態の語から決めない
   stuck: boolean

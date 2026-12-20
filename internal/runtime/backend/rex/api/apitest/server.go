@@ -66,10 +66,10 @@ func New(t testing.TB) *Server {
 	for _, name := range []string{"program_status", "process", "size", "modes", "format", "blob_read"} {
 		s.srv.Handle(TerminalMethod+name, func(p json.RawMessage) (any, error) { return s.blockMethod(name, p) })
 	}
-	// 名指した session と block があれば成功する書き込み。作る method (session.create、new_window、new_split) の応答は
+	// 名指した session と block があれば成功する書き込み。作る method (session.create、new_window) の応答は
 	// テストが Protocol().Reply で決める。
 	for method, needBlock := range map[string]bool{
-		TerminalMethod + "write": true, "block.event": true, "block.close": true,
+		TerminalMethod + "write": true, "block.event": true,
 		"session.destroy": false, "session.attach": false, "session.disown_block": false, "session.set_window_label": false,
 	} {
 		s.srv.Handle(method, func(p json.RawMessage) (any, error) {

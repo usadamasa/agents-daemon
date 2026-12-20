@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Claude Code のセッション群のそばに常駐し、セッションの中からはできないことを背後で担うデーモンの Claude Code plugin。
-担うのは止まったセッションへの働きかけ、セッションを跨いだ状態の集約、時間で動く掃除、多重化ツール rex への操作。
+担うのはセッションを跨いだ状態の集約、時間で動く掃除、多重化ツール rex への操作。
 Go のデーモンと、それを配線する hook・skill を持つ。役割の区分と「本体ができることは本体に任せる」境界は
 README の「役割」が持つ。機能を足す・外す判断はそこに照らす。
 
@@ -38,7 +38,6 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 | `models/rexlist/` | rex の全列挙と、その途中の session の close の交錯の TLA+ のモデル |
 | `models/rexwatch/` | rex の購読で保つ block の cache が、全列挙・Fill・event の交錯の後に rex へ追いつく TLA+ のモデル |
 | `models/daemonlife/` | daemon の起動・入れ替わり・`stop`・`--ensure` と lock・PID ファイルの交錯の TLA+ のモデル |
-| `models/resumesend/` | 上限で止まった pane への再開の送信の回数と、pane の一覧からの欠落の TLA+ のモデル |
 | `models/harvest/` | 並行の dream harvest が同じ日付の記録のファイルを書き直す交錯の TLA+ のモデル |
 | `models/logrotate/` | 並行の書き手がログを日付の境目で退避する交錯の TLA+ のモデル |
 | `models/buildlock/` | daemon の build の mkdir の lock と stamp の置き換えの交錯の TLA+ のモデル |

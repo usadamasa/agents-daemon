@@ -13,28 +13,26 @@ statusline・hook・daemon が別々のタイミングで動き、ファイル�
                                                                           │
 [2] SessionStart hook ──daemon --ensure──> daemon (常駐 1 プロセス)        │ pane の
                                               │                           │ session を
-                                              │ 毎 tick (既定 5 秒) <──────┘ 引く (無ければ登録簿の pid)
+                                              │ 毎 tick (5 秒ごと) <───────┘ 引く (無ければ登録簿の pid)
                                               │
                                               ├─ PaneList ────────────> Claude の pane 一覧 (record の agent_status を含む)
-                                              ├─ transcript の末尾 ───> ~/.claude/projects/*/<session_id>.jsonl
-                                              │  (ここで上限かどうかを判定)
                                               │
-[3]                                           └─ 上限解除の時刻まで待つ
-                                                 ├─ PaneRead ──────────> 待機明けに画面の通知欄を読んでキーを選ぶ
-                                                 └─ SendText / SendKeys で再開 (backend は rex)
+[3]                                           ├─ status.json、sessions/、edges/、refs/ を書く (依存図が読む)
+                                              └─ 起こした session の後片付けと、保持期間を過ぎた記録の掃除
 ```
 
 | 段 | 実体 |
 | ---- | ---- |
 | [1] statusline が block と session の対応を渡す | `sessionstate`、`sessioncontext`。記録の無い pane は `claudesessions` が登録簿で補う |
 | [2] SessionStart hook が daemon を起こす | `hooks/ensure-daemon.sh`、`daemonstate` (起動の排他)。バイナリの用意は `hooks/build-daemon.sh`、動いている daemon の入れ替わりは `daemon/selfupdate.go`、`update` は `selfupdate` |
-| [3] daemon が監視して再開する | `monitor`、`detect`、`transcript`。毎 tick の判定の順は `monitor` の package doc、不変条件は `monitor/invariants_test.go` |
+| [3] daemon が tick ごとに集約し、掃除する | `daemon` (tick と掃除)、`daemonstate`、`ledger`、`edge`、`refpoll`、`reaper` |
 | pane の列挙・読み取り・送信 | `multiplexer` (呼び手ごとの interface)、`backend` (rex の外では起こさない)、`rex` (操作と method の対応)、`rex/watch` と `rex/blockstate` (購読の cache)。daemon は rex を control API だけで操作し、CLI を叩くのは spawn の包み (`rex/wrap`) だけ |
 | 依存図とパーキングロット | `deps`、`deps/graph`、`edge`、`ledger`、`tell`、`focus`、`parking`、`parkhand`。mod は `hooks/register.ts` と各 `hooks/*.ts`、アプリは `gui/` の冒頭 |
 | CLI の組み立て | `cmd/agents-daemon/internal/*cli` の package doc。cobra は `cmd/` の下だけ (`.go-arch-lint.yml`) |
 
 daemon が担わないもの:
 
+- 利用上限で止まったセッションの再開。Claude Code 本体の auto-continue に任せる
 - context の compact と prompt cache の失効。Claude Code 本体の autocompact・idle compaction と、失効後の footer の案内に任せる
 
 ## 出力されるファイル
@@ -49,7 +47,7 @@ daemon が担わないもの:
 
 | パス | 書く主体 | 消す主体 (保持期間) | 実体 |
 | ---- | ---- | ---- | ---- |
-| `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` | 人間 | 消さない | `config` |
+| `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` | 人間 | 消さない | `dream/policy` (読むのは dream だけ) |
 | `$STATE/context/<session_id>.json` | `statusline`、`ingest-statusline` | daemon (pane が見えなくなってから 7 日) | `sessioncontext` |
 | `$STATE/cost/<YYYY-MM-DD>/<session_id>.json` | `statusline` (`CLAUDE_STATUSLINE_SPEND_CAP` があるとき) | `statusline` (45 日) | `statusline/spend` |
 | `$STATE/tasks/<session_id>/<task_id>.json`、`…/todos.json` | `ingest-task` (PostToolUse hook) | daemon (完了 1 日、ほか 7 日)、`park adopt`、`task dismiss` | `tasklog` |
@@ -66,9 +64,6 @@ daemon が担わないもの:
 | `$STATE/status.json` | daemon | 上書き | `daemonstate` |
 | `$STATE/logs/daemon.log`、`…/events.log` | daemon、`eventlog` を使う CLI と mod | rotate | `applog`、`eventlog` |
 | `$STATE/logs/*.log.YYYY-MM-DD` | rotate | daemon (7 日) | `applog` |
-| `$STATE/limit-events/<YYYY-MM-DD>.jsonl` | daemon | daemon (30 日) | `daemon/limitlog` |
-| `$STATE/turn-failures/<session_id>.json` | `ingest-turn-failure` (hook) | 次の turn の hook、daemon (pane が見えなくなってから 24 時間) | `turnfailure` |
-| `$STATE/quota-resume/<session_id>.json` | `ingest-quota-resume` (hook) | daemon (24 時間) | `quotaresume` |
 | `$STATE/logs/build.log` | `hooks/build-daemon.sh`、`hooks/build-gui.sh` | 消さない | `hooks/lib/daemon-bin.sh` |
 | `$STATE/build.failed`、`$STATE/build-gui.failed` | 同上 | 同じ script が建てられたとき | `hooks/lib/go-build.sh` |
 | `$STATE/logs/dream-harvest.log` | `dream harvest` (Stop hook) | 消さない | `dream/harvest` |

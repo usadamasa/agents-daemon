@@ -5,8 +5,6 @@ import (
 	"io"
 	"strings"
 	"time"
-
-	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 )
 
 // write は Report を人が読む形で w へ書く。節の見出しと OK / NG / ⚠ の行の形は
@@ -28,9 +26,6 @@ func write(w io.Writer, rep Report) {
 
 	_, _ = fmt.Fprintf(w, "\n-- %s の前提 (自分の block に打つ固定の呼び出しの応答の形) --\n", rep.Backend.Kind)
 	writePremises(w, *rep.Premises)
-
-	_, _ = fmt.Fprintln(w, "\n-- 設定ファイル --")
-	writeConfigState(w, *rep.Config)
 
 	if rep.DreamPolicy != nil {
 		_, _ = fmt.Fprintln(w, "\n-- dream の規約 --")
@@ -79,7 +74,7 @@ func writePanes(w io.Writer, rep PanesReport) {
 	_, _ = fmt.Fprintf(w, "  pane 総数: %d 件 (うち Claude agent: %d 件)\n", rep.Total, len(rep.Claude))
 }
 
-// writePaneTranscript は daemon が上限の判定に読む transcript の末尾を出す。読めなければ ⚠ (この pane は判定の対象外)。
+// writePaneTranscript は tell が上限の判定に読む transcript の末尾を出す。読めなければ ⚠ (tell は上限でも送る)。
 func writePaneTranscript(w io.Writer, rep TranscriptReport) {
 	if rep.LastEntry == nil {
 		_, _ = fmt.Fprintf(w, "    ⚠ transcript を読めないため上限を判定できない: %s\n", rep.Reason)
@@ -96,9 +91,6 @@ func writePaneTranscript(w io.Writer, rep TranscriptReport) {
 	}
 	_, _ = fmt.Fprintf(w, "    transcript: %s\n", rep.Path)
 	_, _ = fmt.Fprintf(w, "    末尾の entry: type=%s%s at %s → %s%s\n", e.Type, errPart, e.Timestamp.Format(time.RFC3339), e.Kind, resetsPart)
-	if e.plan != monitor.PlanNone {
-		_, _ = fmt.Fprintf(w, "      daemon の扱い: %s\n", e.plan)
-	}
 }
 
 // writePaneGeometry は block の高さと screen を出す。
@@ -127,32 +119,6 @@ func writePremises(w io.Writer, rep PremisesReport) {
 		} else {
 			_, _ = fmt.Fprintf(w, "  ⚠ %s\n", f.Text)
 		}
-	}
-}
-
-func writeConfigState(w io.Writer, rep ConfigReport) {
-	if rep.ReadError != "" {
-		_, _ = fmt.Fprintf(w, "  %s の読み込みに失敗: %s\n", rep.Path, rep.ReadError)
-		return
-	}
-	if !rep.Exists {
-		_, _ = fmt.Fprintf(w, "  %s は存在しません。全項目デフォルト値で動作します\n", rep.Path)
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  %s は存在します\n", rep.Path)
-	if !rep.ValidJSON {
-		_, _ = fmt.Fprintln(w, "  JSON として不正です。config.Load() はこれを無視し、全項目デフォルト値にフォールバックします")
-	}
-	if rep.LoadError != "" {
-		_, _ = fmt.Fprintf(w, "  読み込みに失敗しました。デフォルト値で継続します: %s\n", rep.LoadError)
-	}
-	_, _ = fmt.Fprintln(w, "  実効値 ((*)=デフォルトと異なる値。ファイルの値が反映されている可能性が高い):")
-	for _, f := range rep.Fields {
-		mark := ""
-		if f.Differs {
-			mark = " (*)"
-		}
-		_, _ = fmt.Fprintf(w, "    %-28s = %v%s\n", f.Name, f.Value, mark)
 	}
 }
 

@@ -27,7 +27,7 @@ func TestDaemonRuntimeTick_refreshesRefs(t *testing.T) {
 	if _, err := r.edges.Add(edge.Endpoint{Ref: "pr:o/r#1", CWD: "/w"}, edge.Endpoint{Ref: "sid:a", CWD: "/w"}, "", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
+	if _, err := r.tick(context.Background(), now); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.refs.States()

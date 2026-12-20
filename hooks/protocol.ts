@@ -1301,7 +1301,6 @@ export const definitions = {
           "question",
           "permission",
           "error",
-          "limit",
           "pending",
           "completed",
           "exited",
@@ -1359,10 +1358,6 @@ export const definitions = {
       "summary": {
         "type": "string",
         "description": "セッションの今の作業。生きていれば Claude Code が申告したもの (OSC 7501 の msg)、終了していれば最後のターンの応答の 1 行目 (作業の記録)。kind session のノードと、進行中のタスクと TodoWrite の項目のノードに付く"
-      },
-      "detail": {
-        "type": "string",
-        "description": "状態の補足 (上限の解除時刻)"
       },
       "endpoint": {
         "type": "boolean",
@@ -1444,7 +1439,7 @@ export const definitions = {
       },
       "halted": {
         "type": "boolean",
-        "description": "セッション自身が止まっているか (question、permission、limit、error)"
+        "description": "セッション自身が止まっているか (question、permission、error)"
       },
       "stuck": {
         "type": "boolean",

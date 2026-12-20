@@ -2,8 +2,8 @@
 name: catching-up-with-claude-code-changelog
 description: >-
   Claude Code (`claude` CLI) が更新されたあと、agents-daemon が Claude Code に置いている前提を CHANGELOG・バイナリ・
-  公式 docs と突き合わせて追従するときに使う。daemon の機能が本体の新機能 (idle compaction、auto-continue、
-  retry watchdog など) と重なる・衝突する、`detect` パッケージが拾う画面の文言が変わった、statusline や hook の
+  公式 docs と突き合わせて追従するときに使う。daemon の機能が本体の新機能と重なる・衝突する、
+  `detect` パッケージが拾う画面の文言が変わった、statusline や hook の
   新しい field で daemon を簡単にできる、本体の新機能を daemon の新機能のアイデアにしたい、といった場面。
   「Claude Code の更新で daemon が陳腐化していないか」「新しい版でできるようになったことは」「CHANGELOG を
   追って」「文言が変わっていないか」で引く。
@@ -54,8 +54,8 @@ index に載る週しか存在せず、404 が普通。
 - **前提に当たるか**: 下の「前提の洗い出し」で出した版の引用と検索語に当たる項目
 - **アイデアになるか**: daemon が pane 越しにやっていることを本体が直接できるようになった項目。hook の新 event や
   新 field、statusline の新 field、新しい設定キー、OSC、`claude` のサブコマンドが当たる。daemon の役割の区分
-  (README「役割」: 止まったセッションへの働きかけ、セッションを跨いだ状態の集約、時間で動く掃除、多重化ツールへの操作) の
-  どれかに属するものを候補にする。compact と prompt cache は本体に任せると決めた (#59) ので、
+  (README「役割」: セッションを跨いだ状態の集約、時間で動く掃除、多重化ツールへの操作) の
+  どれかに属するものを候補にする。compact と prompt cache (#59)、利用上限からの再開 (#851) は本体に任せると決めたので、
   その周りの変化は「daemon の守備範囲が戻るか」ではなく「docs の説明が古くなっていないか」の目で読む
 
 該当しない項目 (mods、cloud sessions、Slack、Code Review、VS Code) は飛ばしてよい。
@@ -91,7 +91,7 @@ rg -a -o -N '.{0,160}(<CHANGELOG で見た設定キーや env 名>).{0,200}' "$B
 | ---- | ---- | ---- |
 | `https://code.claude.com/docs/en/hooks.md` (27 万文字。SessionStart は先頭付近) | SessionStart の input と stdout の扱い、hook timeout | `hooks/*.sh`、`architecture.md` [2] |
 | `https://code.claude.com/docs/en/statusline.md` | 「When the status line updates」、JSON の field 表、`rate_limits` の節 | `sessionstate`、`architecture.md` [1] |
-| `https://code.claude.com/docs/en/settings-reference.md`、`env-vars.md` | usage limit、retry の設定キー | `monitor`、`detect`、`config` |
+| `https://code.claude.com/docs/en/settings-reference.md`、`env-vars.md` | usage limit、retry の設定キー | `detect` |
 
 ### 5. mod の型の写しを上げる
 
@@ -113,7 +113,7 @@ task typecheck
 
 `./tmp/claude-code-drift/<YYYY-MM-DD>.md`。節は次の順。空の節も見出しだけ残す (「確認したが無かった」が伝わる)。
 
-1. 競合・陳腐化のおそれ: 本体の新機能が daemon の経路と重なるもの。どの段 (1〜3 段目、transcript の判定、待機明けの画面、hook) に当たるか、
+1. 競合・陳腐化のおそれ: 本体の新機能が daemon の経路と重なるもの。どの段 (1〜3 段目、`tell` の判定、hook) に当たるか、
    flag 待ちか、window の大きさなど条件、対処の選択肢
 2. 取り込める新機能 (アイデア): 本体の新 field・新 event・新コマンドで daemon の役目を直接果たせるもの、
    daemon に足せる機能。何を置き換えるか、何が簡単になるかを 1〜2 行
@@ -163,10 +163,10 @@ rg -n -o 'cc-premise: [0-9.]+ [a-z0-9-]+.*' --glob '!tmp/**' . | sort -t' ' -k3,
 
 | topic | 前提が支える機能 | CHANGELOG の検索語 |
 | ---- | ---- | ---- |
-| `limit-screen` | 上限の検知と再開 | usage limit, rate limit, auto-continue, continuing automatically, press enter, spend limit, usage credits, autoContinueAtUsageLimit, rate-limit-options |
-| `transient` | transient の引き取り | API Error, overloaded, 529, retry, backoff, RETRY_WATCHDOG |
+| `limit-screen` | `tell` が上限で止まったセッションと本体の通知欄に文面を打たない判定 (`detect`) | usage limit, rate limit, auto-continue, continuing automatically, press enter, spend limit, usage credits, autoContinueAtUsageLimit, rate-limit-options |
+| `transient` | `tell` が一時エラーで止まったセッションに文面を打たない判定 (`detect`) | API Error, overloaded, 529, retry, backoff, RETRY_WATCHDOG |
 | `statusline` | statusline の sidecar | status line, statusline, rate_limits, context_window |
-| `hooks` | hook の配線 | UserPromptSubmit, Stop hook, StopFailure, SessionStart, Notification, quota_auto_resume, onFailure, hook timeout |
+| `hooks` | hook の配線 | UserPromptSubmit, Stop hook, SessionStart, SessionEnd, PostToolUse, onFailure, hook timeout |
 | `osc7501` | 多重化ツールへの状態の報告 | OSC 7501, Program Status, terminal, title |
 | `peer-messaging` | 別セッションへの送受信 | ListAgents, SendMessage, messaging socket, cross-session |
 | `sandbox` | `dream forget` を sandbox の外で動かす設定と rex の socket の許可 (setup skill) | excludedCommands, sandbox, excluded command, allowUnsandboxedCommands, Strict sandbox, allowUnixSockets |

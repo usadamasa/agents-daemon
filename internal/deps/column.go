@@ -19,7 +19,6 @@ var columnTier = map[string]int{
 	graph.StatePermission: 0,
 	graph.StateQuestion:   0,
 	graph.StateError:      0,
-	graph.StateLimit:      0,
 	graph.StateWorking:    1,
 	graph.StateDone:       2,
 	graph.StateUnknown:    2,

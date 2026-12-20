@@ -1,14 +1,12 @@
 // Package doctor は `doctor` サブコマンド (daemon が動作するための前提条件の診断) の実装を提供する。
 // 多重化ツールへの到達性、pane の見え方 (session の出どころと transcript の末尾を含む)、rex の前提、
-// 設定、daemon の稼働、peer messaging、解決済みパスを Report に集めてから書く。文字の出力 (write) と `--json` の
-// 出力が同じ判定を見るためで、JSON の形は Report の json tag が決める。他の読むだけの診断 (inspect / status / logs) は
+// dream の規約、daemon の稼働、peer messaging、解決済みパスを Report に集めてから書く。文字の出力 (write) と `--json` の
+// 出力が同じ判定を見るためで、JSON の形は Report の json tag が決める。他の読むだけの診断 (status / logs) は
 // verify パッケージ。
 package doctor
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,9 +19,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
-	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
-	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
@@ -63,7 +59,6 @@ type Report struct {
 	Backend       BackendReport        `json:"backend"`
 	Panes         *PanesReport         `json:"panes,omitempty"`
 	Premises      *PremisesReport      `json:"premises,omitempty"`
-	Config        *ConfigReport        `json:"config,omitempty"`
 	DreamPolicy   *DreamPolicyReport   `json:"dream_policy,omitempty"`
 	Daemon        *DaemonReport        `json:"daemon,omitempty"`
 	PeerMessaging *PeerMessagingReport `json:"peer_messaging,omitempty"`
@@ -108,14 +103,14 @@ type PaneReport struct {
 	SessionSource string `json:"session_source,omitempty"`
 	// UnknownReason は record があるのに使えず agent_status が unknown になった理由。
 	UnknownReason string `json:"unknown_reason,omitempty"`
-	// Transcript は daemon が上限の判定に読む transcript の末尾。
+	// Transcript は tell が上限で止まったセッションへ送らないために読む transcript の末尾。
 	Transcript TranscriptReport `json:"transcript"`
 	// Geometry は block の高さと screen (size と modes)。取れなければ GeometryError に理由。
 	Geometry      *multiplexer.Geometry `json:"geometry,omitempty"`
 	GeometryError string                `json:"geometry_error,omitempty"`
 }
 
-// TranscriptReport は transcript の末尾の読み取り。読めなければ Reason に理由 (daemon はこの pane の上限を判定できない)。
+// TranscriptReport は transcript の末尾の読み取り。読めなければ Reason に理由 (tell はこの pane の上限を判定できない)。
 type TranscriptReport struct {
 	Path   string `json:"path,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -123,8 +118,7 @@ type TranscriptReport struct {
 	LastEntry *EntryReport `json:"last_entry,omitempty"`
 }
 
-// EntryReport は transcript の末尾の会話の entry の要約と、その分類 (detect.Kind の String)、daemon の扱い
-// (monitor.Plan の ID。上限か一時エラーのときの、待機に入る / 解除が先で待たない / 古くて待たない)。
+// EntryReport は transcript の末尾の会話の entry の要約と、その分類 (detect.Kind の String)。
 type EntryReport struct {
 	UUID      string    `json:"uuid"`
 	Type      string    `json:"type"`
@@ -133,32 +127,12 @@ type EntryReport struct {
 	Kind      string    `json:"kind"`
 	// ResetsAt は quotaLimits.resetsAt (上限の entry だけ)。
 	ResetsAt *time.Time `json:"resets_at,omitempty"`
-	Plan     string     `json:"plan"`
-	plan     monitor.Plan
 }
 
 // PremisesReport は rex の前提の点検。点検しなかったときは Skipped に理由が入り Findings は空。
 type PremisesReport struct {
 	Skipped  string                       `json:"skipped,omitempty"`
 	Findings []multiplexer.PremiseFinding `json:"findings"`
-}
-
-// ConfigReport は設定ファイル (config.json) の有無と実効値。Fields はファイルがあるときだけ埋まる。
-type ConfigReport struct {
-	Path      string              `json:"path"`
-	Exists    bool                `json:"exists"`
-	ReadError string              `json:"read_error,omitempty"`
-	ValidJSON bool                `json:"valid_json"`
-	LoadError string              `json:"load_error,omitempty"`
-	Fields    []ConfigFieldReport `json:"fields,omitempty"`
-}
-
-// ConfigFieldReport は 1 設定項目ぶんの実効値。
-type ConfigFieldReport struct {
-	Name  string `json:"name"`
-	Value any    `json:"value"`
-	// Differs はデフォルトと異なる値 (ファイルの値が反映されている可能性が高い)。
-	Differs bool `json:"differs_from_default"`
 }
 
 // DreamPolicyReport は dream の規約を読めたか。Sources も Error も空なら、config.json に dream.policy が無い。
@@ -228,9 +202,8 @@ func Collect(ctx context.Context, in Input) (Report, error) {
 		rep.Panes = &PanesReport{Error: err.Error()}
 		return rep, fmt.Errorf("%s の pane 一覧の取得に失敗しました (%s には到達できるのに異常): %w", in.Kind, in.Kind, err)
 	}
-	rep.Panes = collectPanes(ctx, in.Client, panes, in.ClaudeConfigDir, in.Now)
+	rep.Panes = collectPanes(ctx, in.Client, panes, in.ClaudeConfigDir)
 	rep.Premises = collectPremises(ctx, in.Premises, in.Place)
-	rep.Config = collectConfigState(in.Paths)
 	rep.DreamPolicy = collectDreamPolicy(in.DreamPolicy)
 	rep.Daemon = collectDaemonState(in.Paths, in.Now)
 	rep.PeerMessaging = collectPeerMessaging(in.Getenv)
@@ -252,7 +225,7 @@ func collectDreamPolicy(check func() ([]string, error)) *DreamPolicyReport {
 
 // collectPanes は pane 一覧のうち Claude agent と判定されたものを写し、daemon と同じ順で session を引き
 // (statusline の記録、無ければ前景の pid で登録簿)、その transcript の末尾を読む。block の高さと screen も添える。
-func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, claudeConfigDir string, now time.Time) *PanesReport {
+func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, claudeConfigDir string) *PanesReport {
 	rep := &PanesReport{Claude: []PaneReport{}, Total: len(panes)}
 	var registry map[int]string
 	var transcripts transcript.Store
@@ -278,7 +251,7 @@ func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, 
 		case registry[pane.PID] != "":
 			p.SessionID, p.SessionSource = registry[pane.PID], SessionFromRegistry
 		}
-		p.Transcript = collectTranscript(transcripts, p.SessionID, now)
+		p.Transcript = collectTranscript(transcripts, p.SessionID)
 		if geom, err := client.PaneGeometry(ctx, pane.PaneID); err != nil {
 			p.GeometryError = err.Error()
 		} else {
@@ -289,9 +262,8 @@ func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, 
 	return rep
 }
 
-// collectTranscript は daemon と同じ経路 (transcript.Store.Tail、detect.ClassifyTurn、monitor.Decide) で末尾の entry を読み、
-// daemon がそれをどう扱うかを決める。
-func collectTranscript(store transcript.Store, sessionID string, now time.Time) TranscriptReport {
+// collectTranscript は tell と同じ経路 (transcript.Store.Tail、detect.ClassifyTurn) で末尾の entry を読み、分類する。
+func collectTranscript(store transcript.Store, sessionID string) TranscriptReport {
 	tail := store.Tail(sessionID)
 	rep := TranscriptReport{Path: tail.Path, Reason: tail.Reason}
 	e := tail.Entry
@@ -299,8 +271,7 @@ func collectTranscript(store transcript.Store, sessionID string, now time.Time) 
 		return rep
 	}
 	kind := detect.ClassifyTurn(e)
-	plan := monitor.Decide(kind, e, now)
-	rep.LastEntry = &EntryReport{UUID: e.UUID, Type: e.Type, Timestamp: e.Timestamp, Error: e.Error, Kind: kind.String(), Plan: plan.ID(), plan: plan}
+	rep.LastEntry = &EntryReport{UUID: e.UUID, Type: e.Type, Timestamp: e.Timestamp, Error: e.Error, Kind: kind.String()}
 	if kind.Windowed() {
 		rep.LastEntry.ResetsAt = new(e.Quota.ResetsAt)
 	}
@@ -332,62 +303,6 @@ func collectPremises(ctx context.Context, checker multiplexer.PremiseChecker, pl
 // roundSeconds は経過時間を秒に丸める (表示の「n 前」と JSON の age_seconds を同じ値にする)。
 func roundSeconds(d time.Duration) int64 {
 	return int64(d.Round(time.Second) / time.Second)
-}
-
-// collectConfigState は設定ファイル (config.json) の有無と実効値を集める。config.Load は
-// 個々のキーが不正でも黙ってデフォルトへ落とすため (起動を止めない方針)、ここでは
-// 実効値がデフォルトと一致するかどうかをヒントとして添える。一致していても偶然
-// 同値のことがあり、逆に不一致でも意図した値のことがあるので、あくまで目安。
-func collectConfigState(p apppath.Paths) *ConfigReport {
-	rep := &ConfigReport{Path: p.ConfigFile()}
-	data, statErr := os.ReadFile(rep.Path) // #nosec G304 -- 固定パス
-	if statErr != nil {
-		if !errors.Is(statErr, os.ErrNotExist) {
-			rep.ReadError = statErr.Error()
-		}
-		return rep
-	}
-	rep.Exists = true
-	rep.ValidJSON = json.Valid(data)
-	cfg, err := config.Load(rep.Path)
-	if err != nil {
-		rep.LoadError = err.Error()
-		cfg = config.Default()
-	}
-	rep.Fields = configFields(cfg, config.Default())
-	return rep
-}
-
-// configFields は cfg の主要フィールドを名前付きで列挙し、def との差分を添える。
-func configFields(cfg, def config.Config) []ConfigFieldReport {
-	raw := []struct {
-		name     string
-		value    any
-		defValue any
-	}{
-		{"enabled", cfg.Enabled, def.Enabled},
-		{"pollIntervalSeconds", cfg.PollIntervalSeconds, def.PollIntervalSeconds},
-		{"marginSeconds", cfg.MarginSeconds, def.MarginSeconds},
-		{"maxRetries", cfg.MaxRetries, def.MaxRetries},
-		{"retryMessage", cfg.RetryMessage, def.RetryMessage},
-		{"readLines", cfg.ReadLines, def.ReadLines},
-		{"detectionTailLines", cfg.DetectionTailLines, def.DetectionTailLines},
-		{"handleTransient", cfg.HandleTransient, def.HandleTransient},
-		{"transientWaitSeconds", cfg.TransientWaitSeconds, def.TransientWaitSeconds},
-		{"transientMaxWaitSeconds", cfg.TransientMaxWaitSeconds, def.TransientMaxWaitSeconds},
-		{"dismissMenu", cfg.DismissMenu, def.DismissMenu},
-		{"menuDismissDelayMs", cfg.MenuDismissDelayMs, def.MenuDismissDelayMs},
-		{"submitDelayMs", cfg.SubmitDelayMs, def.SubmitDelayMs},
-		{"idleShutdownMinutes", cfg.IdleShutdownMinutes, def.IdleShutdownMinutes},
-		{"deferToNativeAutoContinue", cfg.DeferToNativeAutoContinue, def.DeferToNativeAutoContinue},
-	}
-	out := make([]ConfigFieldReport, 0, len(raw))
-	for _, r := range raw {
-		out = append(out, ConfigFieldReport{
-			Name: r.name, Value: r.value, Differs: fmt.Sprintf("%v", r.value) != fmt.Sprintf("%v", r.defValue),
-		})
-	}
-	return out
 }
 
 // collectDaemonState は PID ファイルと status.json から daemon の稼働状況を集める。

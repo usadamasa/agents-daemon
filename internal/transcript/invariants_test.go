@@ -68,7 +68,7 @@ func lastConversationOfWhole(data []byte) (string, bool) {
 		if i < 0 {
 			break // 改行で終わらない行は書きかけ。
 		}
-		if e, ok := Parse(data[:i]); ok {
+		if e, ok := conversationEntry(data[:i]); ok {
 			last, found = e.UUID, true
 		}
 		data = data[i+1:]

@@ -13,8 +13,6 @@ agents-daemon --json status                    # 同じものを JSON で出す 
 agents-daemon logs -n 80                       # 現行ログ (daemon.log) の末尾
 agents-daemon logs --events                    # 依存図とパーキングロットの経路 (タスクの記録、パーキング、mod) の出来事のログの末尾
 agents-daemon doctor                           # 前提条件の診断 (下の「診断」)
-agents-daemon inspect --pane <block id>        # 生きた block の画面と transcript の末尾を分類する (送信はしない)
-agents-daemon simulate [--send]                # 使い捨て pane を作り、上限の判定から送信までを end-to-end で確かめる
 agents-daemon stop                             # SIGTERM を送って停止
 agents-daemon update                           # plugin を更新し、daemon を建て直す (下の「plugin の更新後に daemon を入れ替える」)
 agents-daemon version                          # 建てた元の plugin の version
@@ -37,16 +35,10 @@ agents-daemon focus < request.json             # 生きているセッション�
 
 ### `--dry-run`
 
-検知も判定も本番と同じ経路で行い、pane への送信とラベル更新と、起こした session の後片付けだけをしない。
-「本来なら何を送っていたか」「どの session を閉じていたか」がログに残る。
+pane の列挙と state の記録・掃除は本番と同じ経路で行い、起こした session の後片付けだけをしない。
+どの session を閉じていたかはログに残る。`--ensure` から detach 起動するときもこのフラグは引き継がれる。
 
-稼働中のセッションへ誤ってプロンプトを打ち込む事故は取り返しがつかないため、
-送信経路そのものを塞げる状態を用意してある。`--ensure` から detach 起動するときも
-このフラグは引き継がれる (引き継がないと `--ensure --dry-run` が実際には送信する
-デーモンを生む、という最も危険な取り違えになる)。
-
-SessionStart hook は `--dry-run` を付けずに配線してある。検知の挙動を疑ったときや、
-設定を変えて様子を見たいときに、手動で `--foreground --dry-run` を回す使い方を想定している。
+SessionStart hook は `--dry-run` を付けずに配線してある。手動で `--foreground --dry-run` を回す使い方を想定している。
 
 ### plugin の更新後に daemon を入れ替える
 
@@ -69,8 +61,9 @@ repo の絞り込み、スクロール位置を引き継いで新しいバージ
 利用者が `!` で打つ。
 
 起動中のセッションは、起動したときの版の hook と mod を使い続ける。hook (タスクの記録など) は新しいバイナリへ
-そのまま渡すので止まらない。mod は古い版の形の JSON を送り、新しいバイナリの schema に合わなければ弾かれる。
-mod の失敗が出たセッションは開き直す。開き直す手順は `agents-daemon:restarting-session` skill にある。
+そのまま渡すので止まらない。ただし、新しいバージョンで廃止したサブコマンドを呼ぶ hook は `unknown command` で失敗する。
+mod は古い版の形の JSON を送り、新しいバイナリの schema に合わなければ弾かれる。
+hook か mod の失敗が出たセッションは開き直す。開き直す手順は `agents-daemon:restarting-session` skill にある。
 
 ### build の失敗から建て直す
 
@@ -225,7 +218,7 @@ printf '%s' '{"session_id":"<session_id>","subject":"直した題"}' | agents-da
 
 root のグローバルオプション。付けると、人が読む形の代わりに JSON を 1 つ stdout に出す。
 元から JSON を出す `deps`、`park`、`edge`、`task`、`work`、`spawn` は付けても変わらない。
-stdout を Claude Code や mod が読む hook 用のコマンド (`statusline`、`ingest-statusline`、`ingest-task`、`ingest-work`、`ingest-turn-failure`、`ingest-quota-resume`、`event-log`) と、
+stdout を Claude Code や mod が読む hook 用のコマンド (`statusline`、`ingest-statusline`、`ingest-task`、`ingest-work`、`event-log`) と、
 子プロセスの出力を流すだけの `update` は対応しない。付けると、文字の出力を JSON と思い込んで読む事故を避けるため
 error で止まる。flag の組み合わせで JSON にできないもの (`daemon --foreground`、
 `dream harvest --detach`) も同じ。
@@ -235,8 +228,6 @@ error で止まる。flag の組み合わせで JSON にできないもの (`dae
 | `doctor` | 節ごとの診断 |
 | `status` | 稼働状況、snapshot、ログの末尾 |
 | `logs` | ログのパスと末尾の行 (`lines`) |
-| `inspect` | transcript の末尾 (`transcript`) とその判定 (`kind`)、daemon の扱い (`plan`: `wait` / `weekly-far` / `stale-turn` / `hard-cap` / `none`)、起床時刻と出所 (`wake`)、record、画面の通知欄の判定 (`hint`) と走査した行 |
-| `simulate` | 作った pane、観測した agent、各 Tick の outcome と送るはずだったもの (`ticks`)、後始末 |
 | `stop` | 止めた daemon (`was_running`、`pid`) |
 | `daemon --ensure` | 何をしたか (`action`: `started` / `already_running` / `outside_rex`) |
 | `dream harvest` / `mine` / `stage` | `--verbose` と同じ処理のサマリ |
@@ -248,7 +239,6 @@ error で止まる。flag の組み合わせで JSON にできないもの (`dae
 ```sh
 agents-daemon --json doctor | jq '.premises.findings'   # rex の前提の点検だけを取り出す
 agents-daemon --json status | jq '.snapshot.panes'      # 監視中の pane
-agents-daemon --json inspect --pane <block id> | jq '{kind, plan, hint, entry: .transcript.last_entry.error, wake: .wake.wake_at}'
 ```
 
 ### 診断
@@ -256,11 +246,11 @@ agents-daemon --json inspect --pane <block id> | jq '{kind, plan, hint, entry: .
 ```sh
 agents-daemon doctor                         # 前提条件の診断
 agents-daemon status                         # 稼働状況と監視中の pane
-agents-daemon logs -n 80                     # 上限の検知、再開の送信、エラー
-agents-daemon daemon --foreground --dry-run  # 送信せずに検知だけを流して様子を見る
+agents-daemon logs -n 80                     # 起動と終了、掃除、辺の結びつけ、エラー
 ```
 
-`doctor` は rex の server への到達性と、Claude pane の一覧 (`session_id` が引けなければ `(なし)`、block の高さ) を出す。
+`doctor` は rex の server への到達性と、Claude pane の一覧 (`session_id` が引けなければ `(なし)`、transcript の末尾、
+block の高さ) を出す。
 peer messaging と dream の規約 (config.json の `dream.policy` が読めるか) も出す。
 rex の block の外では exit 1 で止まる (確かめ方は `agents-daemon:setup` skill の 2 段目)。
 「rex の前提」の節に `⚠` が出たら、rex の版で daemon が読む欄が変わった疑いがある。daemon 側の追従が要るので
@@ -268,41 +258,12 @@ issue にする。
 
 ## 設定
 
-`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json`。ファイルが無ければ全て既定値。
-不正な値はそのキーだけ既定値に落ちる (タイプミス 1 つで監視が丸ごと止まらないようにするため)。
-時間のキー (秒・分・ミリ秒) は 10 年を超える値も既定値に落ちる。
-デーモンは毎 tick 読み直すので、編集は数秒で反映される。再起動は要らない。
+daemon と `tell` に設定は無い。`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` は dream だけが読み、
+使うキーは `dream.policy` になる。ほかのキーは無視する。
 
-| キー | 既定 | 意味 |
-| ---- | ---- | ---- |
-| `enabled` | `true` | 全体スイッチ |
-| `pollIntervalSeconds` | `5` | 各 pane を見る間隔 |
-| `marginSeconds` | `60` | 解除時刻に足す余裕 |
-| `maxRetries` | `5` | クールダウンに入るまでの再開試行回数 |
-| `retryMessage` | `Continue where you left off.` | 再開時に送る文面 |
-| `readLines` | `25` | 待機明けに画面を読む行数 (可視領域の末尾から) |
-| `detectionTailLines` | `15` | 通知欄の判定に使う末尾行数 |
-| `handleTransient` | `true` | 一時的なサーバーエラーも扱う |
-| `transientWaitSeconds` | `60` | 一時エラーのバックオフ基準 |
-| `transientMaxWaitSeconds` | `300` | バックオフの上限 |
-| `dismissMenu` | `true` | 送信前に Escape を送る |
-| `menuDismissDelayMs` | `300` | Escape の後の待ち |
-| `submitDelayMs` | `400` | テキストと Enter の間の待ち |
-| `idleShutdownMinutes` | `30` | Claude pane が 0 のまま続いたら自己終了する |
-| `deferToNativeAutoContinue` | `true` | ネイティブの auto-continue が再開を予約している間は手を出さない |
-
-dream が読む `dream.policy` は、daemon の設定と違って既定値に落ちない。キーが無ければ dream のコマンドは規約なしで動き、
+`dream.policy` が無ければ dream のコマンドは規約なしで動き、
 キーがあるのに規約が読めなければ dream のコマンドがエラーで止まる。dream skill は `skillGuides` が空なら進まない。
 形と挙動は [README の「利用者の設定」](../../../README.md#利用者の設定) にある。
-
-### 送る文面
-
-`retryMessage` で変える。上限の検知語 (`limit` / `rate` 等) を含めてはいけない。
-送った文面が画面に残り、daemon がそれを上限と読み違える。
-
-上限かどうかは画面ではなく transcript の末尾の entry で決めるので、画面に残った文面で待機に入ることは無い。
-ただし待機明けに通知欄 (Enter 待ち、auto-continue の予約) を読むので、その 2 行の形は避ける。
-入力欄にエコーされた文面を通知欄と読む値は、daemon が既定値に落とす。
 
 ## 既知の制約
 
@@ -310,50 +271,30 @@ dream が読む `dream.policy` は、daemon の設定と違って既定値に落
   デーモンには届く (実測)。一方、エージェントセッションの Bash ツールがバックグラウンド
   ジョブとして起こしたデーモンへは `operation not permitted` で弾かれる。デーモン側の
   シグナル処理・PID ファイルの後始末・終了ログはいずれも正常なので、落ちているのは
-  送信側だけ。弾かれたら通常のターミナルから実行するか、`idleShutdownMinutes` による
-  自己終了に任せる。
+  送信側だけ。弾かれたら通常のターミナルから実行するか、Claude の pane が
+  30 分間 0 件のときの自己終了に任せる。
 - plugin を有効にしていない環境では動かない。hook が配線されないため、デーモンが起きない。
-  config.json だけ置いても何も起きない。
 - Go が無いとバイナリが建たない。SessionStart hook は `go build` でバイナリを用意する。
   `go` が PATH に無ければ `$STATE/logs/build.log` に ERROR を残し、デーモンは起きない。
   go が古いだけなら toolchain を取りに行く。取得にも失敗したときは「build の失敗から建て直す」。
 - rex が要る。rex の server に到達できないときデーモンは起動せず、rex の block の外のセッションの
-  SessionStart では起こさない。Ghostty 単体では pane へキーを送る手段が無いため、この機能は成立しない。
-- session_id が引けない pane は上限を判定しない。block とセッションの対応は `context/<sid>.json` の
-  `multiplexer` (statusline が継いだ環境の rex の block を書く) で引き、無ければ rex の前景の pid で Claude Code の
-  登録簿 (`~/.claude/sessions/<pid>.json`) から補う。どちらも引けなければ transcript を読めないので手を出さない
-  (`doctor` の pane 一覧に `⚠`、status.json に `detect_reason`)。claude を wrapper の shell から起動すると
-  pid が合わず、statusline の配線が要る。
-- statusline を切っていても判定は変わらない。上限かどうかと解除時刻は transcript の末尾の entry から取る。
+  SessionStart では起こさない。Ghostty 単体では pane を列挙する手段も文面を打つ手段も無い。
+- 利用上限で止まったセッションの再開は Claude Code 本体の auto-continue に任せる。daemon は再開させない。
+- block とセッションの対応は `context/<sid>.json` の `multiplexer` (statusline が継いだ環境の rex の block を書く) で引く。
+  `tell` と `focus` はこの記録だけで宛先の pane を決めるので、statusline の配線が要る。daemon は、記録の無い pane を
+  rex の前景の pid で Claude Code の登録簿 (`~/.claude/sessions/<pid>.json`) から補う (`doctor` の pane 一覧の
+  `registry`)。claude を wrapper の shell から起動すると pid が合わず、補えない。
 - SessionStart から statusline の初回描画までの数秒は対応が無い。sidecar は statusline が書くため。
   daemon は tick ごとに引き直すので、その後の tick から見える。
-- 上限中に開いた新規セッションは、プロンプトを打って弾かれていないと再開しても
-  始まらない。`retryMessage` は「続き」を頼む文面で、何も無いセッションでは
-  続きが無い。弾かれたプロンプトがあればそれが会話に残っているので進む。
-- ネイティブの auto-continue が再開を予約している間は何もしない。既定ではそちらに任せる
-  (`deferToNativeAutoContinue`)。ネイティブが降りた画面から改めて拾う。
-- 週の上限は解除が 24 時間以内のときだけ待つ。それより先なら待たず記録だけ残し (`weekly-cap`)、毎 tick 見直して
-  24 時間以内に入った tick で待機に入る。本体の auto-continue が降りる線と同じ。
-- 解除から 24 時間より経った上限には送らない。daemon の起動前や `claude --resume` の前に止まったまま誰も戻っていない
-  pane に再開の文面を送らないため (`stale-turn`)。解除時刻の無い一時エラーは entry の時刻で見る。
-- spend limit / usage credit では待機に入らない。待っても解除されないため。
-  `/usage-credits` での引き上げは人間の操作なので、このツールは何もしない。
-- Fable の週次上限でも待機に入らない。5 時間ウィンドウの解除では解けず、続きを別モデルにするか
-  使用クレジットで続けるかは利用者が選ぶため。上限のダイアログには何も送らない。
-- pane の中で tmux が動いていると送信が入力行へ届かない。agent teams
+- pane の中で tmux が動いていると `tell` の文面が入力行へ届かない。agent teams
   (`tmux -L claude-swarm-*`) を開いたセッションの pane に `send-text` すると、
   文字列は tmux 側でフォーカスを持つペイン (teammate 一覧など) に吸われ、Claude の
-  入力行は空のままになる (実測)。この形の pane には再開が届かない。
-- rex は常に可視領域だけを読む。scrollback を読む手段が無い。画面を読むのは待機明けに送るキーを選ぶ
-  通知欄 (prompt のすぐ上の 2 行) だけなので、block の高さで検知が変わることは無い。
-- 待機中のラベルは出ない。表示に使える `block rename` は利用者が付けた label を潰すため。
-  待機の状況は `agents-daemon status` で見る。
+  入力行は空のままになる (実測)。
+- rex は常に可視領域だけを読む。scrollback を読む手段が無い。
 - rex の状態は Claude Code の OSC 7501 の報告に頼る。どの状況でどの値が来るかは公式ドキュメントに無く、
   Claude Code の版で変わりうる。
-- kind の無い `blocked` (Session paused などの dialog) が開いた pane にも再開を送る。送らないのは kind が
-  `permission` / `question` / `auth` のときだけ。上限到達時の record が kind 無しの `blocked` で来るかを
-  実測していないため、全部の `blocked` を止めると上限からの再開そのものが止まりかねない (#77)。
-  上限を踏んだときの record は daemon.log の「待機に入りました」の行に `agent_status=… kind=… msg="…"` で残る。
-- rex 側の制約 (可視領域だけ、ラベルが出ない) が今の版でも残っているかは、
+- `tell` が prompt を理由に送らないのは、`blocked` の kind が `permission` / `question` / `auth` のときだけ。
+  kind の無い `blocked` (Session paused などの dialog) は、画面に入力欄が見えていれば送る。
+- rex 側の制約 (可視領域だけ) が今の版でも残っているかは、
   `agents-daemon:peer-sessions` skill の `references/rex.md` の「使い方・不具合・新機能の情報源」で
   docs と feedback を引いて確かめる。

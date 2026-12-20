@@ -1,3 +1,8 @@
+// Package verify は `status` / `logs` サブコマンドの実装を提供する。どちらも daemon が書いたものを読むだけの診断で、
+// 前提条件の診断 `doctor` は doctor パッケージ。
+//
+// どれも結果を struct (StatusReport、LogsReport) に集めてから書く。文字の出力と `--json` の出力が同じ値を見るためで、
+// JSON の形はその struct の json tag が決める。
 package verify
 
 import (
@@ -90,12 +95,7 @@ func printSnapshot(w io.Writer, snap *daemonstate.StatusSnapshot, now time.Time)
 	}
 	_, _ = fmt.Fprintln(w, "監視中の pane:")
 	for _, pn := range snap.Panes {
-		wait := "-"
-		if pn.WaitUntil != nil {
-			wait = pn.WaitUntil.Format(time.RFC3339)
-		}
-		_, _ = fmt.Fprintf(w, "  %s  %s  agent=%s%s monitor=%s attempts=%d wait_until=%s last=%s\n",
-			pn.PaneID, pn.CWD, pn.AgentStatus, recordColumns(pn), pn.MonitorStatus, pn.Attempts, wait, pn.LastOutcome)
+		_, _ = fmt.Fprintf(w, "  %s  %s  agent=%s%s\n", pn.PaneID, pn.CWD, pn.AgentStatus, recordColumns(pn))
 	}
 }
 

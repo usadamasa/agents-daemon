@@ -123,7 +123,7 @@ cat "$bin/agents-daemon.version"
 "${XDG_CACHE_HOME:-$HOME/.cache}/agents-daemon/bin/agents-daemon" doctor
 ```
 
-pane 一覧、config.json の実効値、daemon の稼働、peer messaging の socket を出す。
+pane 一覧、daemon の稼働、peer messaging の socket を出す。
 dream の規約の行は「8. dream の規約」で読む。
 `daemon は起動していません` なら、次のセッションの SessionStart で起きる。
 すぐ起こしたいときも、Claude の Bash からは起こさない。Bash が sandbox の中で動く環境では、
@@ -203,5 +203,4 @@ rex の外 (`doctor` がこの行まで進まない) では、次のコマンド
 
 段ごとの判定 (OK / NG / 情報) とその根拠、直したこと (書き換えたファイルと中身)、利用者に残る作業を返す。
 
-設定キーは `agents-daemon:agents-daemon` skill の [operations.md](../agents-daemon/references/operations.md) にある。
-既定値で動くので、聞かれなければ config.json は作らない。
+config.json は dream の規約だけに使うので、dream を使わなければ作らない。

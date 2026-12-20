@@ -27,10 +27,21 @@ func TestPathsFromConfig_NoFileMeansNoPolicy(t *testing.T) {
 
 func TestPathsFromConfig_NoKeyMeansNoPolicy(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "config.json")
-	writeFile(t, cfg, `{"pollIntervalSeconds": 5}`)
+	writeFile(t, cfg, `{"compactAutoEnabled": true}`)
 	paths, err := pathsFromConfig(cfg, t.TempDir())
 	if err != nil || paths != nil {
 		t.Fatalf("got (%v, %v); want (nil, nil)", paths, err)
+	}
+}
+
+// dream 以外のキー (廃止した設定の残り) は、どんな型の値でも dream.policy の読み方を変えない。
+func TestPathsFromConfig_IgnoresOtherTopLevelKeys(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "config.json")
+	writeFile(t, cfg, `{"compactAutoEnabled": false, "defaultDomain": "private", "pollIntervalSeconds": "x", "dream": {"policy": ["a.json"]}}`)
+	paths, err := pathsFromConfig(cfg, t.TempDir())
+	if want := []string{filepath.Join(dir, "a.json")}; err != nil || !reflect.DeepEqual(paths, want) {
+		t.Fatalf("got (%v, %v); want (%v, nil)", paths, err, want)
 	}
 }
 

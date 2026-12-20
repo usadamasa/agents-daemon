@@ -1,5 +1,4 @@
-// Package daemoncli は daemon のライフサイクル (daemon、stop、update) と、読むだけの診断 (status、logs、doctor、inspect、
-// simulate)、daemon が上限の待機で読む記録を書く hook 用のコマンド (ingest-turn-failure、ingest-quota-resume) の組み立てを持つ。
+// Package daemoncli は daemon のライフサイクル (daemon、stop、update) と、読むだけの診断 (status、logs、doctor) の組み立てを持つ。
 package daemoncli
 
 import (
@@ -19,8 +18,7 @@ import (
 // Commands は root に登録するコマンド。
 func Commands() []*cobra.Command {
 	return []*cobra.Command{
-		newDaemonCmd(), newStatusCmd(), newLogsCmd(), newStopCmd(), newUpdateCmd(), newDoctorCmd(), newInspectCmd(), newSimulateCmd(),
-		newIngestTurnFailureCmd(), newIngestQuotaResumeCmd(),
+		newDaemonCmd(), newStatusCmd(), newLogsCmd(), newStopCmd(), newUpdateCmd(), newDoctorCmd(),
 	}
 }
 
@@ -78,6 +76,6 @@ func newDaemonCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&ensure, "ensure", false, "生存している daemon が無ければ detach 起動する")
 	cmd.Flags().BoolVar(&foreground, "foreground", false, "このプロセス自身でループを回す (デバッグ用)")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "検知と判定は行うが、pane への送信とラベル更新をしない")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "pane の列挙と記録は行うが、起こした session の後片付けをしない")
 	return cmd
 }

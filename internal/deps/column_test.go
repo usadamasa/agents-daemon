@@ -31,7 +31,6 @@ func TestColumnOrder(t *testing.T) {
 		node("work-a-y", "working", "/a", "y"),
 		node("work-a-x", "working", "/a", "x"),
 		node("work-timed", "working", "/b", "z"),
-		node("limit", "limit", "/a", "s"),
 		node("ask", "question", "/a", "s"),
 		node("perm", "permission", "/a", "s"),
 		node("err", "error", "/a", "s"),
@@ -39,7 +38,7 @@ func TestColumnOrder(t *testing.T) {
 	active := map[string]time.Time{
 		"todo-old": at(1), "todo-new": at(5),
 		"work-timed": at(3),
-		"limit":      at(1), "ask": at(4), "perm": at(2), "err": at(3),
+		"ask":        at(4), "perm": at(2), "err": at(3),
 		"idle": at(1), "unknown": at(2),
 		"gone": at(9),
 	}
@@ -47,7 +46,7 @@ func TestColumnOrder(t *testing.T) {
 
 	got := columnOrder(nodes, active, repo)
 	want := []string{
-		"ask", "err", "perm", "limit",
+		"ask", "err", "perm",
 		"work-timed", "work-a-x", "work-a-y", "work-b",
 		"unknown", "idle",
 		"todo-new", "todo-old",

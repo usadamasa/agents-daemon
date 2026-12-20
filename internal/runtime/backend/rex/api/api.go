@@ -299,38 +299,21 @@ func (c *Client) PressKeys(ctx context.Context, session, blockID string, keys ..
 
 // Block は作る terminal の block。
 type Block struct {
-	// Label は block の名前。空なら付けない。
-	Label string
 	// CWD は起こすコマンドの作業ディレクトリ。空なら rex の既定 (home)。
 	CWD string
-	// Command は起こすコマンド。shell を通すときも 1 引数ずつ子へ渡る (空白と `$` を変えない。実測)。
+	// Command は起こすコマンド。login shell の環境で起こし (CLI の session new と同じ)、1 引数ずつ子へ渡る
+	// (空白と `$` を変えない。実測)。
 	Command []string
-	// NoShell は shell を挟まずに Command を直に起こす。login も切る (切らないと /usr/bin/login を挟んで起き、
-	// Command の exit code が 0 に化ける。2026-11-17 に実測)。false なら login shell の環境で起こす (CLI の session new と同じ)。
-	NoShell bool
-	// KeepOpen は Command が終わっても block を残し、画面と exit code を読めるようにする。
-	KeepOpen bool
 }
 
 // layout は Block 1 つの layout。
-// rex-premise: 1.0.0 api com.superlogical.terminal.shell の options は cwd、command、shell、login、exit を取る
+// rex-premise: 1.0.0 api com.superlogical.terminal.shell の options は cwd、command を取る
 func (b Block) layout() map[string]any {
 	options := map[string]any{"command": b.Command}
 	if b.CWD != "" {
 		options["cwd"] = b.CWD
 	}
-	if b.NoShell {
-		options["shell"] = "none"
-		options["login"] = false
-	}
-	if b.KeepOpen {
-		options["exit"] = map[string]any{"on_completion": false}
-	}
-	block := map[string]any{"flavor": wire.ShellFlavor, "options": options}
-	if b.Label != "" {
-		block["label"] = b.Label
-	}
-	return map[string]any{"block": block}
+	return map[string]any{"block": map[string]any{"flavor": wire.ShellFlavor, "options": options}}
 }
 
 // CreateSession は window 1 つと block 1 つを持つ session を作り、session、window、block の ID を返す。label が空なら
@@ -382,27 +365,8 @@ func (c *Client) NewWindow(ctx context.Context, session, label string, b Block) 
 	return res.WindowID, res.BlockIDs[0], nil
 }
 
-// NewSplit は anchor の block の下に block を作り、その ID を返す。ratio は上 (anchor) の取り分。focus は動かさない。
-func (c *Client) NewSplit(ctx context.Context, session, anchor string, ratio float64, b Block) (string, error) {
-	req := map[string]any{
-		"session_id": session, "anchor_id": anchor, "direction": "vertical", "side": "after",
-		"ratio": ratio, "focus": false, "layout": b.layout(),
-	}
-	var res struct {
-		BlockIDs []string `json:"block_ids"`
-	}
-	if err := c.call(ctx, "session.new_split", req, &res); err != nil {
-		return "", err
-	}
-	if len(res.BlockIDs) == 0 || res.BlockIDs[0] == "" {
-		return "", fmt.Errorf("rex の session.new_split の応答の block_ids が空で、作った block が分からない (anchor=%s)", anchor)
-	}
-	c.release(ctx, session, res.BlockIDs[0])
-	return res.BlockIDs[0], nil
-}
-
 // release は作った block を、作ったこの接続の持ち物から外す。block を作った client は owner になり、owner がいる間
-// terminal は owner の大きさを使う。CLI の window new と split が作った block は owner を持たないので揃える。張ったままの
+// terminal は owner の大きさを使う。CLI の window new が作った block は owner を持たないので揃える。張ったままの
 // 接続 (attach_all) で作った block は接続を閉じても owner が残る (2026-11-17 に実測)。disown は session.attach した接続で
 // しか通らない。手放せなくても block は動いているので、作成の失敗には数えない。
 // rex-premise: preview.30 api 作った client が block の owner になる。disown_block は session.attach の後だけ通る
@@ -416,11 +380,6 @@ func (c *Client) release(ctx context.Context, session, blockID string) {
 	}
 	_ = c.call(ctx, "session.disown_block", map[string]any{"session_id": session, "block_ids": []string{blockID}}, nil)
 	_ = c.call(ctx, "session.detach", map[string]any{"session_id": session}, nil)
-}
-
-// CloseBlock は block を閉じる。無い block は not_found。
-func (c *Client) CloseBlock(ctx context.Context, session, blockID string) error {
-	return c.call(ctx, "block.close", map[string]any{"session_id": session, "block_id": blockID}, nil)
 }
 
 // DestroySession は session を中の block ごと閉じる。無い session は session_not_found。

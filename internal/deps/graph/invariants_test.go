@@ -21,7 +21,7 @@ const buildCount = 3000
 
 var (
 	invSessions   = []string{"A", "B", "C", "D"}
-	invActivities = []string{StateWorking, StateDone, StateQuestion, StatePermission, StateError, StateLimit, StateUnknown}
+	invActivities = []string{StateWorking, StateDone, StateQuestion, StatePermission, StateError, StateUnknown}
 	invStatuses   = []string{"pending", "in_progress", "completed"}
 	invItems      = []string{"pr:o/r#1", "issue:o/r#2", "pr:o/r#3"}
 	invRefStates  = []string{"", refstate.StateOpen, refstate.StateMerged, refstate.StateClosed, refstate.StateDropped}
@@ -458,7 +458,7 @@ func longestInto(links [][2]string, key string, onPath map[string]bool) (int, bo
 // causeRank は原因の鎖で先に選ぶ上流の順 (止まっているもの、作業中のもの、それ以外)。
 func causeRank(state string) int {
 	switch state {
-	case StateQuestion, StatePermission, StateLimit, StateError, StateDropped:
+	case StateQuestion, StatePermission, StateError, StateDropped:
 		return 0
 	case StateWorking:
 		return 1

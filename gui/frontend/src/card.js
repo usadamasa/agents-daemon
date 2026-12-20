@@ -8,7 +8,6 @@ export const STATE_LABEL = {
   question: "Question",
   permission: "Permission",
   error: "Error",
-  limit: "Limit",
   pending: "Pending",
   completed: "Completed",
   exited: "Exited",
@@ -31,7 +30,6 @@ export const STATE_TONE = {
   working: "working",
   question: "warn",
   permission: "warn",
-  limit: "limit",
   error: "err",
   exited: "exited",
   dropped: "drop",
@@ -130,7 +128,7 @@ export function cardHint(n) {
 }
 
 // 人の手当てが要る状態。作業中より目立たせる。取りやめの参照は、待っていた下流を人が付け替えるまで止める。
-const ATTENTION = new Set(["question", "permission", "limit", "error", "dropped"]);
+const ATTENTION = new Set(["question", "permission", "error", "dropped"]);
 
 // emphasis はカード全体に付ける強調の class。作業中は working、手当ての要る状態は attn と色の鍵、ほかは強調しない。
 // Draft の PR は塗りを Draft のままにして、CI を待つ間だけ印を跳ねさせる。

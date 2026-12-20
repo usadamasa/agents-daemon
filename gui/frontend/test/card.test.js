@@ -99,7 +99,6 @@ test("作業中のノードはカード全体を working で強調する", () =>
 test("手当ての要る状態は attn と状態の色で強調し、working は付けない", () => {
   assert.deepEqual(emphasis({ state: "permission" }), ["attn", "warn"]);
   assert.deepEqual(emphasis({ state: "question" }), ["attn", "warn"]);
-  assert.deepEqual(emphasis({ state: "limit" }), ["attn", "limit"]);
   assert.deepEqual(emphasis({ state: "error" }), ["attn", "err"]);
 });
 

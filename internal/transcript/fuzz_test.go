@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Parse は任意の行で panic しない。会話の entry と読んだ行は、type が user か assistant で、isMeta でも isSidechain でもない。
-func FuzzParse(f *testing.F) {
+// conversationEntry は任意の行で panic しない。会話の entry と読んだ行は、type が user か assistant で、isMeta でも isSidechain でもない。
+func FuzzConversationEntry(f *testing.F) {
 	for _, s := range []string{
 		``,
 		`{}`,
@@ -24,12 +24,12 @@ func FuzzParse(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, line []byte) {
-		e, ok := Parse(line)
+		e, ok := conversationEntry(line)
 		if !ok {
 			return
 		}
 		if e.Type != "user" && e.Type != "assistant" {
-			t.Fatalf("Parse(%q) が type %q の行を会話の entry にした", line, e.Type)
+			t.Fatalf("conversationEntry(%q) が type %q の行を会話の entry にした", line, e.Type)
 		}
 		var flags struct {
 			Type        string `json:"type"`
@@ -37,13 +37,13 @@ func FuzzParse(f *testing.F) {
 			IsSidechain bool   `json:"isSidechain"`
 		}
 		if err := json.Unmarshal(line, &flags); err != nil {
-			t.Fatalf("Parse(%q) が JSON として読めない行を会話の entry にした: %v", line, err)
+			t.Fatalf("conversationEntry(%q) が JSON として読めない行を会話の entry にした: %v", line, err)
 		}
 		if flags.IsMeta || flags.IsSidechain {
-			t.Fatalf("Parse(%q) が isMeta=%v isSidechain=%v の行を会話の entry にした", line, flags.IsMeta, flags.IsSidechain)
+			t.Fatalf("conversationEntry(%q) が isMeta=%v isSidechain=%v の行を会話の entry にした", line, flags.IsMeta, flags.IsSidechain)
 		}
 		if flags.Type != e.Type {
-			t.Fatalf("Parse(%q) の Type %q が行の type %q と違う", line, e.Type, flags.Type)
+			t.Fatalf("conversationEntry(%q) の Type %q が行の type %q と違う", line, e.Type, flags.Type)
 		}
 	})
 }

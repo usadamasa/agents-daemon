@@ -1,7 +1,7 @@
 // Package multiplexerfake は multiplexer.Client のテスト用実装を提供する。multiplexer 本体から
 // 切り出しているのは、これがテスト scaffolding であり、multiplexer の公開 API (実運用で使う型・関数) とは
-// 性質が異なるため。全部の method を持つので、呼び手ごとの小さな interface (monitor.Client、doctor.Client、
-// verify.PaneClient と、daemon / simulate の非公開のもの) のどれにも差し込める。いずれのテストも、実クライアントを
+// 性質が異なるため。全部の method を持つので、呼び手ごとの小さな interface (doctor.Client、tell.Host と、
+// daemon の非公開のもの) のどれにも差し込める。いずれのテストも、実クライアントを
 // 一切経由せずにこのパッケージだけを import すればよい。
 package multiplexerfake
 
@@ -18,7 +18,7 @@ type Client struct {
 	PaneListFunc func(ctx context.Context) ([]multiplexer.Pane, error)
 	PaneGetFunc  func(ctx context.Context, paneID string) (multiplexer.Pane, error)
 	PaneReadFunc func(ctx context.Context, paneID string, opts multiplexer.PaneReadOptions) (string, error)
-	// PaneGeometryFunc が nil なら PaneGeometry は「取れない」として error を返す (daemon と doctor は
+	// PaneGeometryFunc が nil なら PaneGeometry は「取れない」として error を返す (doctor は
 	// 取れなくても本処理を止めないので、fake の既定を error にして、その経路がテストに現れるようにする)。
 	PaneGeometryFunc func(ctx context.Context, paneID string) (multiplexer.Geometry, error)
 	SendTextFunc     func(ctx context.Context, paneID, text string) error

@@ -35,8 +35,6 @@ components:
       - "internal/multiplexer/multiplexerfake"
       - "internal/sessioncontext"
       - "internal/rexplace"
-      - "internal/turnfailure"
-      - "internal/quotaresume"
       - "internal/transcript"
       - "internal/claudesessions"
       - "internal/sessionstate"

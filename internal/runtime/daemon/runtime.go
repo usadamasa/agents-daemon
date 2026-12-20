@@ -20,23 +20,23 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
-	"github.com/usadamasa/agents-daemon/internal/quotaresume"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
 	"github.com/usadamasa/agents-daemon/internal/runtime/backend"
-	"github.com/usadamasa/agents-daemon/internal/runtime/config"
-	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/dryrun"
-	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/limitlog"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/reaper"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/refpoll"
-	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
-	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
 	"github.com/usadamasa/agents-daemon/internal/spawnedsession"
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
-	"github.com/usadamasa/agents-daemon/internal/transcript"
-	"github.com/usadamasa/agents-daemon/internal/turnfailure"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
+)
+
+const (
+	// pollInterval は tick の間隔。依存図のアプリが数秒おきに読み直すので、それに遅れない長さにする。
+	pollInterval = 5 * time.Second
+	// idleShutdown は Claude の pane が 0 件のまま続いたときに daemon が終わるまでの長さ。セッションを開き直す間は生かし、
+	// 使っていない間は残さない。終わった後は次の SessionStart が起こす。
+	idleShutdown = 30 * time.Minute
 )
 
 // maxConsecutiveTickFailures は PaneList の取得にこの回数だけ連続で
@@ -44,35 +44,26 @@ import (
 // ログを埋め尽くすのを防ぐ。
 const maxConsecutiveTickFailures = 10
 
-// paneEntry は daemon が pane 1 枚ぶんに保持する監視状態。
+// paneEntry は daemon が pane 1 枚ぶんに保持する、ログの重複を抑えるための状態。
 type paneEntry struct {
-	state      *monitor.PaneState
-	lastSeenAt time.Time
-	lastLogKey string // 直前にログへ書いた内容の識別子 (同じ状態が続く間の重複を抑える)
 	// loggedUnknownReason は最後にログへ書いた Pane.UnknownReason。同じ理由が続く間は書かない。
 	loggedUnknownReason string
 	// loggedLocationReason は最後にログへ書いた Pane.LocationReason。同じ理由が続く間は書かない。
 	loggedLocationReason string
-	// loggedMismatch は最後にログへ書いた「StopFailure の記録と transcript の判定の食い違い」の鍵。同じ間は書かない。
-	loggedMismatch string
 }
 
-// multiplexerClient は daemon が多重化ツールに対して使う操作。monitor へ渡す 3 つ (読む・送る) に、tick の pane の列挙、
-// 上限の出来事の記録に添える端末の大きさ、起動時の到達性を足したもの (#301)。PaneGet は daemon の process からは
-// 呼ばないので持たない。backend.Connect が返す multiplexer.Client (全部入り) をそのまま渡し、dry-run の包み
-// (dryrun.Client) はこの 6 つだけを実装する。購読 (multiplexer.Watcher) は持つ実装だけが満たす別の口で、startWatch が型で確かめる。
+// multiplexerClient は daemon が多重化ツールに対して使う操作。tick の pane の列挙と、起動時の到達性だけで、pane を
+// 読まず送らない (#301)。backend.Connect が返す multiplexer.Client (全部入り) をそのまま渡す。購読
+// (multiplexer.Watcher) と起こした session の後片付け (reaper.Client) は持つ実装だけが満たす別の口で、型で確かめる。
 type multiplexerClient interface {
-	monitor.Client
 	// PaneList は現在の全 pane を返す。
 	PaneList(ctx context.Context) ([]multiplexer.Pane, error)
-	// PaneGeometry は pane の端末の大きさと画面を返す。上限の出来事の記録だけが呼ぶ。
-	PaneGeometry(ctx context.Context, paneID string) (multiplexer.Geometry, error)
 	// Reachable は多重化ツールの server に到達できるかを確認する。起動時に 1 回だけ呼ぶ。
 	Reachable(ctx context.Context) error
 }
 
 // daemonRuntime は 1 回の --foreground 実行に閉じたループの可変状態をまとめる。
-// pane ごとの状態機械は PaneID (rex の block ID) をキーにする。
+// pane ごとの状態は PaneID (rex の block ID) をキーにする。
 type daemonRuntime struct {
 	client multiplexerClient
 	// backend は client の多重化ツールの種類。status.json に書くだけで判定には使わない。
@@ -101,23 +92,12 @@ type daemonRuntime struct {
 	// claudeSessions は Claude Code のセッションの登録簿 (claudesessions)。台帳に書く名前 (ListAgents の名前) と、
 	// statusline の記録から session の引けない pane の session_id (前景の pid から) をここから引く。ゼロ値はどちらも引かない。
 	claudeSessions claudesessions.Store
-	// transcripts は Claude Code の transcript の置き場 (transcript)。上限の判定はこの末尾の entry で行う。
-	// ゼロ値は全 pane が「transcript が読めない」になる。
-	transcripts transcript.Store
 	// parking は `park add` が書くパーキングのメモ (parking)。daemon は housekeeping で消すだけ。
 	// ゼロ値は何も消さない。
 	parking parking.Store
 	// eventLog は CLI と mod が書く出来事のログ (eventlog)。daemon は housekeeping で rotate 済みの
 	// ものを消すだけ。ゼロ値は何も消さない。
 	eventLog string
-	// limits は上限の出来事の記録 (daemon/limitlog)。daemon が書き、housekeeping で消す。ゼロ値は書かない。
-	limits limitlog.Store
-	// turnFailures は hook が書く turn の失敗の記録 (turnfailure)。daemon は上限の出来事に添えて読み、
-	// housekeeping で消す。ゼロ値は「無い」を返し、何も消さない。
-	turnFailures turnfailure.Store
-	// resumeNotices は hook が書く本体の上限待ちの結末の記録 (quotaresume)。daemon は待機明けに送るキーを選ぶときに
-	// 読み、housekeeping で消す。ゼロ値は「無い」を返し、何も消さない。
-	resumeNotices quotaresume.Store
 	// refs は辺の端点の issue / PR の状態の写し (refstate)。refPoll が tick ごとに引いて書き、housekeeping で消す。
 	// ゼロ値 (refPoll が nil) は引かない。
 	refs    refstate.Store
@@ -126,7 +106,6 @@ type daemonRuntime struct {
 	// housekeeping で消す。reaper が nil (多重化ツールが後片付けの操作を持たない) なら回らない。
 	spawned             spawnedsession.Store
 	reaper              *reaper.Reaper
-	sleep               func(time.Duration)
 	startedAt           time.Time
 	panes               map[string]*paneEntry
 	consecutiveFailures int
@@ -136,9 +115,6 @@ type daemonRuntime struct {
 	// housekeeping はこれが真のときだけ消す。起動から最初の tick までと、一覧に失敗した tick の後は消さない
 	// (長く止まった後の起動で、mtime を進める前に生きているセッションの記録を消さないため。models/card の CardRestart)。
 	listed bool
-	// attempts は上限の entry ごとの再開の試行回数 (keepAttempts)。pane が一覧から一時的に欠けて状態を捨てても、
-	// 同じ entry へ送る回数を maxRetries に抑えるため、pane の状態と別に持つ。
-	attempts map[string]keptAttempts
 	// liveSessions は最後の tick で pane が見えたセッション。housekeeping が終了したセッションを見分けるのに使う。
 	liveSessions []string
 	// livePlaces は最後の tick で pane が見えたセッションとその cwd。refPoll が PR を出したセッションを引くのに使う。
@@ -150,60 +126,44 @@ func (r *daemonRuntime) workSessions() refpoll.WorkSessions {
 	return refpoll.WorkSessions{Works: r.works, Places: func() []refpoll.Session { return r.livePlaces }, Log: r.log}
 }
 
-func newDaemonRuntime(client multiplexerClient, log *applog.Logger, statusPath string, store sessionstate.Store, sleep func(time.Duration), startedAt time.Time) *daemonRuntime {
+func newDaemonRuntime(client multiplexerClient, log *applog.Logger, statusPath string, store sessionstate.Store, startedAt time.Time) *daemonRuntime {
 	return &daemonRuntime{
 		client:     client,
 		fs:         statefs.OS(),
 		store:      store,
 		log:        log,
 		statusPath: statusPath,
-		sleep:      sleep,
 		startedAt:  startedAt,
 		panes:      map[string]*paneEntry{},
-		attempts:   map[string]keptAttempts{},
 	}
 }
 
-// tick は 1 回分のポーリングを処理する。設定を毎回読み直すことで、daemon を
-// 再起動せずに設定変更 (閾値・パターン等) を反映できる (参考実装からの踏襲)。
-// 返り値の cfg は呼び出し元がポーリング間隔の更新に使う。shutdown=true は
-// 呼び出し元がループを終了すべきことを表す。
-func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time) (shutdown bool, cfg config.Config, err error) {
-	cfg, cfgErr := config.LoadFS(r.fs, cfgPath)
-	if cfgErr != nil {
-		r.log.Logf("設定の読み込みでエラー、デフォルト値で継続します: %v", cfgErr)
-	}
-
+// tick は 1 回分のポーリングを処理する。shutdown=true は呼び出し元がループを終了すべきことを表す。
+func (r *daemonRuntime) tick(ctx context.Context, now time.Time) (shutdown bool, err error) {
 	panes, err := r.client.PaneList(ctx)
 	r.listed = err == nil
 	if err != nil {
 		r.consecutiveFailures++
 		if r.consecutiveFailures >= maxConsecutiveTickFailures {
 			r.log.Logf("pane list の取得に %d 回連続で失敗したため daemon を終了します: %v", r.consecutiveFailures, err)
-			return true, cfg, err
+			return true, err
 		}
-		return false, cfg, fmt.Errorf("pane list の取得に失敗 (%d 回連続): %w", r.consecutiveFailures, err)
+		return false, fmt.Errorf("pane list の取得に失敗 (%d 回連続): %w", r.consecutiveFailures, err)
 	}
 	r.consecutiveFailures = 0
 	r.resolveSessionIDs(panes)
 
-	deps := monitor.Deps{Client: r.client, Config: cfg, Sleep: r.sleep, Turns: r.transcripts.Tail, ResumeNotices: r.loadResumeNotice}
-
 	seen := make(map[string]bool, len(panes))
-	claudeCount := 0
 	statusPanes := make([]daemonstate.PaneStatus, 0, len(panes))
-
 	for _, pane := range panes {
 		if !multiplexer.IsClaudeAgent(pane) {
 			continue
 		}
-		claudeCount++
 		seen[pane.PaneID] = true
-		statusPanes = append(statusPanes, r.tickPane(ctx, deps, pane, cfg, now))
+		r.logPaneReasons(pane)
+		statusPanes = append(statusPanes, paneStatus(pane, now))
 	}
-
 	r.forgetUnseen(seen)
-	r.forgetAttempts(now)
 
 	if err := daemonstate.WriteStatusSnapshot(r.fs, r.statusPath, os.Getpid(), r.backend, r.startedAt, now, statusPanes); err != nil {
 		r.log.Logf("status snapshot の書き込みに失敗: %v", err)
@@ -212,91 +172,37 @@ func (r *daemonRuntime) tick(ctx context.Context, cfgPath string, now time.Time)
 	r.refPoll.Refresh(ctx, now)
 	r.reaper.Reap(ctx, now)
 
-	if claudeCount == 0 {
+	if len(statusPanes) == 0 {
 		if r.idleSince.IsZero() {
 			r.idleSince = now
-		} else if now.Sub(r.idleSince) >= time.Duration(cfg.IdleShutdownMinutes)*time.Minute {
-			r.log.Logf("Claude pane が %d 分間 0 件のため daemon を終了します", cfg.IdleShutdownMinutes)
-			return true, cfg, nil
+		} else if now.Sub(r.idleSince) >= idleShutdown {
+			r.log.Logf("Claude pane が %d 分間 0 件のため daemon を終了します", int(idleShutdown/time.Minute))
+			return true, nil
 		}
 	} else {
 		r.idleSince = time.Time{}
 	}
 
-	return false, cfg, nil
-}
-
-// tickPane は Claude の pane 1 枚の tick。状態機械を回し、出来事をログと limit-events に残し、status.json の 1 行を返す。
-// Tick が判定に使った根拠 (Observe) は pane ごとに受け、読まなかった tick では nil のまま。
-func (r *daemonRuntime) tickPane(ctx context.Context, deps monitor.Deps, pane multiplexer.Pane, cfg config.Config, now time.Time) daemonstate.PaneStatus {
-	var observed *monitor.Evidence
-	deps.Observe = func(_ multiplexer.Pane, ev monitor.Evidence) { observed = &ev }
-	entry, ok := r.panes[pane.PaneID]
-	if !ok {
-		entry = &paneEntry{state: &monitor.PaneState{}}
-		r.panes[pane.PaneID] = entry
-	}
-	entry.lastSeenAt = now
-	r.logUnknownReason(pane, entry)
-	r.logLocationReason(pane, entry)
-
-	outcome, tickErr := monitor.Tick(ctx, deps, pane, entry.state, now)
-	r.keepAttempts(pane.SessionID, entry.state, now)
-	failure, failureErr := r.turnFailures.Load(pane.SessionID)
-	if failureErr != nil {
-		r.log.Logf("pane %s: turn の失敗の記録の読み込みに失敗、無しとして扱います: %v", pane.PaneID, failureErr)
-	}
-	if observed != nil {
-		r.logMismatch(pane, entry, *observed, failure)
-	}
-	if r.logOutcome(pane, outcome, tickErr) && observed != nil && isLimitEvent(outcome) {
-		r.recordLimitEvent(ctx, pane, entry, outcome, *observed, failure, cfg, now)
-	}
-	return paneStatus(pane, entry, outcome, observed, now)
-}
-
-// loadResumeNotice はセッションの最後の quota_auto_resume_* の通知を読む。読めなければログに残して無しとして扱い、
-// 送るキーは画面だけで選ぶ。
-func (r *daemonRuntime) loadResumeNotice(sessionID string) *quotaresume.Record {
-	rec, err := r.resumeNotices.Load(sessionID)
-	if err != nil {
-		r.log.Logf("session %s: quota_auto_resume の通知の記録の読み込みに失敗、無しとして扱います: %v", sessionID, err)
-	}
-	return rec
+	return false, nil
 }
 
 // resolveSessionIDs は statusline の記録 (context/) から session の引けなかった Claude の pane の SessionID を、
-// 前景の pid で Claude Code の登録簿から補う。statusline を配線していないセッションでも transcript を引けるようにする。
+// 前景の pid で Claude Code の登録簿から補う。statusline を配線していないセッションも台帳と依存図に載せられるようにする。
 func (r *daemonRuntime) resolveSessionIDs(panes []multiplexer.Pane) {
 	if err := r.claudeSessions.Fill(panes); err != nil {
 		r.log.Logf("Claude Code の登録簿の読み込みに失敗、pid から session_id を補いません: %v", err)
 	}
 }
 
-// logMismatch は StopFailure hook の記録 (最後の turn が rate_limit で終わった) があるのに transcript の末尾が
-// 上限でないとき、理由が変わったときだけログに残す。transcript の形が変わって読めなくなった疑いを、daemon が
-// 黙って何もしない形で終わらせないため。hook が走らないセッションでは記録が無く、ここには来ない。
-func (r *daemonRuntime) logMismatch(pane multiplexer.Pane, entry *paneEntry, ev monitor.Evidence, failure *turnfailure.Record) {
-	key := ""
-	if failure != nil && failure.Error == "rate_limit" && !ev.Kind.Limited() && ev.Kind != detect.KindSpendLimit {
-		key = failure.ObservedAt.Format(time.RFC3339) + "|" + ev.Turn.Reason
+// logPaneReasons は pane を読み切れなかった理由を、pane ごとに理由が変わったときだけログに残す。
+func (r *daemonRuntime) logPaneReasons(pane multiplexer.Pane) {
+	entry, ok := r.panes[pane.PaneID]
+	if !ok {
+		entry = &paneEntry{}
+		r.panes[pane.PaneID] = entry
 	}
-	if key == entry.loggedMismatch {
-		return
-	}
-	entry.loggedMismatch = key
-	if key != "" {
-		r.log.Logf("pane %s: StopFailure の記録は rate_limit (%s) なのに transcript では上限と読めません。transcript の形が変わった疑い: %s",
-			pane.PaneID, failure.ObservedAt.Format(time.RFC3339), transcriptDetail(ev.Turn))
-	}
-}
-
-// transcriptDetail は食い違いのログに添える、読んだ transcript の末尾の要約。
-func transcriptDetail(turn monitor.Turn) string {
-	if turn.Entry == nil {
-		return turn.Reason
-	}
-	return fmt.Sprintf("末尾の entry は type=%s error=%q (%s)", turn.Entry.Type, turn.Entry.Error, turn.Path)
+	r.logUnknownReason(pane, entry)
+	r.logLocationReason(pane, entry)
 }
 
 // logUnknownReason は record があるのに使えず unknown になった理由を、理由が変わったときだけログに残す。
@@ -333,180 +239,21 @@ func (r *daemonRuntime) forgetUnseen(seen map[string]bool) {
 	}
 }
 
-// attemptsRetention は上限の entry ごとの試行回数を、最後に待機で見てから残す長さ。待機に入り直せるのは解除から
-// 24 時間 (monitor の maxTurnAge) までなので、それより長く残す。
-const attemptsRetention = 48 * time.Hour
-
-// keptAttempts は上限の entry 1 つへの再開の試行回数と、それを残す期限。
-type keptAttempts struct {
-	n     int
-	until time.Time
-}
-
-// keepAttempts は待機中の pane の試行回数を、session と上限の entry (PaneState.TurnUUID) に結んで残す。pane の状態が
-// 捨てられて同じ entry から待機に入り直したときは、残した回数から数え直す。待機に入る tick は送らないので、Tick の後に
-// 戻しても送る回数は変わらない。
-func (r *daemonRuntime) keepAttempts(sessionID string, ps *monitor.PaneState, now time.Time) {
-	if sessionID == "" || ps.Status != monitor.StatusWaiting || ps.TurnUUID == "" {
-		return
-	}
-	key := sessionID + "\x00" + ps.TurnUUID
-	if kept, ok := r.attempts[key]; ok && kept.n > ps.Attempts {
-		ps.Attempts = kept.n
-	}
-	r.attempts[key] = keptAttempts{n: ps.Attempts, until: now.Add(attemptsRetention)}
-}
-
-// forgetAttempts は期限を過ぎた試行回数を捨てる。pane が見えなくなっても捨てない (一時的な欠落で数え直さないため)。
-func (r *daemonRuntime) forgetAttempts(now time.Time) {
-	for key, kept := range r.attempts {
-		if now.After(kept.until) {
-			delete(r.attempts, key)
-		}
-	}
-}
-
-// paneStatus は status.json に書く pane 1 枚ぶんのスナップショットを組む。observed は Tick が判定に使った根拠で、
-// 判定できなかった理由 (session_id が引けない、transcript が読めない) をそこから写す。読まなかった tick では nil。
-func paneStatus(pane multiplexer.Pane, entry *paneEntry, outcome monitor.Outcome, observed *monitor.Evidence, now time.Time) daemonstate.PaneStatus {
+// paneStatus は status.json に書く pane 1 枚ぶんのスナップショットを組む。
+func paneStatus(pane multiplexer.Pane, now time.Time) daemonstate.PaneStatus {
 	st := daemonstate.PaneStatus{
-		PaneID:        pane.PaneID,
-		SessionID:     pane.SessionID,
-		CWD:           pane.CWD,
-		AgentStatus:   string(pane.AgentStatus),
-		AgentKind:     pane.AgentKind,
-		AgentMessage:  pane.AgentMessage,
-		MonitorStatus: monitorStatusString(entry.state.Status),
-		WaitUntil:     zeroableTime(entry.state.WaitUntil),
-		Attempts:      entry.state.Attempts,
-		LastOutcome:   outcome.String(),
-		LastTickAt:    now,
-	}
-	if observed != nil && observed.Turn.Entry == nil {
-		st.DetectReason = observed.Turn.Reason
+		PaneID:       pane.PaneID,
+		SessionID:    pane.SessionID,
+		CWD:          pane.CWD,
+		AgentStatus:  string(pane.AgentStatus),
+		AgentKind:    pane.AgentKind,
+		AgentMessage: pane.AgentMessage,
+		LastTickAt:   now,
 	}
 	if loc := pane.Location; loc.SessionID != "" {
 		st.Rex = &protocol.RexPlacement{SessionID: loc.SessionID, SessionLabel: loc.SessionLabel, WindowID: loc.WindowID, WindowLabel: loc.WindowLabel}
 	}
 	return st
-}
-
-// monitorStatusString は monitor.Status を status.json 向けの識別子文字列にする。
-func monitorStatusString(s monitor.Status) string {
-	if s == monitor.StatusWaiting {
-		return "waiting"
-	}
-	return "monitoring"
-}
-
-// zeroableTime はゼロ値の time.Time を nil に変換する。PaneState.WaitUntil は
-// 監視中 (未待機) の間ゼロ値のままなので、JSON へは省略して出す。
-func zeroableTime(t time.Time) *time.Time {
-	if t.IsZero() {
-		return nil
-	}
-	return &t
-}
-
-// logOutcome は tick 1 回の結果をログへ書く。「静かな tick」(監視中で異常無し、
-// 対象外、待機継続中) はログしない。次の朝に読んで意味が分かる粒度に絞る:
-// 上限検知と待ち時間、送信の実施、ユーザーの自己復帰、ゲート抑制、エラー。
-// 返り値は「状態が切り替わった (同じ出来事の繰り返しではない)」で、上限の出来事の記録も同じ遷移で書く。
-func (r *daemonRuntime) logOutcome(pane multiplexer.Pane, outcome monitor.Outcome, err error) bool {
-	// 同じ状態が続く間は書かない。tick は既定 5 秒ごとなので、待機や抑制が
-	// 続くだけで日に数千行に膨れ、後から読めるログでなくなる。状態が切り替わった
-	// ときだけ書き、静かな結果も key は更新して「戻ってきた」を検出できるようにする。
-	entry := r.panes[pane.PaneID]
-	key := logKey(outcome, err, entry)
-	if entry != nil {
-		repeated := entry.lastLogKey == key
-		entry.lastLogKey = key
-		if repeated {
-			return false
-		}
-	}
-
-	if err != nil {
-		r.log.Logf("pane %s (%s): %s でエラー: %v", pane.PaneID, pane.CWD, outcome, err)
-		return true
-	}
-	if outcome == monitor.OutcomeMonitoring || outcome == monitor.OutcomeStillWaiting {
-		return false
-	}
-	msg, ok := outcomeMessages[outcome]
-	switch {
-	case !ok:
-		msg = outcome.String()
-	case outcome == monitor.OutcomeRetried:
-		msg = fmt.Sprintf(msg, entry.state.Attempts)
-	case outcome == monitor.OutcomeTranscriptUnavailable:
-		msg = fmt.Sprintf(msg, pane.SessionID)
-	}
-	// 行には Claude Code の自己申告 (record) を添える。logKey には混ぜない (msg が変わるだけで同じ出来事を書き直さない)。
-	// 判定の根拠 (transcript の entry、画面) は limit-events/ にある。
-	r.log.Logf("pane %s (%s): %s (%s)", pane.PaneID, pane.CWD, msg, multiplexer.RecordLabel(pane))
-	return true
-}
-
-// outcomeMessages は Outcome ごとのログの文。retried は試行回数、transcript-unavailable は session_id を %s / %d で受ける。
-var outcomeMessages = map[monitor.Outcome]string{
-	monitor.OutcomeNoSession:             "session_id を引けないため上限を判定しません (statusline の記録も登録簿の pid も無い)",
-	monitor.OutcomeTranscriptUnavailable: "transcript を読めないため上限を判定しません (session %s)",
-	monitor.OutcomeWorkingSuppressed:     "transcript の末尾は上限ですが record が working のため手を出しません",
-	monitor.OutcomeStaleTurn:             "transcript の末尾は上限ですが解除 (か entry) から 24 時間より経った (か時刻が無い) ため待機に入りません",
-	monitor.OutcomeWaiting:               "利用上限/一時エラーを検知し待機に入りました",
-	monitor.OutcomeRetried:               "再開メッセージを送信しました (%d 回目)",
-	monitor.OutcomeRecoveredByUser:       "セッションが上限から戻ったため監視状態へ戻します",
-	monitor.OutcomeMaxRetries:            "再試行上限に達したためクールダウンに入ります",
-	monitor.OutcomeNotClaudeAgent:        "Claude agent でなくなったため待機を延長します",
-	monitor.OutcomeReadError:             "待機明けに画面を読めないため送らず待機を続けます",
-	monitor.OutcomeNativeAutoContinue:    "Claude Code 自身が解除を待っているため手を引きます",
-	monitor.OutcomeLowerPriority:         "lower-priority mode で作業中のため手を引きます",
-	monitor.OutcomeResumeEnter:           "上限が解除済みで Enter 待ちだったため Enter を送りました",
-	monitor.OutcomeHardCap:               "待っても解除されない上限 (spend limit / usage credit / Fable) のため待機に入りません",
-	monitor.OutcomeWeeklyCap:             "週の上限で解除が 24 時間より先のため待機に入りません (近づいたら待機に入ります)",
-	monitor.OutcomeBlockedByPrompt:       "Claude Code が利用者の答えを待つ prompt を開いているため送信を見送り待機を延長します",
-}
-
-// isLimitEvent は outcome が上限の出来事 (後から検証する材料を残す価値があるもの) かを返す。
-// 静かな結果、Claude でなくなった pane は対象外。判定できなかった理由と、上限なのに working の食い違いは残す。
-func isLimitEvent(outcome monitor.Outcome) bool {
-	switch outcome {
-	case monitor.OutcomeMonitoring, monitor.OutcomeStillWaiting, monitor.OutcomeNotClaudeAgent:
-		return false
-	default:
-		return true
-	}
-}
-
-// recordLimitEvent は上限の出来事 1 件を limit-events/ へ残す。block の高さと screen はこのときだけ打つ
-// (毎 tick に 2 fork 足さない)。取れなくても出来事は残す。書けなくても tick は止めない。
-func (r *daemonRuntime) recordLimitEvent(ctx context.Context, pane multiplexer.Pane, entry *paneEntry, outcome monitor.Outcome,
-	observed monitor.Evidence, failure *turnfailure.Record, cfg config.Config, now time.Time) {
-	ev := limitlog.Build(limitlog.Input{
-		At: now, Pane: pane, Outcome: outcome, State: *entry.state, Evidence: observed, TurnFailure: failure, Config: cfg,
-	})
-	if geom, err := r.client.PaneGeometry(ctx, pane.PaneID); err != nil {
-		ev.GeometryError = err.Error()
-	} else {
-		ev.Geometry = &geom
-	}
-	if err := r.limits.Append(ev); err != nil {
-		r.log.Logf("pane %s: 上限の出来事の記録に失敗: %v", pane.PaneID, err)
-	}
-}
-
-// logKey は logOutcome の重複除去のキー。同じ Outcome でも別の出来事として残すものは値を混ぜる。
-func logKey(outcome monitor.Outcome, err error, entry *paneEntry) string {
-	key := outcome.String()
-	if err != nil {
-		key += "|" + err.Error()
-	}
-	if entry != nil && outcome == monitor.OutcomeRetried {
-		// 送信は 1 回ずつが独立した出来事なので、試行回数を混ぜて毎回残す。
-		return fmt.Sprintf("%s|%d", key, entry.state.Attempts)
-	}
-	return key
 }
 
 // watchStopWait は購読を止めてから後始末 (購読の接続を close frame で閉じ終える) を待つ上限。
@@ -552,25 +299,22 @@ func connect(ctx context.Context, store sessionstate.Store) (kind string, client
 }
 
 // assembleRuntime は daemon のループが回す runtime を組み立て、state の置き場と Claude Code の設定ディレクトリを
-// 配線する。dry-run なら送信を握りつぶす包みを被せる。起こした session の後片付けは包む前の client で行い、dry-run なら
-// reaper が閉じない。
-func assembleRuntime(raw multiplexerClient, kind string, p apppath.Paths, store sessionstate.Store, log *applog.Logger, dryRun bool, now time.Time) *daemonRuntime {
-	client := raw
+// 配線する。dry-run なら、起こした session を reaper が閉じない。
+func assembleRuntime(client multiplexerClient, kind string, p apppath.Paths, store sessionstate.Store, log *applog.Logger, dryRun bool, now time.Time) *daemonRuntime {
 	if dryRun {
-		client = dryrun.New(raw, log)
-		log.Logf("dry-run モード: 検知と判定は通常どおり行うが、pane への送信とラベル更新と、起こした session の後片付けはしない")
+		log.Logf("dry-run モード: pane の列挙と記録は通常どおり行うが、起こした session の後片付けはしない")
 	}
-	runtime := newDaemonRuntime(client, log, p.StatusFile(), store, time.Sleep, now)
+	runtime := newDaemonRuntime(client, log, p.StatusFile(), store, now)
 	runtime.backend = kind
 	runtime.attachStateDir(p.StateDir())
 	ws := runtime.workSessions()
 	runtime.refPoll = refpoll.New(runtime.edges, runtime.refs, refpoll.GH, ws.Live, ws.Issuers, log)
 	runtime.refPoll.Mentions(runtime.tasks.List, runtime.works.List, refpoll.GHKind)
-	if c, ok := raw.(reaper.Client); ok {
+	if c, ok := client.(reaper.Client); ok {
 		runtime.reaper = reaper.New(runtime.spawned, c, log, dryRun)
 	}
 	if claudeConfig, err := apppath.ClaudeConfigDir(); err != nil {
-		log.Logf("Claude Code の設定ディレクトリを決められないため、transcript を読めず上限を判定できません。台帳にセッション名も書きません: %v", err)
+		log.Logf("Claude Code の設定ディレクトリを決められないため、pid から session_id を補わず、台帳にセッション名も書きません: %v", err)
 	} else {
 		runtime.attachClaudeConfigDir(claudeConfig)
 	}
@@ -580,7 +324,7 @@ func assembleRuntime(raw multiplexerClient, kind string, p apppath.Paths, store 
 // RunForeground は --foreground の本体。SessionStart から detach 起動された
 // 子プロセスも最終的にここへ辿り着く。
 func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
-	// lock は設定や rex を見る前に取る。後に回すと、その間に起きた別の process と 2 つ進む。起こした親 (--ensure、
+	// lock は rex を見る前に取る。後に回すと、その間に起きた別の process と 2 つ進む。起こした親 (--ensure、
 	// 入れ替わり) が継がせた lock があればそれを持つ。
 	// 以降のどこで戻っても、process の終了で OS が lock を解放する。
 	lock, err := daemonstate.AcquireOrInheritLock(daemonstate.LockFile(p))
@@ -588,14 +332,6 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 		return err
 	}
 	defer func() { _ = lock.Close() }()
-
-	cfg, err := config.Load(p.ConfigFile())
-	if err != nil {
-		return fmt.Errorf("設定の読み込みに失敗: %w", err)
-	}
-	if !cfg.Enabled {
-		return fmt.Errorf("%s の enabled が false のため起動しません", p.ConfigFile())
-	}
 
 	store := sessionstate.New(p.StateDir())
 	kind, client, err := connect(ctx, store)
@@ -610,7 +346,7 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 
 	log := applog.NewLogger(p.LogFile(), time.Now)
 	defer func() { _ = log.Close() }()
-	log.Logf("daemon 起動 (pid %d, backend=%s, pollIntervalSeconds=%d)", os.Getpid(), kind, cfg.PollIntervalSeconds)
+	log.Logf("daemon 起動 (pid %d, backend=%s)", os.Getpid(), kind)
 
 	now := time.Now()
 	runtime := assembleRuntime(client, kind, p, store, log, dryRun, now)
@@ -638,8 +374,6 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 		log.Logf("daemon 終了 (pid %d): %s", os.Getpid(), reason)
 	}
 
-	pollInterval := time.Duration(cfg.PollIntervalSeconds) * time.Second
-
 	for {
 		select {
 		case sig := <-sigCh:
@@ -662,11 +396,10 @@ func RunForeground(ctx context.Context, p apppath.Paths, dryRun bool) error {
 			if runtime.housekeepDue(tickNow) {
 				runtime.housekeep(p.LogFile(), tickNow)
 			}
-			shutdown, tickCfg, tickErr := runtime.tick(loopCtx, p.ConfigFile(), tickNow)
+			shutdown, tickErr := runtime.tick(loopCtx, tickNow)
 			if tickErr != nil {
 				log.Logf("tick でエラー: %v", tickErr)
 			}
-			pollInterval = time.Duration(tickCfg.PollIntervalSeconds) * time.Second
 			if shutdown {
 				cleanup("自己終了条件を満たした")
 				return nil

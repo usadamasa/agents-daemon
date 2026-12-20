@@ -12,9 +12,7 @@ import (
 // Go のバイナリは起動時にメモリへ読み込まれるため、hook がキャッシュ上の
 // バイナリを差し替えても (または `task install` で入れ直しても)
 // 動作中のプロセスには反映されない。--ensure は「生きている daemon があれば
-// 何もしない」ので、この検知が無いと直したコードが何日も動かないままになる
-// (送信バグを直した後も古い daemon が動き続け、その晩の上限到達で自動再開に
-// 失敗した。この回帰テストはその再発を止めるためにある)。
+// 何もしない」ので、この検知が無いと直したコードが何日も動かないままになる。
 func TestBinaryStamp_changed(t *testing.T) {
 	newStampedFile := func(t *testing.T, body string) (string, binaryStamp) {
 		t.Helper()

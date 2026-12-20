@@ -141,8 +141,8 @@ stamp_current() {
 # サブコマンドを渡してよければ 0。stamp が plugin より古いか読めなければ、理由を stderr に 1 行出して 1。
 # 古いバイナリはサブコマンドを知らず `unknown command` で exit 1 になりうる。新しいバイナリは知っているので通す
 # (update の後も、旧 plugin のまま起動中のセッションの記録を止めない)。log_skip を使うので hook-logger.sh も source する。
-# 新しいバイナリが古い hook の呼び出しを受けられることが前提なので、hook から呼ぶサブコマンドと引数は消さず、
-# 変えずに足すだけにする。
+# 機能の廃止で hook から呼ぶサブコマンドを消すと、旧 plugin のまま起動中のセッションの hook は、開き直すまで
+# `unknown command` の exit 1 になる。廃止でなければサブコマンドと引数は変えずに足すだけにする。
 daemon_bin_serves() {
   local stamp="$1" version="$2" rc=0
   version_older "$stamp" "$version" || rc=$?

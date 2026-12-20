@@ -48,16 +48,13 @@ func TestReadTail_errorのentryの欄を読む(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("ReadTail() = %v, %v, %v", e, ok, err)
 	}
-	if !e.IsAPIError || e.APIErrorStatus != 429 || e.Version != "2.1.289" {
-		t.Errorf("isApiErrorMessage/apiErrorStatus/version = %v/%d/%s", e.IsAPIError, e.APIErrorStatus, e.Version)
-	}
 	if want := time.Date(2026, 10, 4, 8, 32, 13, 884_000_000, time.UTC); !e.Timestamp.Equal(want) {
 		t.Errorf("timestamp = %v, want %v", e.Timestamp, want)
 	}
 	if e.Quota == nil {
 		t.Fatal("quotaLimits が読めていない")
 	}
-	if e.Quota.Status != "rejected" || e.Quota.RateLimitType != "five_hour" || e.Quota.OverageStatus != "rejected" {
+	if e.Quota.RateLimitType != "five_hour" {
 		t.Errorf("quota = %+v", e.Quota)
 	}
 	if want := time.Unix(1791111000, 0); !e.Quota.ResetsAt.Equal(want) {
@@ -79,8 +76,8 @@ func TestReadTail_quotaLimitsの無いentry(t *testing.T) {
 	}
 	for i, want := range []string{"rate_limit", "rate_limit", "server_error"} {
 		e := entries[i+1]
-		if e.Quota != nil || e.Error != want || !e.IsAPIError {
-			t.Errorf("entries[%d] = {quota %+v error %q api %v}, want quota 無し / %q", i+1, e.Quota, e.Error, e.IsAPIError, want)
+		if e.Quota != nil || e.Error != want {
+			t.Errorf("entries[%d] = {quota %+v error %q}, want quota 無し / %q", i+1, e.Quota, e.Error, want)
 		}
 	}
 	if !strings.HasPrefix(entries[1].Text, "API Error: Request rejected (429)") {

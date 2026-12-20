@@ -66,9 +66,7 @@ func replaceSelf(log *applog.Logger, lock *os.File, stamp binaryStamp, dryRun bo
 // Go のバイナリは起動時にメモリへ読み込まれるため、hook が
 // ${XDG_CACHE_HOME:-~/.cache}/agents-daemon/bin/agents-daemon を差し替えても
 // (または `task install` で入れ直しても) 動作中のプロセスには反映されない。--ensure は「生きている daemon が
-// あれば何もしない」ので、放っておくと直したはずのコードが何日も動かないままになる
-// (実際、送信バグを直した後も古い daemon が動き続け、その晩の上限到達で
-// 自動再開に失敗した)。
+// あれば何もしない」ので、放っておくと直したはずのコードが何日も動かないままになる。
 //
 // そこで daemon 自身が毎 tick で実行ファイルの差し替えに気づき、後始末をしてから
 // 新しい版を detach 起動して入れ替わる。監視の切れ目を最小にするため、自分が

@@ -86,10 +86,9 @@ func (f *fixture) runner() Runner {
 		Blocks: func() (map[string]string, error) {
 			return map[string]string{claudeID: sid, shellID: sid, otherID: otherSID}, nil
 		},
-		Limited:     func(sessionID string) string { return f.limited[sessionID] },
-		Hint:        func(screen string) string { return f.hints[screen] },
-		Sleep:       func(d time.Duration) { f.slept = append(f.slept, d) },
-		SubmitDelay: 7 * time.Millisecond,
+		Limited: func(sessionID string) string { return f.limited[sessionID] },
+		Hint:    func(screen string) string { return f.hints[screen] },
+		Sleep:   func(d time.Duration) { f.slept = append(f.slept, d) },
 	}
 }
 
@@ -114,7 +113,7 @@ func TestRunner_Run(t *testing.T) {
 	if f.host.SentTexts[0] != "タスク #3 に着手してください。" {
 		t.Fatalf("sent = %q", f.host.SentTexts)
 	}
-	if len(f.slept) != 1 || f.slept[0] != 7*time.Millisecond {
+	if len(f.slept) != 1 || f.slept[0] != submitDelay {
 		t.Fatalf("slept = %v", f.slept)
 	}
 }

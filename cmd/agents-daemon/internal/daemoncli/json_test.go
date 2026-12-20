@@ -3,7 +3,6 @@ package daemoncli
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -100,26 +99,5 @@ func TestDaemon_json(t *testing.T) {
 
 	if _, err := runJSON(t, "daemon", "--foreground"); err == nil || !strings.Contains(err.Error(), "--json") {
 		t.Errorf("--foreground: error = %v, want --json に対応していない error", err)
-	}
-}
-
-// inspect --file --json は transcript の判定と、画面の通知欄の判定と走査した行を 1 つの JSON で出す。
-// --session が無ければ transcript を引けないので kind は none で、理由が載る。
-func TestInspect_json(t *testing.T) {
-	isolate(t)
-	file := filepath.Join(t.TempDir(), "screen.txt")
-	screen := "────────\n❯ \n────────\n  ⚠ Your usage limit has reset\n      Press enter to continue\n"
-	if err := os.WriteFile(file, []byte(screen), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, err := runJSON(t, "inspect", "--file", file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rep verify.InspectReport
-	decode(t, out, &rep)
-	if rep.Kind != "none" || rep.Hint != "resume-ready" || rep.Source != "file:"+file || len(rep.ScannedLines) == 0 ||
-		!strings.Contains(rep.Transcript.Reason, "session_id") || rep.Wake != nil {
-		t.Errorf("inspect = %s", out)
 	}
 }

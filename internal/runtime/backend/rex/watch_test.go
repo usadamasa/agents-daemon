@@ -444,7 +444,7 @@ func TestWatch_CannotSubscribe(t *testing.T) {
 	}
 }
 
-// Watch を呼ばない Client (doctor、inspect、simulate) は購読しない。
+// Watch を呼ばない Client (doctor、tell) は購読しない。
 func TestWatch_NotStartedWithoutWatch(t *testing.T) {
 	api := ownBlockAPI(t)
 	c := api.client(staticResolver(nil))

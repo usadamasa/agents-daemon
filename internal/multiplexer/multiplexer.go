@@ -1,15 +1,13 @@
 // Package multiplexer は端末多重化ツールの pane 操作を表す interface と型を持つ。
 //
-// 実装は rex (backend/rex) の 1 つだけだが、interface は意図して残している (#73)。daemon / monitor / doctor / verify /
-// simulate / spawn が rex の control API (接続と rex 固有の JSON) に直接依存しないための境界であり、テストが
+// 実装は rex (backend/rex) の 1 つだけだが、interface は意図して残している (#73)。daemon / doctor / tell / spawn が
+// rex の control API (接続と rex 固有の JSON) に直接依存しないための境界であり、テストが
 // multiplexerfake を差し込む口でもある。複数 backend を抽象する目的の層ではない。
 //
 // Client は実装が満たす全部入りで、呼び手は要る method だけを自分の側で interface にして受ける (#301):
-// monitor.Client (読む・送る)、daemon の multiplexerClient (それに列挙・端末の大きさ・到達性)、doctor.Client (到達性・
-// 列挙・端末の大きさ)、verify.PaneClient (pane の情報・読む)、simulate の paneClient (読む・送る・pane の情報)、
-// spawn.Host (session を起こす・pane の情報)。
-// 包み (daemon の dry-run、simulate の所有 pane への限定) は呼び手の interface だけを実装すればよく、
-// 使わない method の素通しを持たない。multiplexerfake.Client は全部を持つので、どの呼び手にも差し込める。
+// daemon の multiplexerClient (列挙・到達性)、doctor.Client (到達性・列挙・端末の大きさ)、tell.Host (pane の情報・
+// 読む・送る)、spawn.Host (session を起こす・pane の情報)。
+// multiplexerfake.Client は全部を持つので、どの呼び手にも差し込める。
 package multiplexer
 
 import (
@@ -25,7 +23,7 @@ type AgentStatus string
 const (
 	// AgentStatusIdle は入力待ちで、かつそのタブが focused UI で一度観測された状態。
 	AgentStatusIdle AgentStatus = "idle"
-	// AgentStatusWorking は作業中。この状態の pane には絶対に割り込まない。
+	// AgentStatusWorking は作業中。
 	AgentStatusWorking AgentStatus = "working"
 	// AgentStatusBlocked は Claude Code が「利用者の操作待ち」と自己申告した状態。permission prompt、
 	// 利用者への質問、認証失敗、その他の dialog が開いている間 (kind の対応は
@@ -33,8 +31,8 @@ const (
 	AgentStatusBlocked AgentStatus = "blocked"
 	// AgentStatusDone は idle と同じ実体だが、focused UI で未観測のままバックグラウンド作業が終わった状態。
 	AgentStatusDone AgentStatus = "done"
-	// AgentStatusError は Claude Code のターンが API error (rate limit を含む) で終わった状態。上限かどうかは transcript で
-	// 決めるので daemon はこの値を判定には使わず、working でないことだけを見る (working の pane には触らない)。
+	// AgentStatusError は Claude Code のターンが API error (rate limit を含む) で終わった状態。上限かどうかは
+	// transcript で決める (detect)。
 	AgentStatusError AgentStatus = "error"
 	// AgentStatusUnknown は agent は存在するが backend が分類できない状態。完了の証明にはならない。
 	AgentStatusUnknown AgentStatus = "unknown"
@@ -57,7 +55,7 @@ type Pane struct {
 	AgentStatus AgentStatus
 	// AgentKind は blocked の種類 (record の kind)。AgentMessage は record の msg (作業中の要約、prompt の内容、
 	// error の理由)。どちらも Claude Code の自己申告で、無ければ空。status / doctor / ログに出し、
-	// AgentKind は monitor が再開送信を見送る判断にも使う。
+	// AgentKind は tell が送信を見送る判断にも使う。
 	AgentKind    string
 	AgentMessage string
 	// SessionID は pane で動いている Claude セッションの ID (CLAUDE_CODE_SESSION_ID)。backend は statusline の記録
@@ -88,7 +86,7 @@ type Location struct {
 }
 
 // RecordLabel は record の自己申告を 1 行にする (`agent_status=blocked kind=permission msg="approve …"`)。
-// kind と msg は空なら出さない。daemon のログ、status、doctor、inspect が同じ形で出す。
+// kind と msg は空なら出さない。doctor と tell が同じ形で出す。
 func RecordLabel(p Pane) string {
 	label := "agent_status=" + string(p.AgentStatus)
 	if p.AgentKind != "" {
@@ -110,7 +108,7 @@ const (
 )
 
 // WaitingOnPrompt は pane が利用者の答えを待つ prompt で止まっているかを返す。
-// この pane へ esc を送ると prompt を断り、Enter を送ると承認する。monitor の再開と tell が送信を見送る判断に使う。
+// この pane へ Enter を送ると prompt を承認する。tell が送信を見送る判断に使う。
 func WaitingOnPrompt(p Pane) bool {
 	if p.AgentStatus != AgentStatusBlocked {
 		return false
@@ -123,7 +121,7 @@ func WaitingOnPrompt(p Pane) bool {
 }
 
 // IsClaudeAgent は pane が Claude Code の agent を持つかを判定する。agent の名前が claude か claude-code に
-// 大文字小文字を無視して一致するときだけ真にする。部分一致にすると、名前に claude を含む別のプログラムへ再開を打つ。
+// 大文字小文字を無視して一致するときだけ真にする。部分一致にすると、名前に claude を含む別のプログラムへ文面を打つ。
 func IsClaudeAgent(p Pane) bool {
 	switch strings.ToLower(p.Agent) {
 	case "claude", "claude-code":
@@ -155,7 +153,7 @@ type PremiseFinding struct {
 
 // PremiseChecker は多重化ツールの CLI に置いている前提 (応答の欄、exit code、flag) を、自分の pane に固定の
 // コマンドを打って点検する口。doctor だけが使い、daemon の判定には関わらない。Client とは別にしてあるのは、
-// 判定の経路 (daemon / monitor) とそのテスト (multiplexerfake) に点検の口を見せないため。実装は rex。
+// daemon の経路とそのテスト (multiplexerfake) に点検の口を見せないため。実装は rex。
 type PremiseChecker interface {
 	// CheckPremises は paneID (自分の pane) と、そこから引いた session を使って点検し、
 	// 1 点検 1 件で返す。点検の失敗は error でなく OK=false の finding にする。
@@ -163,7 +161,7 @@ type PremiseChecker interface {
 }
 
 // Watcher は多重化ツールの出来事を背後で購読し、PaneList を毎回の全列挙から購読の cache へ切り替える口。
-// daemon だけが使う。doctor や inspect のような 1 回きりの呼び手は購読せず、全列挙のまま。Client とは別にしてあるのは、
+// daemon だけが使う。doctor や tell のような 1 回きりの呼び手は購読せず、全列挙のまま。Client とは別にしてあるのは、
 // multiplexerfake と判定の経路に購読を持ち込まないため。実装は rex。
 type Watcher interface {
 	// Watch は購読を始めてすぐ戻る。ctx が終わるまで、切れるたびに張り直す。購読の失敗と張り直しは logf に書く。
@@ -182,7 +180,7 @@ type Client interface {
 	PaneGet(ctx context.Context, paneID string) (Pane, error)
 	// PaneRead は pane の画面テキストを返す。
 	PaneRead(ctx context.Context, paneID string, opts PaneReadOptions) (string, error)
-	// PaneGeometry は pane の端末の大きさと画面を返す。毎 tick ではなく、上限の出来事の記録と doctor だけが呼ぶ。
+	// PaneGeometry は pane の端末の大きさと画面を返す。doctor だけが呼ぶ。
 	PaneGeometry(ctx context.Context, paneID string) (Geometry, error)
 	// SendText は pane へリテラルテキストを送る (Enter は押さない)。
 	SendText(ctx context.Context, paneID, text string) error

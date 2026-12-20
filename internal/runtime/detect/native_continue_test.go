@@ -9,10 +9,8 @@ import (
 // Claude Code 2.1.234 で入った "Continue automatically at usage limit"
 // (`autoContinueAtUsageLimit`, 既定 on) が画面へ出す文言。2.1.239 のバイナリから
 // 採取した。テンプレートは以下の 6 種で、いずれも「Claude Code 自身が解除を待って
-// 続きを流す」状態を表す。daemon はこの間、手を出してはいけない。
-//
-// Escape はネイティブ側の取り消しキーでもある ("esc or type to cancel") ため、
-// 待機明けに daemon が Escape を送ると継続そのものを潰してしまう。
+// 続きを流す」状態を表す。文字を打つとネイティブ側の取り消しになる ("esc or type to cancel")
+// ため、tell はこの間、文面を打たない。
 var nativeArmedBanners = []string{
 	"Usage limit reached · continuing automatically at 5:00pm · esc or type to cancel",
 	"Usage limit reached · continuing automatically shortly · esc or type to cancel",
@@ -22,8 +20,7 @@ var nativeArmedBanners = []string{
 	"Usage limit reached again after you continued · continuing automatically at 5:00pm · the automatic-continue setting no longer ends this wait (esc or /rate-limit-options still can)",
 }
 
-// ネイティブが降りたことを伝える文言。ここから先は daemon だけが頼りなので、
-// stand down してはいけない。
+// ネイティブが降りたことを伝える文言。予約中とは読まない。
 var nativeStoodDownBanners = []string{
 	"Automatic continue cancelled · /rate-limit-options to re-arm",
 	"Automatic continue stopped · the usage limit now resets more than 24 hours out, so this task will not resume on its own (/rate-limit-options to wait anyway)",
@@ -32,7 +29,7 @@ var nativeStoodDownBanners = []string{
 	"Automatic continue stopped after repeated usage-limit hits · this task will not resume on its own (/rate-limit-options to try again)",
 }
 
-func TestClassifyScreen_ネイティブauto_continueがカウントダウン中なら手を出さない(t *testing.T) {
+func TestClassifyScreen_ネイティブauto_continueがカウントダウン中ならnative_armed(t *testing.T) {
 	for i, banner := range nativeArmedBanners {
 		t.Run(fmt.Sprintf("armed-%d", i), func(t *testing.T) {
 			// 上限に当たった元の行はバナーの上に残っている。
@@ -50,7 +47,7 @@ func TestClassifyScreen_ネイティブauto_continueがカウントダウン中�
 	}
 }
 
-func TestClassifyScreen_ネイティブが降りた画面は通常の再開を送る(t *testing.T) {
+func TestClassifyScreen_ネイティブが降りた画面には通知が無い(t *testing.T) {
 	for i, banner := range nativeStoodDownBanners {
 		t.Run(fmt.Sprintf("stood-down-%d", i), func(t *testing.T) {
 			screen := strings.Join([]string{
@@ -68,8 +65,7 @@ func TestClassifyScreen_ネイティブが降りた画面は通常の再開を�
 
 func TestClassifyScreen_解除済みでenter待ちならresume_ready(t *testing.T) {
 	// ネイティブは解除まで待ったが、継続の窓を過ぎたため人間のキー入力を待つ。
-	// ここは daemon の出番だが、送るべきは Enter だけ (プロンプトを打ち込むと
-	// 中断された turn ではなく新しい依頼として走ってしまう)。
+	// プロンプトを打ち込むと、中断された turn ではなく新しい依頼として走ってしまう。
 	for _, line := range []string{
 		"Usage limit has reset · press enter to continue",
 		"Your usage limit has reset · press enter to continue",
@@ -84,8 +80,7 @@ func TestClassifyScreen_解除済みでenter待ちならresume_ready(t *testing.
 
 func TestClassifyScreen_取り消しの通知が同じ画面にあれば予約中扱いしない(t *testing.T) {
 	// 予約中のバナーは画面下部で描き直される要素なので、取り消されても直前の
-	// フレームがスクロールバックに残ることがある。古いバナーを見て手を引き続けると、
-	// ネイティブも動かずこのツールも動かない状態で固まる。
+	// フレームがスクロールバックに残ることがある。
 	for i, standDown := range nativeStoodDownBanners {
 		t.Run(fmt.Sprintf("stood-down-%d", i), func(t *testing.T) {
 			screen := strings.Join([]string{

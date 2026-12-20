@@ -214,7 +214,7 @@ func collect(in input, panes map[string]*daemonstate.PaneStatus) []graph.Card {
 		inProgress[t.SessionID] = inProgress[t.SessionID] || t.Status == "in_progress"
 		a, live := acts[t.SessionID]
 		cards = append(cards, graph.Card{Key: ref.Task(t.SessionID, t.ID), Kind: graph.KindTask, TaskID: t.ID, Description: t.Description, Title: t.Subject, SessionID: t.SessionID,
-			CWD: t.CWD, Live: live, Status: t.Status, Activity: a.act, Detail: a.detail, Summary: a.summaryFor(t.Status)})
+			CWD: t.CWD, Live: live, Status: t.Status, Activity: a.act, Summary: a.summaryFor(t.Status)})
 	}
 	for _, list := range in.Todos {
 		withTasks[list.SessionID] = true
@@ -222,7 +222,7 @@ func collect(in input, panes map[string]*daemonstate.PaneStatus) []graph.Card {
 		for i, todo := range list.Todos {
 			inProgress[list.SessionID] = inProgress[list.SessionID] || todo.Status == "in_progress"
 			cards = append(cards, graph.Card{Key: ref.Todo(list.SessionID, i), Kind: graph.KindTodo, Title: todo.Content, SessionID: list.SessionID,
-				CWD: list.CWD, Live: live, Status: todo.Status, Activity: a.act, Detail: a.detail, Summary: a.summaryFor(todo.Status)})
+				CWD: list.CWD, Live: live, Status: todo.Status, Activity: a.act, Summary: a.summaryFor(todo.Status)})
 		}
 	}
 	withWork := map[string]bool{}
@@ -237,7 +237,7 @@ func collect(in input, panes map[string]*daemonstate.PaneStatus) []graph.Card {
 			summary = a.msg
 		}
 		cards = append(cards, graph.Card{Key: ref.SessionID(w.SessionID), Kind: graph.KindSession, Origin: workOrigin(w), Title: workTitle(w, in.SessionNames[w.SessionID]), Summary: summary,
-			SessionID: w.SessionID, CWD: w.CWD, Live: live, Status: "in_progress", Activity: a.act, Detail: a.detail, StatusOnly: withTasks[w.SessionID]})
+			SessionID: w.SessionID, CWD: w.CWD, Live: live, Status: "in_progress", Activity: a.act, StatusOnly: withTasks[w.SessionID]})
 	}
 	for id, p := range panes {
 		if withTasks[id] || withWork[id] {
@@ -245,7 +245,7 @@ func collect(in input, panes map[string]*daemonstate.PaneStatus) []graph.Card {
 		}
 		a := acts[id]
 		cards = append(cards, graph.Card{Key: ref.SessionID(id), Kind: graph.KindSession, Origin: originPane, Title: sessionName(p, in.SessionNames[id]), Summary: a.msg, SessionID: id,
-			CWD: p.CWD, Live: true, Status: "in_progress", Activity: a.act, Detail: a.detail})
+			CWD: p.CWD, Live: true, Status: "in_progress", Activity: a.act})
 	}
 	return cards
 }

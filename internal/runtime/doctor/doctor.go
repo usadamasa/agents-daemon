@@ -1,7 +1,7 @@
 // Package doctor は `doctor` サブコマンド (daemon が動作するための前提条件の診断) の実装を提供する。
 // 多重化ツールへの到達性、pane の見え方 (session の出どころと transcript の末尾を含む)、rex の前提、
 // 設定、daemon の稼働、peer messaging、解決済みパスを Report に集めてから書く。文字の出力 (write) と `--json` の
-// 出力が同じ判定を見るためで、JSON の形は Report の json tag が決める。他の読むだけの診断 (inspect / status / logs) は
+// 出力が同じ判定を見るためで、JSON の形は Report の json tag が決める。他の読むだけの診断 (status / logs) は
 // verify パッケージ。
 package doctor
 
@@ -23,7 +23,6 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/rexplace"
 	"github.com/usadamasa/agents-daemon/internal/runtime/config"
 	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
-	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
@@ -108,14 +107,14 @@ type PaneReport struct {
 	SessionSource string `json:"session_source,omitempty"`
 	// UnknownReason は record があるのに使えず agent_status が unknown になった理由。
 	UnknownReason string `json:"unknown_reason,omitempty"`
-	// Transcript は daemon が上限の判定に読む transcript の末尾。
+	// Transcript は tell が上限で止まったセッションへ送らないために読む transcript の末尾。
 	Transcript TranscriptReport `json:"transcript"`
 	// Geometry は block の高さと screen (size と modes)。取れなければ GeometryError に理由。
 	Geometry      *multiplexer.Geometry `json:"geometry,omitempty"`
 	GeometryError string                `json:"geometry_error,omitempty"`
 }
 
-// TranscriptReport は transcript の末尾の読み取り。読めなければ Reason に理由 (daemon はこの pane の上限を判定できない)。
+// TranscriptReport は transcript の末尾の読み取り。読めなければ Reason に理由 (tell はこの pane の上限を判定できない)。
 type TranscriptReport struct {
 	Path   string `json:"path,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -123,8 +122,7 @@ type TranscriptReport struct {
 	LastEntry *EntryReport `json:"last_entry,omitempty"`
 }
 
-// EntryReport は transcript の末尾の会話の entry の要約と、その分類 (detect.Kind の String)、daemon の扱い
-// (monitor.Plan の ID。上限か一時エラーのときの、待機に入る / 解除が先で待たない / 古くて待たない)。
+// EntryReport は transcript の末尾の会話の entry の要約と、その分類 (detect.Kind の String)。
 type EntryReport struct {
 	UUID      string    `json:"uuid"`
 	Type      string    `json:"type"`
@@ -133,8 +131,6 @@ type EntryReport struct {
 	Kind      string    `json:"kind"`
 	// ResetsAt は quotaLimits.resetsAt (上限の entry だけ)。
 	ResetsAt *time.Time `json:"resets_at,omitempty"`
-	Plan     string     `json:"plan"`
-	plan     monitor.Plan
 }
 
 // PremisesReport は rex の前提の点検。点検しなかったときは Skipped に理由が入り Findings は空。
@@ -228,7 +224,7 @@ func Collect(ctx context.Context, in Input) (Report, error) {
 		rep.Panes = &PanesReport{Error: err.Error()}
 		return rep, fmt.Errorf("%s の pane 一覧の取得に失敗しました (%s には到達できるのに異常): %w", in.Kind, in.Kind, err)
 	}
-	rep.Panes = collectPanes(ctx, in.Client, panes, in.ClaudeConfigDir, in.Now)
+	rep.Panes = collectPanes(ctx, in.Client, panes, in.ClaudeConfigDir)
 	rep.Premises = collectPremises(ctx, in.Premises, in.Place)
 	rep.Config = collectConfigState(in.Paths)
 	rep.DreamPolicy = collectDreamPolicy(in.DreamPolicy)
@@ -252,7 +248,7 @@ func collectDreamPolicy(check func() ([]string, error)) *DreamPolicyReport {
 
 // collectPanes は pane 一覧のうち Claude agent と判定されたものを写し、daemon と同じ順で session を引き
 // (statusline の記録、無ければ前景の pid で登録簿)、その transcript の末尾を読む。block の高さと screen も添える。
-func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, claudeConfigDir string, now time.Time) *PanesReport {
+func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, claudeConfigDir string) *PanesReport {
 	rep := &PanesReport{Claude: []PaneReport{}, Total: len(panes)}
 	var registry map[int]string
 	var transcripts transcript.Store
@@ -278,7 +274,7 @@ func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, 
 		case registry[pane.PID] != "":
 			p.SessionID, p.SessionSource = registry[pane.PID], SessionFromRegistry
 		}
-		p.Transcript = collectTranscript(transcripts, p.SessionID, now)
+		p.Transcript = collectTranscript(transcripts, p.SessionID)
 		if geom, err := client.PaneGeometry(ctx, pane.PaneID); err != nil {
 			p.GeometryError = err.Error()
 		} else {
@@ -289,9 +285,8 @@ func collectPanes(ctx context.Context, client Client, panes []multiplexer.Pane, 
 	return rep
 }
 
-// collectTranscript は daemon と同じ経路 (transcript.Store.Tail、detect.ClassifyTurn、monitor.Decide) で末尾の entry を読み、
-// daemon がそれをどう扱うかを決める。
-func collectTranscript(store transcript.Store, sessionID string, now time.Time) TranscriptReport {
+// collectTranscript は tell と同じ経路 (transcript.Store.Tail、detect.ClassifyTurn) で末尾の entry を読み、分類する。
+func collectTranscript(store transcript.Store, sessionID string) TranscriptReport {
 	tail := store.Tail(sessionID)
 	rep := TranscriptReport{Path: tail.Path, Reason: tail.Reason}
 	e := tail.Entry
@@ -299,8 +294,7 @@ func collectTranscript(store transcript.Store, sessionID string, now time.Time) 
 		return rep
 	}
 	kind := detect.ClassifyTurn(e)
-	plan := monitor.Decide(kind, e, now)
-	rep.LastEntry = &EntryReport{UUID: e.UUID, Type: e.Type, Timestamp: e.Timestamp, Error: e.Error, Kind: kind.String(), Plan: plan.ID(), plan: plan}
+	rep.LastEntry = &EntryReport{UUID: e.UUID, Type: e.Type, Timestamp: e.Timestamp, Error: e.Error, Kind: kind.String()}
 	if kind.Windowed() {
 		rep.LastEntry.ResetsAt = new(e.Quota.ResetsAt)
 	}
@@ -367,19 +361,10 @@ func configFields(cfg, def config.Config) []ConfigFieldReport {
 	}{
 		{"enabled", cfg.Enabled, def.Enabled},
 		{"pollIntervalSeconds", cfg.PollIntervalSeconds, def.PollIntervalSeconds},
-		{"marginSeconds", cfg.MarginSeconds, def.MarginSeconds},
-		{"maxRetries", cfg.MaxRetries, def.MaxRetries},
-		{"retryMessage", cfg.RetryMessage, def.RetryMessage},
+		{"idleShutdownMinutes", cfg.IdleShutdownMinutes, def.IdleShutdownMinutes},
 		{"readLines", cfg.ReadLines, def.ReadLines},
 		{"detectionTailLines", cfg.DetectionTailLines, def.DetectionTailLines},
-		{"handleTransient", cfg.HandleTransient, def.HandleTransient},
-		{"transientWaitSeconds", cfg.TransientWaitSeconds, def.TransientWaitSeconds},
-		{"transientMaxWaitSeconds", cfg.TransientMaxWaitSeconds, def.TransientMaxWaitSeconds},
-		{"dismissMenu", cfg.DismissMenu, def.DismissMenu},
-		{"menuDismissDelayMs", cfg.MenuDismissDelayMs, def.MenuDismissDelayMs},
 		{"submitDelayMs", cfg.SubmitDelayMs, def.SubmitDelayMs},
-		{"idleShutdownMinutes", cfg.IdleShutdownMinutes, def.IdleShutdownMinutes},
-		{"deferToNativeAutoContinue", cfg.DeferToNativeAutoContinue, def.DeferToNativeAutoContinue},
 	}
 	out := make([]ConfigFieldReport, 0, len(raw))
 	for _, r := range raw {

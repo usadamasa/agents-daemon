@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/deps/graph"
@@ -37,10 +36,9 @@ func links(g graph.Graph) []string {
 	return out
 }
 
-// ノードはタスク 1 つ。state は完了、pane の状態 (上限待ちを先に見る)、未着手、終了したセッションの順に決める。
+// ノードはタスク 1 つ。state は完了、pane の状態、未着手、終了したセッションの順に決める。
 // タスクの無い生きているセッションは 1 ノード、TodoWrite の項目もノードになる。
 func TestGraph_nodeStates(t *testing.T) {
-	until := time.Date(2026, 10, 18, 14, 30, 0, 0, time.Local)
 	b := build(input{
 		PID: 42,
 		Snapshot: snapshot(
@@ -49,7 +47,6 @@ func TestGraph_nodeStates(t *testing.T) {
 			daemonstate.PaneStatus{PaneID: "p3", SessionID: "Q", CWD: "/w/a", AgentStatus: "blocked", AgentKind: "question"},
 			daemonstate.PaneStatus{PaneID: "p4", SessionID: "P", CWD: "/w/a", AgentStatus: "blocked", AgentKind: "permission"},
 			daemonstate.PaneStatus{PaneID: "p5", SessionID: "E", CWD: "/w/a", AgentStatus: "error"},
-			daemonstate.PaneStatus{PaneID: "p6", SessionID: "L", CWD: "/w/a", AgentStatus: "error", MonitorStatus: "waiting", WaitUntil: &until},
 			daemonstate.PaneStatus{PaneID: "p7", SessionID: "S", CWD: "/w/s", AgentStatus: "working", AgentMessage: "調べている"},
 			daemonstate.PaneStatus{PaneID: "p8", SessionID: "T", CWD: "/w/t", AgentStatus: "working"},
 			daemonstate.PaneStatus{PaneID: "p9", SessionID: "U", CWD: "/w/u", AgentStatus: "done"},
@@ -64,7 +61,6 @@ func TestGraph_nodeStates(t *testing.T) {
 			task("Q", "1", "q", "in_progress", "/w/a"),
 			task("P", "1", "p", "in_progress", "/w/a"),
 			task("E", "1", "e", "in_progress", "/w/a"),
-			task("L", "1", "l", "in_progress", "/w/a"),
 			task("N", "1", "n", "in_progress", "/w/a"),
 			task("X", "1", "残った作業", "pending", "/w/x"),
 			task("X", "2", "残った進行中", "in_progress", "/w/x"),
@@ -77,7 +73,7 @@ func TestGraph_nodeStates(t *testing.T) {
 	got := nodes(b.Graph)
 	want := map[string]string{
 		"task:W/1": graph.StateWorking, "task:W/2": graph.StatePending, "task:W/3": graph.StateCompleted,
-		"task:D/1": graph.StateDone, "task:Q/1": graph.StateQuestion, "task:P/1": graph.StatePermission, "task:E/1": graph.StateError, "task:L/1": graph.StateLimit,
+		"task:D/1": graph.StateDone, "task:Q/1": graph.StateQuestion, "task:P/1": graph.StatePermission, "task:E/1": graph.StateError,
 		"task:X/1": graph.StateExited, "task:X/2": graph.StateExited,
 		"sid:S": graph.StateWorking, "sid:U": graph.StateDone,
 		// 状態を分類できないセッション (申告の前、古い record) は working に倒さない。
@@ -95,9 +91,6 @@ func TestGraph_nodeStates(t *testing.T) {
 	w := got["task:W/1"]
 	if w.Kind != graph.KindTask || w.Title != "書く" || !w.Endpoint || w.TaskID != "1" || w.CWD != "/w/a" || w.SessionID != "W" || w.Session != "writer" || !w.Live {
 		t.Errorf("task:W/1 = %+v", w)
-	}
-	if got["task:L/1"].Detail != "14:30" || got["task:Q/1"].Detail != "" {
-		t.Errorf("detail = %q / %q, want 上限の解除時刻だけ", got["task:L/1"].Detail, got["task:Q/1"].Detail)
 	}
 	// タスクの無いセッションは名前の有無によらず sid: で辺の端点にできる。題はセッション名 (無ければ cwd の末尾) で、
 	// Claude Code が申告した今の作業 (msg) は summary に回す (#394)。

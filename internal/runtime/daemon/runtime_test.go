@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,12 +13,8 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer/multiplexerfake"
-	"github.com/usadamasa/agents-daemon/internal/quotaresume"
-	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/limitlog"
-	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
 	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
-	"github.com/usadamasa/agents-daemon/internal/turnfailure"
 )
 
 // newTestRuntime は daemonRuntime の state、ログ、status.json、設定をメモリ上の FS (r.fs) に置いて組み立てる。
@@ -34,38 +29,12 @@ func newTestRuntime(t *testing.T, client multiplexerClient, startedAt time.Time)
 	statusPath := filepath.Join(dir, "status.json")
 	// sidecar file のディレクトリは置き場を指すだけで作らない。
 	// 存在しないディレクトリは「state 無し」として扱われる。
-	r := newDaemonRuntime(client, log, statusPath, sessionstate.NewFS(fsys, dir), func(time.Duration) {}, startedAt)
+	r := newDaemonRuntime(client, log, statusPath, sessionstate.NewFS(fsys, dir), startedAt)
 	r.fs = fsys
 	r.repoKey = func(cwd string) string { return cwd }
-	r.limits = limitlog.NewFS(fsys, dir)
-	r.turnFailures = turnfailure.NewFS(fsys, dir)
-	r.resumeNotices = quotaresume.NewFS(fsys, dir)
-	// Claude Code の設定ディレクトリ (登録簿と transcript) も一時ディレクトリの下に置く。
+	// Claude Code の設定ディレクトリ (登録簿) も一時ディレクトリの下に置く。
 	r.attachClaudeConfigDir(filepath.Join(dir, "claude"))
 	return r, statusPath
-}
-
-// transcript の末尾に置く entry (transcript/testdata と同じ形)。
-const (
-	// transcriptLimited は 5 時間ウィンドウの上限で止まった turn。resetsAt は 2026-10-04T12:30:00Z。
-	transcriptLimited = `{"type":"assistant","uuid":"cae11b0e-b253-403c-8cd6-7cf350809a97","timestamp":"2026-10-04T08:32:13.884Z","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your session limit · resets 9:30pm (Asia/Tokyo)"}]},"quotaLimits":{"status":"rejected","resetsAt":1791117000,"rateLimitType":"five_hour","overageStatus":"rejected"},"error":"rate_limit","isApiErrorMessage":true,"apiErrorStatus":429,"version":"2.1.289"}`
-	// transcriptIdle は普通に終わった turn。
-	transcriptIdle = `{"type":"assistant","uuid":"7a1f0c2e-5d3b-4e8f-9a6c-1b2d3e4f5a6b","timestamp":"2026-10-04T08:20:53.022Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}]},"version":"2.1.289"}`
-)
-
-// transcriptResetsAt は transcriptLimited の resetsAt。
-var transcriptResetsAt = time.Unix(1791117000, 0)
-
-// writeTranscript は sessionID の transcript を Claude Code の置き場に置く。
-func writeTranscript(t *testing.T, r *daemonRuntime, sessionID string, lines ...string) {
-	t.Helper()
-	dir := filepath.Join(r.transcripts.Dir, "-work-project")
-	if err := r.fs.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := statefsmem.WriteFile(r.fs, filepath.Join(dir, sessionID+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // writeSessionRegistry は Claude Code の登録簿 (sessions/<pid>.json) を置く。
@@ -164,18 +133,8 @@ func TestDaemonRuntimeTick_NewPaneGetsFreshState(t *testing.T) {
 	if len(r.panes) != 1 {
 		t.Fatalf("len(r.panes) = %d, want 1", len(r.panes))
 	}
-	entry, ok := r.panes["p1"]
-	if !ok {
+	if _, ok := r.panes["p1"]; !ok {
 		t.Fatal("pane p1 のエントリが作られていない")
-	}
-	if entry.state == nil {
-		t.Fatal("entry.state が nil (フレッシュな状態機械が割り当てられていない)")
-	}
-	if entry.state.Status != monitor.StatusMonitoring || entry.state.Attempts != 0 {
-		t.Errorf("entry.state = %+v, want ゼロ値 (Monitoring, Attempts=0)", entry.state)
-	}
-	if !entry.lastSeenAt.Equal(now) {
-		t.Errorf("entry.lastSeenAt = %v, want %v", entry.lastSeenAt, now)
 	}
 }
 
@@ -228,39 +187,8 @@ func TestDaemonRuntimeTick_NonClaudePaneNeverGetsEntry(t *testing.T) {
 	}
 }
 
-// 上限かどうかは pane ごとに、そのセッションの transcript の末尾で決める。片方の transcript が上限でも、もう片方は巻き込まれない。
-func TestDaemonRuntimeTick_LimitIsDecidedPerSessionTranscript(t *testing.T) {
-	now := time.Date(2026, 10, 4, 9, 0, 0, 0, time.UTC)
-	paneA := claudePaneWithSession("pane-a", "session-a", multiplexer.AgentStatusError)
-	paneB := claudePaneWithSession("pane-b", "session-b", multiplexer.AgentStatusIdle)
-	client := &multiplexerfake.Client{
-		PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) { return []multiplexer.Pane{paneA, paneB}, nil },
-	}
-	r, _ := newTestRuntime(t, client, now)
-	writeTranscript(t, r, "session-a", transcriptIdle, transcriptLimited)
-	writeTranscript(t, r, "session-b", transcriptLimited, transcriptIdle)
-
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
-		t.Fatalf("tick() error = %v", err)
-	}
-
-	a := r.panes["pane-a"].state
-	if a.Status != monitor.StatusWaiting || !a.WaitUntil.Equal(transcriptResetsAt.Add(60*time.Second)) {
-		t.Errorf("pane-a の state = %+v, want transcript の resetsAt + margin まで待機", a)
-	}
-	if got := r.panes["pane-b"].state.Status; got != monitor.StatusMonitoring {
-		t.Errorf("pane-b の state.Status = %v, want Monitoring (最後の turn は普通に終わっている)", got)
-	}
-	// 検知の tick では画面を読まない。
-	for _, call := range client.Calls {
-		if strings.HasPrefix(call, "PaneRead") {
-			t.Errorf("検知の tick で画面を読んだ: %v", client.Calls)
-		}
-	}
-}
-
-// statusline の記録から session_id の引けない pane は、前景の pid で Claude Code の登録簿から補う。
-// 補えなければ検知の対象外で、理由を status.json に書く。
+// statusline の記録から session_id の引けない pane は、前景の pid で Claude Code の登録簿から補い、status.json に書く。
+// 補えなければ空のまま書く。
 func TestDaemonRuntimeTick_SessionIDFromRegistryPID(t *testing.T) {
 	now := time.Date(2026, 10, 4, 9, 0, 0, 0, time.UTC)
 	known := claudePane("pane-a", multiplexer.AgentStatusError)
@@ -272,15 +200,11 @@ func TestDaemonRuntimeTick_SessionIDFromRegistryPID(t *testing.T) {
 	}
 	r, statusPath := newTestRuntime(t, client, now)
 	writeSessionRegistry(t, r, 4242, "session-a")
-	writeTranscript(t, r, "session-a", transcriptLimited)
 
 	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
 	}
 
-	if got := r.panes["pane-a"].state.Status; got != monitor.StatusWaiting {
-		t.Errorf("pane-a の state.Status = %v, want Waiting (登録簿の pid で session を引いて transcript を読む)", got)
-	}
 	snap, err := daemonstate.ReadStatusSnapshot(r.fs, statusPath)
 	if err != nil || snap == nil || len(snap.Panes) != 2 {
 		t.Fatalf("ReadStatusSnapshot() = %+v, %v", snap, err)
@@ -289,55 +213,16 @@ func TestDaemonRuntimeTick_SessionIDFromRegistryPID(t *testing.T) {
 	for _, p := range snap.Panes {
 		byPane[p.PaneID] = p
 	}
-	if got := byPane["pane-a"]; got.SessionID != "session-a" || got.DetectReason != "" {
-		t.Errorf("pane-a の status = %+v, want session_id が補われ理由無し", got)
+	if got := byPane["pane-a"]; got.SessionID != "session-a" {
+		t.Errorf("pane-a の status = %+v, want session_id が補われる", got)
 	}
-	if got := byPane["pane-b"]; got.SessionID != "" || got.LastOutcome != "no-session" || !strings.Contains(got.DetectReason, "session_id") {
-		t.Errorf("pane-b の status = %+v, want no-session と理由", got)
-	}
-	log := readLog(t, r, statusPath)
-	if !strings.Contains(log, "pane pane-b") || !strings.Contains(log, "session_id を引けない") {
-		t.Errorf("判定できない理由がログに無い:\n%s", log)
-	}
-	// 同じ理由が続く間は書き直さない。
-	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now.Add(5*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if n := strings.Count(readLog(t, r, statusPath), "session_id を引けない"); n != 1 {
-		t.Errorf("理由のログが %d 回 (want 1)", n)
+	if got := byPane["pane-b"]; got.SessionID != "" {
+		t.Errorf("pane-b の status = %+v, want session_id は空", got)
 	}
 }
 
-// StopFailure の記録が rate_limit なのに transcript が上限と読めなければ、transcript の形が変わった疑いとしてログに残す。
-func TestDaemonRuntimeTick_LogsMismatchWithTurnFailure(t *testing.T) {
-	now := time.Date(2026, 10, 4, 9, 0, 0, 0, time.UTC)
-	pane := claudePaneWithSession("pane-a", "session-a", multiplexer.AgentStatusError)
-	client := &multiplexerfake.Client{
-		PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) { return []multiplexer.Pane{pane}, nil },
-	}
-	r, statusPath := newTestRuntime(t, client, now)
-	writeTranscript(t, r, "session-a", transcriptIdle)
-	input := `{"session_id": "session-a", "hook_event_name": "StopFailure", "error": "rate_limit"}`
-	if err := r.turnFailures.Ingest([]byte(input), now.Add(-time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-
-	for i := range 2 {
-		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now.Add(time.Duration(i)*5*time.Second)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	log := readLog(t, r, statusPath)
-	if n := strings.Count(log, "transcript の形が変わった疑い"); n != 1 {
-		t.Errorf("食い違いのログが %d 回 (want 1):\n%s", n, log)
-	}
-	if got := r.panes["pane-a"].state.Status; got != monitor.StatusMonitoring {
-		t.Errorf("state.Status = %v, want Monitoring (hook の記録だけでは待機に入らない)", got)
-	}
-}
-
-// record の kind / msg は status.json と、待機に入る行のログに出す。
-func TestDaemonRuntimeTick_RecordInStatusAndLog(t *testing.T) {
+// record の kind / msg は status.json に出す。
+func TestDaemonRuntimeTick_RecordInStatus(t *testing.T) {
 	now := time.Date(2026, 10, 4, 9, 0, 0, 0, time.UTC)
 	pane := claudePaneWithSession("p1", "session-a", multiplexer.AgentStatusBlocked)
 	pane.AgentKind = "permission"
@@ -346,7 +231,6 @@ func TestDaemonRuntimeTick_RecordInStatusAndLog(t *testing.T) {
 		PaneListFunc: func(context.Context) ([]multiplexer.Pane, error) { return []multiplexer.Pane{pane}, nil },
 	}
 	r, statusPath := newTestRuntime(t, client, now)
-	writeTranscript(t, r, "session-a", transcriptLimited)
 
 	if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
 		t.Fatalf("tick() error = %v", err)
@@ -358,10 +242,6 @@ func TestDaemonRuntimeTick_RecordInStatusAndLog(t *testing.T) {
 	}
 	if got := snap.Panes[0]; got.AgentKind != "permission" || got.AgentMessage != pane.AgentMessage {
 		t.Errorf("status.json の record = kind %q, message %q; want permission, %q", got.AgentKind, got.AgentMessage, pane.AgentMessage)
-	}
-	log := readLog(t, r, statusPath)
-	if !strings.Contains(log, "待機に入りました") || !strings.Contains(log, "kind=permission") || !strings.Contains(log, pane.AgentMessage) {
-		t.Errorf("待機のログに record が無い:\n%s", log)
 	}
 }
 

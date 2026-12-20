@@ -1,11 +1,11 @@
 // Package transcript は Claude Code のセッションの transcript (`<configDir>/projects/<project>/<session_id>.jsonl`) の
-// 置き場と、末尾の会話の entry の読み取りを持つ。書くのは Claude Code で、daemon は読むだけ。
+// 置き場と、末尾の会話の entry の読み取りを持つ。書くのは Claude Code で、ここは読むだけ。
 //
 // 読むのは「そのセッションの最後の turn が API error で終わり、まだ次の turn が始まっていないか」を知るためで、
 // 読むのは末尾の 1 entry だけ。transcript の形は Claude Code の内部仕様で、版で変わりうる。読む欄は Entry に
-// 限り、読めなくなったら Tail が理由を返して呼び手 (daemon、doctor) が黙らずに済むようにする。
+// 限り、読めなくなったら Tail が理由を返し、doctor が出す。
 //
-// cc-premise: 2.1.319 limit-screen API error の entry は type=assistant、isApiErrorMessage=true、error (rate_limit など)、quotaLimits (status、rateLimitType、resetsAt epoch 秒)
+// cc-premise: 2.1.319 limit-screen API error の entry は type=assistant、error (rate_limit など)、quotaLimits (rateLimitType、resetsAt epoch 秒)
 package transcript
 
 import (
@@ -32,12 +32,7 @@ type Store struct {
 
 // New は Claude Code の設定ディレクトリ (apppath.ClaudeConfigDir) から置き場を導出する。
 func New(claudeConfigDir string) Store {
-	return NewFS(statefs.OS(), claudeConfigDir)
-}
-
-// NewFS は fsys の上の claudeConfigDir から置き場を導出する。
-func NewFS(fsys statefs.FS, claudeConfigDir string) Store {
-	return Store{FS: fsys, Dir: filepath.Join(claudeConfigDir, "projects")}
+	return Store{FS: statefs.OS(), Dir: filepath.Join(claudeConfigDir, "projects")}
 }
 
 // Entry は transcript の会話の entry (type が user / assistant) のうち読む欄。
@@ -45,12 +40,8 @@ type Entry struct {
 	UUID      string
 	Type      string
 	Timestamp time.Time
-	// Version は entry を書いた Claude Code の版。
-	Version string
 	// Error は API error の種類 (rate_limit、overloaded、server_error など)。API error でなければ空。
-	Error          string
-	IsAPIError     bool
-	APIErrorStatus int
+	Error string
 	// Quota は rate_limit の entry に Claude Code が添える上限の中身。無ければ nil (2.1.233 以前と、
 	// アカウント全体の rate limit や Fable のモデル単位の上限)。
 	Quota *Quota
@@ -60,13 +51,10 @@ type Entry struct {
 
 // Quota は entry の quotaLimits のうち読む欄。
 type Quota struct {
-	// Status は rejected (弾かれた) など。
-	Status string
 	// RateLimitType は five_hour / seven_day / seven_day_opus / seven_day_sonnet / seven_day_overage_included / overage。
 	RateLimitType string
 	// ResetsAt は窓の解除時刻。無ければゼロ値。
-	ResetsAt      time.Time
-	OverageStatus string
+	ResetsAt time.Time
 }
 
 // Tail は Store.Tail の結果。Entry が nil なら Reason に読めなかった理由。
@@ -139,17 +127,12 @@ type rawEntry struct {
 	Type        string `json:"type"`
 	UUID        string `json:"uuid"`
 	Timestamp   string `json:"timestamp"`
-	Version     string `json:"version"`
 	IsMeta      bool   `json:"isMeta"`
 	IsSidechain bool   `json:"isSidechain"`
 	Error       string `json:"error"`
-	IsAPIError  bool   `json:"isApiErrorMessage"`
-	APIStatus   int    `json:"apiErrorStatus"`
 	Quota       *struct {
-		Status        string `json:"status"`
 		RateLimitType string `json:"rateLimitType"`
 		ResetsAt      int64  `json:"resetsAt"`
-		OverageStatus string `json:"overageStatus"`
 	} `json:"quotaLimits"`
 	Message struct {
 		Content json.RawMessage `json:"content"`
@@ -160,7 +143,7 @@ type rawEntry struct {
 // を読む。無ければ ok=false。末尾に改行の無い行は書きかけとして読まない (Claude Code は非同期に書く)。
 //
 // isMeta の user の entry (hook の context、system-reminder) は turn の始まりに本体が足すもので、利用者の再開ではない。
-// これを会話に数えると、上限で止まった後に hook の挿入だけがあった pane を「再開した」と読んで監視へ戻し、二度と拾えない。
+// これを会話に数えると、上限で止まった後に hook の挿入だけがあったセッションを「再開した」と読み、tell が文面を打つ。
 func ReadTail(path string) (Entry, bool, error) {
 	return readTail(statefs.OS(), path)
 }
@@ -220,12 +203,6 @@ func readTail(fsys statefs.FS, path string) (Entry, bool, error) {
 	return Entry{}, false, nil
 }
 
-// Parse は transcript の 1 行を読み、会話の entry なら Entry にする。空行、壊れた行、会話でない行は false。
-// simulate が fixture の 1 行から Entry を作るのに使う。
-func Parse(line []byte) (Entry, bool) {
-	return conversationEntry(line)
-}
-
 // conversationEntry は 1 行を読み、会話の entry なら Entry にする。空行、壊れた行、会話でない行は false。
 func conversationEntry(line []byte) (Entry, bool) {
 	if len(bytes.TrimSpace(line)) == 0 {
@@ -238,16 +215,12 @@ func conversationEntry(line []byte) (Entry, bool) {
 	if (raw.Type != "user" && raw.Type != "assistant") || raw.IsMeta || raw.IsSidechain {
 		return Entry{}, false
 	}
-	e := Entry{
-		UUID: raw.UUID, Type: raw.Type, Version: raw.Version,
-		Error: raw.Error, IsAPIError: raw.IsAPIError, APIErrorStatus: raw.APIStatus,
-		Text: contentText(raw.Message.Content),
-	}
+	e := Entry{UUID: raw.UUID, Type: raw.Type, Error: raw.Error, Text: contentText(raw.Message.Content)}
 	if ts, err := time.Parse(time.RFC3339Nano, raw.Timestamp); err == nil {
 		e.Timestamp = ts
 	}
 	if q := raw.Quota; q != nil {
-		e.Quota = &Quota{Status: q.Status, RateLimitType: q.RateLimitType, OverageStatus: q.OverageStatus}
+		e.Quota = &Quota{RateLimitType: q.RateLimitType}
 		if q.ResetsAt != 0 {
 			e.Quota.ResetsAt = time.Unix(q.ResetsAt, 0)
 		}

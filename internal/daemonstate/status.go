@@ -20,16 +20,10 @@ type PaneStatus struct {
 	CWD         string `json:"cwd"`
 	AgentStatus string `json:"agent_status"`
 	// AgentKind と AgentMessage は Claude Code の自己申告 (record の kind / msg)。無ければ省く。
-	AgentKind     string     `json:"agent_kind,omitempty"`
-	AgentMessage  string     `json:"agent_message,omitempty"`
-	MonitorStatus string     `json:"monitor_status"`
-	WaitUntil     *time.Time `json:"wait_until,omitempty"`
-	Attempts      int        `json:"attempts"`
-	LastOutcome   string     `json:"last_outcome"`
-	// DetectReason は上限を判定できない理由 (session_id が引けない、transcript が読めない)。判定できていれば省く。
-	// doctor がそのまま出す。
-	DetectReason string    `json:"detect_reason,omitempty"`
-	LastTickAt   time.Time `json:"last_tick_at"`
+	AgentKind    string `json:"agent_kind,omitempty"`
+	AgentMessage string `json:"agent_message,omitempty"`
+	// LastTickAt は pane を写した時刻。依存図 (deps) が、写しより後に受けた prompt を見分けるのに使う。
+	LastTickAt time.Time `json:"last_tick_at"`
 	// Rex は pane の居る rex の session と window。引けていなければ省く。依存図 (deps) がノードに写す。
 	Rex *protocol.RexPlacement `json:"rex,omitempty"`
 }

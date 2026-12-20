@@ -217,11 +217,11 @@ test("rex の session の枠は session ごとの色で描き、中の window �
   for (const f of document.querySelectorAll("#graph .frame.h3")) assert.equal(toneOf(f), work, f.getAttribute("aria-label"));
   // 置き場の分からない枠は色を持たない。
   assert.equal(toneOf(q('#graph .group[aria-label="Rex placement unknown"]')), undefined);
-  // 色ごとに線と塗りと見出しの色を決める。状態の色 (緑、橙、紫、赤、青) は使わない。
+  // 色ごとに線と塗りと見出しの色を決める。状態の色 (緑、橙、赤、青) は使わない。
   for (let i = 0; i < 4; i++) {
     const rule = css.match(new RegExp(`^:is\\(\\.frame, \\.group\\)\\.tone-${i} \\{([^}]*)\\}`, "m"))?.[1] ?? "";
     assert.match(rule, /--frame: var\(--[a-z]+\)/, `tone-${i}`);
-    assert.doesNotMatch(rule, /--(green|orange|purple|red|blue)\b/, `tone-${i}`);
+    assert.doesNotMatch(rule, /--(green|orange|red|blue)\b/, `tone-${i}`);
   }
   await loadDeps(JSON.stringify(withoutLinks()));
   try {
@@ -1162,7 +1162,7 @@ test("作業のノード: 題そのものを押すとその場で直せ、自動
   assert.doesNotMatch(q('.node[data-key="sid:zeta"] small').textContent, /題/);
   q('.node[data-key="sid:zeta"]').click();
   const pop = q("#pop");
-  // 自動で付けた題の chip は出どころの説明で、状態の色 (ok / warn / limit / err) を使わない。
+  // 自動で付けた題の chip は出どころの説明で、状態の色 (ok / warn / err) を使わない。
   assert.equal(pop.querySelector(".chips .chip.guess").textContent, "Auto-titled");
   assert.equal(pop.querySelectorAll(".chips .chip.warn").length, 0);
   // 動詞のバーに「題を直す」は無く、題 (対象) そのものが入口。

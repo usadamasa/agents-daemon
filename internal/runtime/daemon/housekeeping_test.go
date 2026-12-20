@@ -15,14 +15,11 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer/multiplexerfake"
 	"github.com/usadamasa/agents-daemon/internal/parking"
-	"github.com/usadamasa/agents-daemon/internal/quotaresume"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
-	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/limitlog"
 	"github.com/usadamasa/agents-daemon/internal/sessionstate"
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 	"github.com/usadamasa/agents-daemon/internal/tasklog"
-	"github.com/usadamasa/agents-daemon/internal/turnfailure"
 	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
 
@@ -283,13 +280,13 @@ func TestHousekeep(t *testing.T) {
 		contextDir := store.Context.Dir
 		touchAged(t, fsys, applog.RotatedPath(logPath, "2026-08-01"), 20*24*time.Hour, now)
 		touchAged(t, fsys, applog.RotatedPath(logPath, "2026-08-27"), 24*time.Hour, now)
-		// context の保持期間は 7 日 (上限待ちを跨いで block と session の対応を残す)。
+		// context の保持期間は 7 日 (終了したセッションの名前を、作業とタスクの記録が残る間は引けるようにする)。
 		touchAged(t, fsys, filepath.Join(contextDir, "old-session.json"), 8*24*time.Hour, now)
 		touchAged(t, fsys, filepath.Join(contextDir, "fresh-session.json"), 30*time.Hour, now)
 
 		log := applog.NewLoggerFS(fsys, logPath, func() time.Time { return now })
 		t.Cleanup(func() { _ = log.Close() })
-		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(t.TempDir(), "status.json"), store, func(time.Duration) {}, now)
+		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(t.TempDir(), "status.json"), store, now)
 		r.fs = fsys
 
 		// タスクの記録は 1 週間更新されなければ消える (保持期間の細部は tasklog のテスト)。
@@ -310,22 +307,10 @@ func TestHousekeep(t *testing.T) {
 		eventsFresh := applog.RotatedPath(r.eventLog, "2026-08-27")
 		touchAged(t, fsys, eventsOld, 20*24*time.Hour, now)
 		touchAged(t, fsys, eventsFresh, 24*time.Hour, now)
-		// 上限の出来事の記録は 30 日で消す (daemon/limitlog のテスト)。
-		r.limits = limitlog.NewFS(fsys, dir)
-		limitFile := filepath.Join(r.limits.Dir, "2026-07-01.jsonl")
-		touchAged(t, fsys, limitFile, 31*24*time.Hour, now)
 		// セッション台帳は 1 週間見えなければ消える (ledger のテスト)。
 		r.sessions = ledger.NewFS(fsys, dir)
 		sessionFile := filepath.Join(r.sessions.Dir, "s-old.json")
 		touchAged(t, fsys, sessionFile, 8*24*time.Hour, now)
-		// turn の失敗の記録は 24 時間で消す (turnfailure のテスト)。
-		r.turnFailures = turnfailure.NewFS(fsys, dir)
-		turnFailureFile := filepath.Join(r.turnFailures.Dir, "s-old.json")
-		touchAged(t, fsys, turnFailureFile, 25*time.Hour, now)
-		// quota_auto_resume の通知の記録は 24 時間で消す (quotaresume のテスト)。
-		r.resumeNotices = quotaresume.NewFS(fsys, dir)
-		resumeNoticeFile := filepath.Join(r.resumeNotices.Dir, "s-old.json")
-		touchAged(t, fsys, resumeNoticeFile, 25*time.Hour, now)
 		// 外部の参照の状態の写しは 1 週間引き直さなければ消える (refstate のテスト)。
 		r.refs = refstate.NewFS(fsys, dir)
 		refFile := filepath.Join(r.refs.Dir, "r-old.json")
@@ -349,19 +334,8 @@ func TestHousekeep(t *testing.T) {
 			t.Errorf("8 日前の外部の参照の写しは消えるべき (err=%v)", err)
 		}
 
-		if _, err := r.fs.Stat(turnFailureFile); !os.IsNotExist(err) {
-			t.Errorf("25 時間前の turn の失敗の記録は消えるべき (err=%v)", err)
-		}
-		if _, err := r.fs.Stat(resumeNoticeFile); !os.IsNotExist(err) {
-			t.Errorf("25 時間前の quota_auto_resume の通知の記録は消えるべき (err=%v)", err)
-		}
-
 		if _, err := r.fs.Stat(sessionFile); !os.IsNotExist(err) {
 			t.Errorf("8 日前のセッション台帳は消えるべき (err=%v)", err)
-		}
-
-		if _, err := r.fs.Stat(limitFile); !os.IsNotExist(err) {
-			t.Errorf("31 日前の上限の出来事の記録は消えるべき (err=%v)", err)
 		}
 
 		if _, err := r.fs.Stat(eventsOld); !os.IsNotExist(err) {
@@ -402,7 +376,7 @@ func TestHousekeep(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ログが読めない: %v", err)
 		}
-		if !strings.Contains(string(data), "rotated ログ 2 件") || !strings.Contains(string(data), "context state 1 件") || !strings.Contains(string(data), "タスクの記録 1 件") || !strings.Contains(string(data), "パーキング 1 件") || !strings.Contains(string(data), "辺 1 件") || !strings.Contains(string(data), "上限の出来事 1 件") || !strings.Contains(string(data), "セッション台帳 1 件") || !strings.Contains(string(data), "外部の参照 1 件") || !strings.Contains(string(data), "作業の記録 1 件") {
+		if !strings.Contains(string(data), "rotated ログ 2 件") || !strings.Contains(string(data), "context state 1 件") || !strings.Contains(string(data), "タスクの記録 1 件") || !strings.Contains(string(data), "パーキング 1 件") || !strings.Contains(string(data), "辺 1 件") || !strings.Contains(string(data), "セッション台帳 1 件") || !strings.Contains(string(data), "外部の参照 1 件") || !strings.Contains(string(data), "作業の記録 1 件") {
 			t.Errorf("削除件数のログが無い: %q", data)
 		}
 	})
@@ -412,7 +386,7 @@ func TestHousekeep(t *testing.T) {
 		logPath := filepath.Join("/state", "logs", "daemon.log")
 		log := applog.NewLoggerFS(fsys, logPath, func() time.Time { return now })
 		t.Cleanup(func() { _ = log.Close() })
-		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(t.TempDir(), "status.json"), sessionstate.Store{}, func(time.Duration) {}, now)
+		r := newDaemonRuntime(&multiplexerfake.Client{}, log, filepath.Join(t.TempDir(), "status.json"), sessionstate.Store{}, now)
 		r.fs = fsys
 
 		if _, _, err := r.tick(context.Background(), missingConfigPath(t), now); err != nil {
@@ -428,7 +402,7 @@ func TestHousekeep(t *testing.T) {
 	t.Run("housekeepDue は間隔が空くまで false を返す", func(t *testing.T) {
 		log := applog.NewLogger(filepath.Join(t.TempDir(), "daemon.log"), func() time.Time { return now })
 		t.Cleanup(func() { _ = log.Close() })
-		r := newDaemonRuntime(&multiplexerfake.Client{}, log, "", sessionstate.Store{}, func(time.Duration) {}, now)
+		r := newDaemonRuntime(&multiplexerfake.Client{}, log, "", sessionstate.Store{}, now)
 
 		if !r.housekeepDue(now) {
 			t.Error("初回は true のはず")

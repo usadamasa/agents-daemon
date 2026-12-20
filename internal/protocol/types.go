@@ -478,8 +478,6 @@ type GraphNode struct {
 	PrStages []string `json:"pr_stages,omitempty"`
 	// セッションの今の作業。生きていれば Claude Code が申告したもの (OSC 7501 の msg)、終了していれば最後のターンの応答の 1 行目 (作業の記録)。kind session のノードと、進行中のタスクと TodoWrite の項目のノードに付く。
 	Summary string `json:"summary,omitempty"`
-	// 状態の補足 (上限の解除時刻)。
-	Detail string `json:"detail,omitempty"`
 	// key をそのまま edge add の端点に書けるか (TodoWrite の項目は書けない)。
 	Endpoint bool   `json:"endpoint"`
 	CWD      string `json:"cwd,omitempty"`
@@ -513,7 +511,7 @@ type GraphNode struct {
 	BlockedBy []string `json:"blocked_by"`
 	// 待ちが輪になっていて、たどると自分へ戻ってくるか。
 	Deadlock bool `json:"deadlock"`
-	// セッション自身が止まっているか (question、permission、limit、error)。
+	// セッション自身が止まっているか (question、permission、error)。
 	Halted bool `json:"halted"`
 	// 止まっているノードか (halted か、完了していない待ちの輪)。mod は状態の語から決めない。
 	Stuck bool `json:"stuck"`

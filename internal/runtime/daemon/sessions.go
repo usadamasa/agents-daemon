@@ -8,13 +8,11 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
 	"github.com/usadamasa/agents-daemon/internal/runtime/daemon/refpoll"
-	"github.com/usadamasa/agents-daemon/internal/transcript"
 )
 
-// attachClaudeConfigDir は Claude Code の設定ディレクトリから読むもの (セッションの登録簿、transcript) を配線する。
+// attachClaudeConfigDir は Claude Code の設定ディレクトリから読むセッションの登録簿を配線する。
 func (r *daemonRuntime) attachClaudeConfigDir(dir string) {
 	r.claudeSessions = claudesessions.NewFS(r.fs, dir)
-	r.transcripts = transcript.NewFS(r.fs, dir)
 }
 
 // observeSessions は tick で見えたセッションを、pane が見えている間進める記録 (台帳、作業の記録、未完了のタスク、辺) へ反映する。
@@ -23,9 +21,9 @@ func (r *daemonRuntime) observeSessions(panes []daemonstate.PaneStatus, now time
 	r.touchLive(panes, now)
 }
 
-// touchLive は tick で見えたセッションの作業の記録と未完了のタスク、辺、block と session の対応 (context)、turn の失敗の
-// 記録の mtime を進め、見えたセッションを liveSessions と livePlaces に控える。開いたまま何も打たない (statusline も
-// 描画されない) セッションと、上限の解除を何日も待つセッションの記録を保持期間で消さないため。進められなくても tick は止めない。
+// touchLive は tick で見えたセッションの作業の記録と未完了のタスク、辺、block と session の対応 (context) の mtime を
+// 進め、見えたセッションを liveSessions と livePlaces に控える。開いたまま何も打たない (statusline も描画されない)
+// セッションの記録を保持期間で消さないため。進められなくても tick は止めない。
 func (r *daemonRuntime) touchLive(panes []daemonstate.PaneStatus, now time.Time) {
 	ids := make([]string, 0, len(panes))
 	places := make([]refpoll.Session, 0, len(panes))
@@ -37,7 +35,7 @@ func (r *daemonRuntime) touchLive(panes []daemonstate.PaneStatus, now time.Time)
 	}
 	r.liveSessions, r.livePlaces = ids, places
 	if err := errors.Join(r.works.Touch(ids, now), r.tasks.Touch(ids, now), r.edges.TouchSessions(ids, now),
-		r.store.Context.Touch(ids, now), r.turnFailures.Touch(ids, now)); err != nil {
+		r.store.Context.Touch(ids, now)); err != nil {
 		r.log.Logf("生きているセッションの記録の mtime を進められません: %v", err)
 	}
 }

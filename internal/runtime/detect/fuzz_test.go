@@ -48,9 +48,9 @@ func FuzzClassifyTurn(f *testing.F) {
 	f.Add("user", "", "", int64(0), "続けて")
 	f.Add("assistant", "rate_limit", "five_hour", int64(0), "You've hit your session limit · resets 7:50pm (Asia/Tokyo)")
 	f.Fuzz(func(t *testing.T, typ, errKind, rateLimitType string, resetsAt int64, text string) {
-		e := &transcript.Entry{Type: typ, Error: errKind, IsAPIError: errKind != "", Text: text}
+		e := &transcript.Entry{Type: typ, Error: errKind, Text: text}
 		if rateLimitType != "" || resetsAt != 0 {
-			e.Quota = &transcript.Quota{Status: "rejected", RateLimitType: rateLimitType}
+			e.Quota = &transcript.Quota{RateLimitType: rateLimitType}
 			if resetsAt != 0 {
 				e.Quota.ResetsAt = transcriptUnix(resetsAt)
 			}
@@ -65,10 +65,10 @@ func FuzzClassifyTurn(f *testing.F) {
 		if errKind == "" && kind != KindNone {
 			t.Fatalf("error の無い entry を %v にした", kind)
 		}
-		if kind.Limited() && e.Error != "rate_limit" && e.Error != "overloaded" && e.Error != "server_error" {
-			t.Fatalf("error %q で待機に入る %v にした", e.Error, kind)
+		if kind != KindNone && e.Error != "rate_limit" && e.Error != "overloaded" && e.Error != "server_error" {
+			t.Fatalf("error %q を %v にした", e.Error, kind)
 		}
-		// 解除を待つ種類は解除時刻を持つ (monitor は Quota.ResetsAt を nil の確認なしで読む)。
+		// ウィンドウの種類は解除時刻を持つ (doctor は Quota.ResetsAt を nil の確認なしで読む)。
 		if kind.Windowed() && (e.Quota == nil || e.Quota.ResetsAt.IsZero()) {
 			t.Fatalf("解除時刻の無い entry (quota=%+v) を %v にした", e.Quota, kind)
 		}

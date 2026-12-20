@@ -20,13 +20,13 @@ var resetsAt = time.Unix(1791111000, 0)
 
 func rateLimited(rateLimitType, text string) *transcript.Entry {
 	return &transcript.Entry{
-		Type: "assistant", Error: "rate_limit", IsAPIError: true, APIErrorStatus: 429, Text: text,
-		Quota: &transcript.Quota{Status: "rejected", RateLimitType: rateLimitType, ResetsAt: resetsAt, OverageStatus: "rejected"},
+		Type: "assistant", Error: "rate_limit", Text: text,
+		Quota: &transcript.Quota{RateLimitType: rateLimitType, ResetsAt: resetsAt},
 	}
 }
 
 func apiError(kind, text string) *transcript.Entry {
-	return &transcript.Entry{Type: "assistant", Error: kind, IsAPIError: true, Text: text}
+	return &transcript.Entry{Type: "assistant", Error: kind, Text: text}
 }
 
 func TestClassifyTurn(t *testing.T) {
@@ -44,20 +44,20 @@ func TestClassifyTurn(t *testing.T) {
 		{"seven_day", rateLimited("seven_day", weeklyLimitText), KindWeeklyLimit},
 		{"seven_day_opus", rateLimited("seven_day_opus", weeklyLimitText), KindWeeklyLimit},
 		{"seven_day_overage_included", rateLimited("seven_day_overage_included", weeklyLimitText), KindWeeklyLimit},
-		{"知らない rateLimitType でも resetsAt があれば limit として待つ", rateLimited("something_new", sessionLimitText), KindLimit},
+		{"知らない rateLimitType でも resetsAt があれば limit", rateLimited("something_new", sessionLimitText), KindLimit},
 		// quotaLimits の無い rate_limit は本文で分ける。
 		{"アカウント全体の rate limit (429 の Request rejected) は transient", apiError("rate_limit", requestRejected429), KindTransient},
 		{"Fable のモデル単位の上限は hard cap", apiError("rate_limit", fableLimitText), KindSpendLimit},
 		{"spend limit は hard cap", apiError("rate_limit", "You've hit your monthly spend limit · Your session limit resets 5:00pm"), KindSpendLimit},
 		{"usage credit limit は hard cap", apiError("rate_limit", "You've hit your usage credit limit · Your session limit resets 5:00pm"), KindSpendLimit},
 		{"quotaLimits も無く本文が上限の文 (2.1.233 以前の形) は追わない", apiError("rate_limit", "You've hit your session limit · resets 5:50pm (Asia/Tokyo)"), KindNone},
-		{"resetsAt の無い quotaLimits は無いものとして本文で分ける", &transcript.Entry{Type: "assistant", Error: "rate_limit", IsAPIError: true, Text: requestRejected429, Quota: &transcript.Quota{Status: "rejected"}}, KindTransient},
+		{"resetsAt の無い quotaLimits は無いものとして本文で分ける", &transcript.Entry{Type: "assistant", Error: "rate_limit", Text: requestRejected429, Quota: &transcript.Quota{}}, KindTransient},
 		// rate_limit 以外の error。
 		{"server_error は transient", apiError("server_error", sleepServerError), KindTransient},
 		{"overloaded は transient", apiError("overloaded", "API Error: 529 Overloaded"), KindTransient},
-		{"invalid_request は daemon が送って直らない", apiError("invalid_request", "API Error: 400 due to tool use concurrency issues."), KindNone},
-		{"billing_error は daemon が送って直らない", apiError("billing_error", "API Error: 402 credit balance is too low"), KindNone},
-		{"unknown は daemon が送って直らない", apiError("unknown", "API Error: Request was aborted."), KindNone},
+		{"invalid_request は上限ではない", apiError("invalid_request", "API Error: 400 due to tool use concurrency issues."), KindNone},
+		{"billing_error は上限ではない", apiError("billing_error", "API Error: 402 credit balance is too low"), KindNone},
+		{"unknown は上限ではない", apiError("unknown", "API Error: Request was aborted."), KindNone},
 		{"user の entry に error が付いていても見ない", &transcript.Entry{Type: "user", Error: "rate_limit"}, KindNone},
 	}
 	for _, tt := range tests {
@@ -69,15 +69,7 @@ func TestClassifyTurn(t *testing.T) {
 	}
 }
 
-func TestKind_Limited(t *testing.T) {
-	for k, want := range map[Kind]bool{KindNone: false, KindLimit: true, KindWeeklyLimit: true, KindTransient: true, KindSpendLimit: false} {
-		if got := k.Limited(); got != want {
-			t.Errorf("%v.Limited() = %v, want %v", k, got, want)
-		}
-	}
-}
-
-// Windowed はウィンドウの解除時刻 (quotaLimits.resetsAt) を持ち、その解除を待つ種類。
+// Windowed はウィンドウの解除時刻 (quotaLimits.resetsAt) を持つ種類。
 func TestKind_Windowed(t *testing.T) {
 	for k, want := range map[Kind]bool{KindNone: false, KindLimit: true, KindWeeklyLimit: true, KindTransient: false, KindSpendLimit: false} {
 		if got := k.Windowed(); got != want {

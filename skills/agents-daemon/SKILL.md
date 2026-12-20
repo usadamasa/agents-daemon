@@ -2,8 +2,8 @@
 name: agents-daemon
 description: >-
   agents-daemon plugin (Claude Code のセッションのそばに常駐し、セッションの中からはできないことを背後で担う
-  デーモン) の運用と切り分けに使う。利用上限からの自動再開が期待どおり動かない、daemon やバイナリが動いていない
-  疑いがある、コマンドや設定キーを確かめたい、plugin の更新後に daemon を入れ替えたい、といったときに引く。
+  デーモン) の運用と切り分けに使う。daemon やバイナリが動いていない疑いがある、コマンドや設定キーを確かめたい、
+  plugin の更新後に daemon を入れ替えたい、といったときに引く。
 ---
 
 # agents-daemon
@@ -18,11 +18,11 @@ plugin root の `README.md` の「役割」が持つ。コマンド、設定キ�
 
 | 症状 | 見るところ |
 | ---- | ---- |
-| 上限が解除されても再開しない | `logs` の「待機に入りました」と起床時刻の行。operations.md の「既知の制約」(statusline の未配線、ネイティブ auto-continue への譲り、spend limit) |
-| 関係ない pane にプロンプトが打ち込まれた | すぐ `stop` し、`logs` の該当行と画面を添えて issue にする |
+| 上限が解除されても再開しない | daemon の役目ではない。Claude Code 本体の auto-continue の挙動 |
+| 関係ない pane にプロンプトが打ち込まれた | `logs --events` の `tell` の行と画面を添えて issue にする |
 | `doctor` の pane 一覧が全部 `agent_status=unknown` (rex を上げた直後) | `doctor` の「rex の前提」の `⚠`。rex の版への追従が要るので issue にする |
 | daemon が起きない・バイナリがビルドされない | `$STATE/logs/build.log`。operations.md の「build の失敗から建て直す」と「既知の制約」(go が PATH に無い、rex の外) |
-| plugin を更新したのに古い daemon が動いている | operations.md の「plugin の更新後に daemon を入れ替える」 |
+| plugin を更新したのに古い daemon が動いている、更新の後から hook が `unknown command` で失敗する | operations.md の「plugin の更新後に daemon を入れ替える」 |
 | 送信が block に届かない | operations.md の「既知の制約」(block 内 tmux) |
 | `doctor` の pane 一覧が `session_id=(なし)` になる | statusline の配線 (`agents-daemon:setup` skill の [statusline.md](../setup/references/statusline.md)) |
 | rex のセッションなのに daemon が起きない | `doctor` の daemon の節。rex の block の外の起動では起こさない (確かめ方は `agents-daemon:setup` skill の 2 段目) |

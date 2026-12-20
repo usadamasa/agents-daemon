@@ -13,8 +13,8 @@
 // session。peer-sessions skill の「足し先の既定は起こす側の session のタブ」をここで決める (#636)。指した session に
 // 足せなければ、ほかへ倒さず error にする (控えた ID が古いことを黙って隠さない)。
 //
-// session を起こす口 (Host) は multiplexer.Client に足さず、ここに閉じる。Client は daemon / monitor / doctor / verify が
-// pane を見て送るための全部入りで、session の作成はこのコマンドだけが使う (simulate の simulateHost と同じ考え)。
+// session を起こす口 (Host) は multiplexer.Client に足さず、ここに閉じる。Client は daemon / doctor / tell が
+// pane を見て送るための全部入りで、session の作成はこのコマンドだけが使う。
 //
 // # 起こし方ごとの挙動
 //

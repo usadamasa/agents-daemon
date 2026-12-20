@@ -149,7 +149,7 @@ function stateLabel(n) {
   // 題を引いた issue / PR は題が番号を含まないので、番号と repo を状態に添える。
   if (n.ref_label && n.ref_label !== n.title) return `${label} · ${n.ref_label}`;
   if (n.ref_kind) return `${label} · ${REF_KIND_LABEL[n.ref_kind] ?? n.ref_kind}`;
-  return n.detail ? `${label}、${n.detail}` : label;
+  return label;
 }
 
 // ---- 読み込み ----
@@ -603,7 +603,7 @@ function handedRow(h) {
 
 // ---- 単体ビュー (ポップアップ) ----
 
-// chip は枠だけのラベル。tone は色の鍵 (ok / warn / limit / err / merge / guess) で、無ければ灰の枠。
+// chip は枠だけのラベル。tone は色の鍵 (ok / warn / err / merge / guess) で、無ければ灰の枠。
 function chip(text, tone) {
   const c = document.createElement("span");
   c.className = tone ? `chip ${tone}` : "chip";

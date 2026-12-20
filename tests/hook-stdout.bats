@@ -2,7 +2,7 @@
 # stdin をバイナリへ渡すだけの hook (ingest-*.sh、dream-harvest.sh) が、どの状態でも自分では stdout に何も出さないことを検証する。
 #
 # SessionStart と UserPromptSubmit の hook の stdout は会話の context に入る。バイナリが stdout に出さないことは
-# バイナリ側のテスト (cmd/agents-daemon の fuzz) が確かめるので、ここではバイナリを stdout に何も出さない代役にし、
+# バイナリ側のテスト (depscli の fuzz) が確かめるので、ここではバイナリを stdout に何も出さない代役にし、
 # hook 自身の分岐とログが stdout を汚さないことだけを見る。
 
 bats_require_minimum_version 1.5.0
@@ -19,7 +19,7 @@ teardown() {
 
 # バイナリ、stamp、stdin の組のどれでも、hook は exit 0 で戻り、stdout は空。
 @test "ingest と dream-harvest の hook は、バイナリと stamp と stdin のどの組でも stdout に何も出さず exit 0" {
-  local -a hooks=(ingest-work ingest-task ingest-turn-failure ingest-quota-resume dream-harvest)
+  local -a hooks=(ingest-work ingest-task dream-harvest)
   local -a stamps=(none old current newer garbage empty)
   local -a inputs=('' 'not json' '{' '{"hook_event_name":"UserPromptSubmit","session_id":"s","prompt":"x"}' '[1,2]' $'\x01\x02')
   local seed hook has_bin st input state

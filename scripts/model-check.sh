@@ -145,12 +145,6 @@ run models/daemonlife DaemonLife DaemonLifeFixedReuseInGap.cfg violated
 run models/daemonlife DaemonLife DaemonLifeFixedNoReplaceHandOver.cfg violated
 # 同じく、--ensure の lock の受け渡しを外す (StopMeansStopped の反例)。
 run models/daemonlife DaemonLife DaemonLifeFixedNoEnsureHandOver.cfg violated
-# 送った回数を pane の状態に持つと、pane が 1 tick 一覧から欠けたときに回数が消え、同じ上限の entry へ再開をもう 1 巡送る (SendsBounded の反例)。
-run models/resumesend ResumeSend ResumeSendDropped.cfg violated
-# 一覧から欠けなければ MaxRetries 回で止まる。
-run models/resumesend ResumeSend ResumeSendNoDrop.cfg holds
-# 送った回数を session と上限の entry ごとに pane の状態と別に持つ。
-run models/resumesend ResumeSend ResumeSendKept.cfg holds
 # 日付のファイルを lock 無しで読んで書き直すと、並行の harvest の record を落とす (NoLostRecord の反例)。
 run models/harvest Harvest HarvestRace.cfg violated
 # 落とした record は --incremental の LastRunTS より前なので、次の harvest も拾わない (FinalComplete の反例)。

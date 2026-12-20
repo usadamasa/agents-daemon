@@ -28,8 +28,8 @@ const (
 	KindRef = "ref"
 )
 
-// ノードの状態。語は OSC 7501 の state / kind と Task 系ツールの status に合わせる (#134)。working から unknown の
-// 7 つ (pending、completed、exited を除く) はセッションの活動 (Card.Activity) の語も兼ねる。pane から活動を導くのは
+// ノードの状態。語は OSC 7501 の state / kind と Task 系ツールの status に合わせる (#134)。working、done、question、
+// permission、error、unknown はセッションの活動 (Card.Activity) の語も兼ねる。pane から活動を導くのは
 // deps パッケージの activity。
 const (
 	StateWorking    = "working"
@@ -37,7 +37,6 @@ const (
 	StateQuestion   = "question"
 	StatePermission = "permission"
 	StateError      = "error"
-	StateLimit      = "limit" // daemon が上限の解除を待っている (OSC 7501 には無い)
 	StatePending    = "pending"
 	StateCompleted  = "completed"
 	StateExited     = "exited" // セッションが終了していて、未完了のまま残った
@@ -62,9 +61,9 @@ const (
 	LinkEdge = "edge" // 渡す側が `agents-daemon edge add` で書いた辺 (edge)
 )
 
-// halted は自分では進まないノードの状態。セッション自身が人の手か時間を待っている・失敗した、または待っていた
+// halted は自分では進まないノードの状態。セッション自身が人の手を待っている・失敗した、または待っていた
 // 外部の参照が取りやめになった。
-var halted = map[string]bool{StateQuestion: true, StatePermission: true, StateLimit: true, StateError: true, StateDropped: true}
+var halted = map[string]bool{StateQuestion: true, StatePermission: true, StateError: true, StateDropped: true}
 
 // DAG の形は protocol の schema が持つ。組み方の規則はここが持つ:
 //   - ノードはタスク 1 つで、同じセッションの blockedBy と edge list の辺を 1 つにする
@@ -103,10 +102,9 @@ type Card struct {
 	Live    bool
 	// Status はタスクの status (タスクの無いセッションは in_progress)。
 	Status string
-	// Activity はセッションの活動 (StateWorking、StateDone、StateQuestion、StatePermission、StateError、StateLimit、
-	// StateUnknown のどれか)。生きていなければ空。Detail はその補足 (上限の解除時刻)。
+	// Activity はセッションの活動 (StateWorking、StateDone、StateQuestion、StatePermission、StateError、StateUnknown の
+	// どれか)。生きていなければ空。
 	Activity string
-	Detail   string
 	// StatusOnly はタスクのあるセッションの活動の置き場のノード。辺の sid: の端点はタスクのノードへ解く。
 	StatusOnly bool
 }
@@ -163,9 +161,6 @@ func (g *builder) addCard(c Card) {
 	n := &Node{Key: c.Key, Kind: c.Kind, Title: c.Title, Origin: c.Origin, Summary: c.Summary, Endpoint: c.Kind != KindTodo, CWD: c.CWD, TaskID: c.TaskID, Description: c.Description, SessionID: c.SessionID,
 		Session: c.Session, SessionName: g.in.PeerNames[c.SessionID], Live: c.Live, Memos: []MemoRef{}}
 	n.State = nodeState(c.Status, c.Live, c.Activity)
-	if n.State == StateLimit {
-		n.Detail = c.Detail
-	}
 	g.nodes[n.Key] = n
 	if c.StatusOnly {
 		g.statusOnly[n.Key] = true
@@ -192,7 +187,7 @@ func nodeState(progress string, live bool, activity string) string {
 	}
 }
 
-// markStuck は止まっているかを付ける。Halted はセッション自身が人の手か時間を待っているか失敗した状態、Stuck は
+// markStuck は止まっているかを付ける。Halted はセッション自身が人の手を待っているか失敗した状態、Stuck は
 // それに完了していない待ちの輪を足したもの (輪も人が解かないと進まない)。
 func markStuck(n *Node) {
 	n.Halted = halted[n.State]

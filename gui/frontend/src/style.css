@@ -1,4 +1,4 @@
-/* 色は次の手: 赤 直す / 橙 人の返事を待つ / 青 押せば終わる / 紫 時間を待つ / 緑 機械が動いている / 灰 次の手が無い。
+/* 色は次の手: 赤 直す / 橙 人の返事を待つ / 青 押せば終わる / 緑 機械が動いている / 灰 次の手が無い。
    形は手番: 太い枠と塗り 人 / 細い枠と動き 機械 / 枠なし 待つものが無い。印の形は種類: 丸 タスクとセッション / 枝 PR / 二重丸 issue。
    値は GitHub Primer (@primer/primitives 11.10.0、MIT) のライトのトークン。色はここだけに書き、下では変数で引く。
    余白は 4px 刻み、角丸は 6px、本文 14px・小さい字 12px、ボタンの高さは 32 / 28 / 24px */
@@ -24,16 +24,13 @@
   --orange: #bc4c00;
   --orange-ink: #bc4c00;
   --orange-soft: #fff1e5;
-  --purple: #8250df;
-  --purple-ink: #8250df;
-  --purple-soft: #fbefff;
   --red: #cf222e;
   --red-ink: #d1242f;
   --red-soft: #ffebe9;
   --blue: #0969da;
   --blue-ink: #0969da;
   --blue-soft: #ddf4ff;
-  /* rex の session の枠の色。状態の色 (緑、橙、紫、赤、青) と被らない色相を選ぶ */
+  /* rex の session の枠の色。状態の色 (緑、橙、赤、青) と被らない色相を選ぶ */
   --teal: #1b7c83;
   --teal-soft: #e2f6f7;
   --pink: #bf3989;
@@ -97,7 +94,6 @@ select { font: inherit; color: inherit; }
 .chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.ok { color: var(--green-ink); border-color: var(--green); }
 .chip.warn { color: var(--orange-ink); border-color: var(--orange); }
-.chip.limit { color: var(--purple-ink); border-color: var(--purple); }
 .chip.err { color: var(--red-ink); border-color: var(--red); }
 .chip.merge { color: var(--blue-ink); border-color: var(--blue); }
 /* 会話から自動で付けた題 (companion)。状態の色と被らないよう、薄い枠と薄い字で出どころだけを示す */
@@ -109,7 +105,6 @@ select { font: inherit; color: inherit; }
 :is(.dot, .st) { border-radius: 50%; flex: 0 0 auto; background: var(--gray-dot); }
 :is(.dot, .st).working { background: var(--green); }
 :is(.dot, .st).warn { background: var(--orange); }
-:is(.dot, .st).limit { background: var(--purple); }
 :is(.dot, .st).err { background: var(--red); }
 :is(.dot, .st).merge { background: var(--blue); }
 :is(.dot, .st).drop { background: var(--closed); }
@@ -255,7 +250,6 @@ select { font: inherit; color: inherit; }
 }
 .node.attn { outline: var(--ring) solid var(--tone); outline-offset: -1px; border-color: var(--tone); }
 .node.attn.warn { --tone: var(--orange); background: var(--orange-soft); }
-.node.attn.limit { --tone: var(--purple); background: var(--purple-soft); }
 .node.attn.err { --tone: var(--red); background: var(--red-soft); }
 /* 取りやめの参照は閉じていて自分では進まないので、枠を点線にして手当て待ちのセッションと分ける */
 .node.attn.drop { --tone: var(--closed); background: var(--panel); outline-style: dashed; }

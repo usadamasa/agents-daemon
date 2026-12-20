@@ -5,8 +5,6 @@ import (
 	"io"
 	"strings"
 	"time"
-
-	"github.com/usadamasa/agents-daemon/internal/runtime/monitor"
 )
 
 // write は Report を人が読む形で w へ書く。節の見出しと OK / NG / ⚠ の行の形は
@@ -79,7 +77,7 @@ func writePanes(w io.Writer, rep PanesReport) {
 	_, _ = fmt.Fprintf(w, "  pane 総数: %d 件 (うち Claude agent: %d 件)\n", rep.Total, len(rep.Claude))
 }
 
-// writePaneTranscript は daemon が上限の判定に読む transcript の末尾を出す。読めなければ ⚠ (この pane は判定の対象外)。
+// writePaneTranscript は tell が上限の判定に読む transcript の末尾を出す。読めなければ ⚠ (tell は上限でも送る)。
 func writePaneTranscript(w io.Writer, rep TranscriptReport) {
 	if rep.LastEntry == nil {
 		_, _ = fmt.Fprintf(w, "    ⚠ transcript を読めないため上限を判定できない: %s\n", rep.Reason)
@@ -96,9 +94,6 @@ func writePaneTranscript(w io.Writer, rep TranscriptReport) {
 	}
 	_, _ = fmt.Fprintf(w, "    transcript: %s\n", rep.Path)
 	_, _ = fmt.Fprintf(w, "    末尾の entry: type=%s%s at %s → %s%s\n", e.Type, errPart, e.Timestamp.Format(time.RFC3339), e.Kind, resetsPart)
-	if e.plan != monitor.PlanNone {
-		_, _ = fmt.Fprintf(w, "      daemon の扱い: %s\n", e.plan)
-	}
 }
 
 // writePaneGeometry は block の高さと screen を出す。

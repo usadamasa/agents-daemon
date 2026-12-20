@@ -408,9 +408,9 @@ func TestReportConfigState_カスタム値はデフォルトと異なる印が�
 		t.Errorf("カスタム値の差分マークが無い: %q", customLine)
 	}
 
-	defaultLine, ok := findLineContaining(buf.String(), "marginSeconds")
+	defaultLine, ok := findLineContaining(buf.String(), "idleShutdownMinutes")
 	if !ok {
-		t.Fatalf("marginSeconds の行が出力に無い。出力:\n%s", buf.String())
+		t.Fatalf("idleShutdownMinutes の行が出力に無い。出力:\n%s", buf.String())
 	}
 	if strings.Contains(defaultLine, "(*)") {
 		t.Errorf("デフォルト値のままの行に差分マークが付いている: %q", defaultLine)

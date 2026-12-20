@@ -59,26 +59,3 @@ func (c *execClient) NewWindow(ctx context.Context, session, label, cwd string, 
 	}
 	return multiplexer.Placement{SessionID: sessionID, WindowID: window, PaneID: block}, nil
 }
-
-// splitAnchorRatio は SplitPane が anchor (上) に残す取り分。CLI の split --ratio 40 (新しい block が 40%) と同じ
-// (2026-11-17 に実機で session.view の split の ratio が 0.6 になることを確かめた)。
-const splitAnchorRatio = 0.6
-
-// SplitPane は anchor の pane の下に pane を作り、shell を挟まずに argv を起こして pane の ID を返す (simulate の使い捨て
-// pane)。終わっても pane を残し、落ちた画面と exit code を読めるようにする。
-func (c *execClient) SplitPane(ctx context.Context, anchor, label string, argv []string) (string, error) {
-	session, err := c.rex.ResolveBlock(ctx, anchor)
-	if err != nil {
-		return "", err
-	}
-	return c.rex.NewSplit(ctx, session, anchor, splitAnchorRatio, api.Block{Label: label, Command: argv, NoShell: true, KeepOpen: true})
-}
-
-// ClosePane は pane を閉じる。無い pane は not found の error になる。
-func (c *execClient) ClosePane(ctx context.Context, paneID string) error {
-	session, err := c.rex.ResolveBlock(ctx, paneID)
-	if err != nil {
-		return err
-	}
-	return c.rex.CloseBlock(ctx, session, paneID)
-}

@@ -5,21 +5,19 @@ Claude Code のセッション群のそばに常駐し、セッションの中�
 
 ## 役割
 
-Claude Code のセッションは自分が止まっている間は何もできず、自分以外のセッションの状態を知らず、
-時間が経っても勝手には動かず、自分の pane の外の端末を触れない。agents-daemon はセッションの外に
+Claude Code のセッションは自分以外のセッションの状態を知らず、時間が経っても勝手には動かず、自分の pane の外の端末を触れない。agents-daemon はセッションの外に
 1 プロセスだけ常駐し、この「中からはできないこと」を引き受ける。機能を足すときは下の表の区分のどれかに
 属するかで判断する。
 
 | 区分 | 今ある機能 |
 | ---- | ---- |
-| 止まったセッションへの働きかけ | 利用上限 (5 時間ウィンドウと、解除が 24 時間以内の週のウィンドウ) で止まったセッションを、transcript の末尾の entry から見つけて解除時刻に再開させる (`monitor`) |
 | セッションを跨いだ状態の集約 | statusline の stdin からcontext・cost をセッション別の state file に落とし、daemon とコマンドが読む (`sessionstate`、`sessioncontext`、`statusline/spend`)。Stop のたびに transcript の要約を集め、記憶の consolidation の材料にする (`dream`) |
 | 時間で動く掃除 | ログと state file のうち、保持期間を過ぎたものを消す (`daemon/housekeeping.go`) |
 | 多重化ツールへの操作 | rex の block を列挙し、画面を読み、キーと文面を送る (`rex`) |
 
-境界は 1 つ。**Claude Code 本体が自分でできることは本体に任せる**。auto-continue が再開を予約している間は
-手を出さず、本体の auto-continue が降りた場面だけを拾う。context の compact と prompt cache の失効も本体
-(autocompact、idle compaction、失効後の footer の案内) に任せる。本体が同じことをするようになった機能は、
+境界は 1 つ。**Claude Code 本体が自分でできることは本体に任せる**。利用上限で止まったセッションの再開は、本体の
+auto-continue に任せる。context の compact と prompt cache の失効も本体 (autocompact、idle compaction、失効後の
+footer の案内) に任せる。本体が同じことをするようになった機能は、
 この境界に従って外す。
 
 plugin が持つもの:
@@ -27,10 +25,9 @@ plugin が持つもの:
 | 部品 | 役目 |
 | ---- | ---- |
 | SessionStart hook | daemon のバイナリを用意し、`daemon --ensure` で起こす。resume なら作業の記録の終了を `ingest-work` で消す。`ingest-work` は source と hook の plugin のバージョンを出来事のログに書く |
-| Stop hook | `dream harvest` を起こす。turn の失敗の記録を `ingest-turn-failure` で消す。最後の応答の 1 行目を作業の記録の要約として `ingest-work` で書く |
-| StopFailure / UserPromptSubmit hook | turn を終わらせた API error を `ingest-turn-failure` で記録し、次の turn で消す (#77)。UserPromptSubmit は最初の prompt を作業の記録の題として `ingest-work` で書く |
+| Stop hook | `dream harvest` を起こす。最後の応答の 1 行目を作業の記録の要約として `ingest-work` で書く |
+| UserPromptSubmit hook | 最初の prompt を作業の記録の題として `ingest-work` で書く |
 | SessionEnd hook | 作業の記録に終了の時刻と理由を `ingest-work` で書く |
-| Notification hook (`quota_auto_resume_*`) | 本体の上限待ちの結末を `ingest-quota-resume` で記録する。stale は待機明けに Enter だけを送る根拠になる (#529) |
 | PostToolUse hook | Task 系ツール (TaskCreate / TaskUpdate / TaskList) と TodoWrite の呼び出しを `ingest-task` に渡し、セッションのタスクを記録する (#121) |
 | Task 系ツールの配置 (mod、`hooks/task-tools.ts`) | TaskCreate と TaskUpdate を ToolSearch の裏から prompt の一覧へ置く (#499) |
 | タブの名前の追従 (mod、`hooks/tab-label.ts`) | 共有の rex session にタブとして起きたセッションで、タブの名前を作業の内容に合わせて `agents-daemon tab-label` で付け直す (#722) |
@@ -53,8 +50,6 @@ plugin が持つもの:
 | `agents-daemon ingest-task` | PostToolUse hook の stdin からタスクを `tasks/<session_id>/` に記録する |
 | `agents-daemon ingest-work` | SessionStart / UserPromptSubmit / Stop / SessionEnd hook の stdin からセッションの作業 (最初の prompt の題、最後の応答の要約、turns、始まりと終わり) を `work/<session_id>.json` に記録する (#368) |
 | `agents-daemon work set\|get` | 作業の題を書き換える (人が直した題、companion の推定の題)・記録を読む |
-| `agents-daemon ingest-turn-failure` | hook の stdin から turn の失敗を `turn-failures/<session_id>.json` に記録し、消す |
-| `agents-daemon ingest-quota-resume` | Notification hook の stdin から本体の上限待ちの結末を `quota-resume/<session_id>.json` に記録する |
 | `agents-daemon park add\|set\|list\|discard\|withdraw\|adopt` | パーキングロット (タスクの途中で見つけた脇のメモ) を `parking/` に置く・status を書き換える・一覧する・古い open のメモをまとめて捨てる・置いたセッションが取り下げる・終了したセッションのタスクをメモへ移す。同じメモは 1 つにまとめる (#121) |
 | `agents-daemon edge add\|rm\|list` | 作業を渡す側が、セッションをまたぐ作業の依存 (辺) を `edges/` に書く・消す・一覧する (#134。使い方は `skills/agents-daemon/references/operations.md`) |
 | `park` tool (mod、`hooks/park.tsx`) | model が聞かずに脇のことをメモとしてパーキングロットへ置く tool (#121) |
@@ -108,9 +103,8 @@ install 後に rex の block の中で Claude Code を起動し、`/agents-daemo
 ### config.json
 
 `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json`。ファイルが無ければ全て既定値で動く。
-daemon が読むキーは `enabled`、`pollIntervalSeconds`、`marginSeconds`、`maxRetries`、`retryMessage`、`readLines`、
-`detectionTailLines`、`handleTransient`、`transientWaitSeconds`、`transientMaxWaitSeconds`、`dismissMenu`、
-`menuDismissDelayMs`、`submitDelayMs`、`idleShutdownMinutes`、`deferToNativeAutoContinue`。
+daemon が読むキーは `enabled`、`pollIntervalSeconds`、`idleShutdownMinutes`、`tell` が読むキーは `readLines`、
+`detectionTailLines`、`submitDelayMs`。
 既定値と意味は `skills/agents-daemon/references/operations.md` の「設定」にある。
 daemon は毎 tick 読み直すので、編集は数秒で反映される。
 
@@ -195,8 +189,8 @@ Claude Code の settings の `env` に置く。この plugin は既定値を持�
 | パス | 読み手 | 読むもの |
 | ---- | ------ | -------- |
 | `settings.json` | `spawn` | `env.CLAUDE_CODE_SUBAGENT_MODEL` だけ |
-| `sessions/` | daemon、`doctor`、`inspect` | セッションの登録簿 (pid と session id) |
-| `projects/` | daemon、`doctor`、`inspect`、`tell`、`dream harvest` (`--projects-dir`) | transcript |
+| `sessions/` | daemon、`doctor` | セッションの登録簿 (pid と session id) |
+| `projects/` | `doctor`、`tell`、`dream harvest` (`--projects-dir`) | transcript |
 | `projects/<project>/memory` | `dream mine` / `check` / `forget` (`--memory-dir`) | auto memory |
 | `skills/` | `dream mine` / `check` (`--skills-dir`) | global skill。規約の `skillDirs` も続けて読む |
 | `plugins/installed_plugins.json` | `update`、`dream check` (`--plugins-file`) | plugin の install 先と名前空間 |

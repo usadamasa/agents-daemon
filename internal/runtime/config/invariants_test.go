@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/usadamasa/agents-daemon/internal/runtime/detect"
 )
 
 func loadRaw(t *testing.T, raw map[string]any) Config {
@@ -29,19 +27,14 @@ func loadRaw(t *testing.T, raw map[string]any) Config {
 	return cfg
 }
 
-// durationFields は Load の出力のうち時間の長さとして使う欄と、使う側が掛ける単位 (倍率込みの最大)。
-// pollIntervalSeconds は待機の延長で 12 倍して秒にする。
+// durationFields は Load の出力のうち時間の長さとして使う欄と、使う側が掛ける単位。
 var durationFields = []struct {
 	key  string
 	get  func(Config) int
 	unit time.Duration
 }{
-	{"pollIntervalSeconds", func(c Config) int { return c.PollIntervalSeconds }, 12 * time.Second},
-	{"marginSeconds", func(c Config) int { return c.MarginSeconds }, time.Second},
-	{"transientWaitSeconds", func(c Config) int { return c.TransientWaitSeconds }, time.Second},
-	{"transientMaxWaitSeconds", func(c Config) int { return c.TransientMaxWaitSeconds }, time.Second},
+	{"pollIntervalSeconds", func(c Config) int { return c.PollIntervalSeconds }, time.Second},
 	{"idleShutdownMinutes", func(c Config) int { return c.IdleShutdownMinutes }, time.Minute},
-	{"menuDismissDelayMs", func(c Config) int { return c.MenuDismissDelayMs }, time.Millisecond},
 	{"submitDelayMs", func(c Config) int { return c.SubmitDelayMs }, time.Millisecond},
 }
 
@@ -68,37 +61,6 @@ func TestLoad_時間の設定はDurationにしても溢れない(t *testing.T) {
 			if d < 0 || int(d/f.unit) != v {
 				t.Fatalf("seed %d: %s = %d を %v 単位にすると %v (溢れた)。入力 %v", seed, f.key, v, f.unit, d, raw)
 			}
-		}
-	}
-}
-
-// Load が採った retryMessage は、送った後に入力行へエコーされても、待機明けの通知欄の判定を変えない。
-func TestLoad_再開の文面は通知欄の判定に一致しない(t *testing.T) {
-	messages := []string{
-		"usage limit has reset, press enter to continue",
-		"Continue where you left off.",
-		"続けて",
-		"Your usage limit has reset",
-		"press enter to continue",
-		"Usage limit reached · continuing automatically",
-		"retrying in a moment · attempt 1/3",
-		"continuing now at lower priority",
-		"please go on",
-	}
-	r := rand.New(rand.NewPCG(1, 0))
-	for i := range 300 {
-		msg := messages[0]
-		if i > 0 {
-			msg = messages[r.IntN(len(messages))]
-		}
-		cfg := loadRaw(t, map[string]any{"retryMessage": msg})
-		if cfg.RetryMessage != msg {
-			// Load が退けた文面は送らない。
-			continue
-		}
-		screen := "⏺ You've hit your session limit · resets 7:50pm (Asia/Tokyo)\n\n❯ " + cfg.RetryMessage + "\n"
-		if got := detect.ClassifyScreen(screen, cfg.DetectionTailLines); got != detect.HintNone {
-			t.Fatalf("retryMessage %q を Load が採り、エコーされた画面の通知欄の判定が %v になる", msg, got)
 		}
 	}
 }

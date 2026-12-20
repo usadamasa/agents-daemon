@@ -316,11 +316,6 @@ func TestExecClient_ReadTargetNotFoundIsError(t *testing.T) {
 		}},
 		{"SendText", func(c *execClient) error { return c.SendText(context.Background(), blockClosed, "続けて") }},
 		{"SendKeys", func(c *execClient) error { return c.SendKeys(context.Background(), blockClosed, "enter") }},
-		{"ClosePane", func(c *execClient) error { return c.ClosePane(context.Background(), blockClosed) }},
-		{"SplitPane", func(c *execClient) error {
-			_, err := c.SplitPane(context.Background(), blockClosed, "x", []string{"true"})
-			return err
-		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

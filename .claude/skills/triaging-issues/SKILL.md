@@ -16,12 +16,11 @@ description: >-
 
 | area | 含むもの |
 | ---- | ---- |
-| `area: rate-limit` | 利用上限の検知と解除後の再開。`monitor`、`detect`、`simulate` |
 | `area: statusline` | statusline の描画と state file への集約。`statusline`、`sessionstate`、`sessioncontext`、`ingest-statusline` |
 | `area: dream` | 記憶階層の consolidation。`dream` のコマンドと skill、harness からの取り込み候補 |
 | `area: deps-graph` | 依存図と agent-tasks アプリ (`gui/`)、タスクの記録 (`tasklog`、`ingest-task`)、辺 (`edge`)、`deps` |
 | `area: parking` | パーキングロット。`parking`、`park` の tool とコマンド、ファイルのメモの通知 |
-| `area: handoff` | peer セッションへの送達。`tell`、`spawn`、`park hand`、peer-sessions skill、handoff-notice |
+| `area: handoff` | peer セッションへの送達。`tell` (送らない条件の `detect` と `transcript` を含む)、`spawn`、`park hand`、peer-sessions skill、handoff-notice |
 | `area: rex` | rex の backend (`rex`、`multiplexer`) と、rex の前提への追従 |
 | `area: housekeeping` | worktree の回収と保持期間での掃除。`worktree`、`daemon/housekeeping.go` |
 | `area: lifecycle` | バイナリの用意と更新、daemon の起動と入れ替え、`doctor`、setup skill、CLI 共通のオプション |
@@ -43,3 +42,4 @@ description: >-
 - domain (私用と業務の境界)
 - Desktop のセッションを rex で開き直す `desktop`
 - 利用上限の記録 (`rate-limits/`)
+- 利用上限の検知と解除後の再開 (`area: rate-limit`。`monitor`、`simulate`、`inspect`)

@@ -50,7 +50,7 @@ test('session.start で park の tool を登録する', async ($, on) => {
   const w = world(on, answer(true))
   await $.session.start(START)
 
-  expect(w.tools.map(t => t.name)).toEqual(['park', 'unpark'])
+  expect(w.tools.map(t => t.name)).toEqual(['park', 'unpark', 'memo_acted'])
   const tool = w.tools[0] as Registered
   expect(tool.name).toBe('park')
   // 「聞く」の代わりとして prompt の tool 一覧に並べる。ToolSearch の裏に回さない。
@@ -77,6 +77,21 @@ test('session.start で park の tool を登録する', async ($, on) => {
 
   // session.start ではメモの一覧も依存図も読まない。
   expect(w.ran.map(r => r.argv)).toEqual([])
+})
+
+// matcher は文字列で直に書くので (validate が読むため)、tool 名を変えたときの書き漏れをここで拾う。plugin 名の方は
+// tests/mod-tool-matchers.bats が plugin.json と突き合わせる。
+test('登録した tool はどれも、その名前の呼び出しに mod が答える', async ($, on) => {
+  const w = world(on, answer(true))
+  await $.session.start(START)
+
+  expect(w.tools.length).toBeGreaterThan(0)
+  for (const { name } of w.tools) {
+    const tool = `mcp__agents-daemon__${String(name)}`
+    // matcher が外れていれば、答える hook が無く呼び出しが投げる。
+    const res = await $.tool.call({ tool, kind: 'aside', title: 't', id: 'm1', action: 'fixed' } as never).catch(err => ({ result: undefined, deny: undefined, err: `${tool}: ${String(err)}` }))
+    expect('err' in res ? res.err : '').toBe('')
+  }
 })
 
 test('tool の呼び出しは park add に JSON を stdin で渡し、新しく置いたことを返す', async ($, on) => {

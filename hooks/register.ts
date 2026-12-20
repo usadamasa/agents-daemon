@@ -1,7 +1,7 @@
 import type { Register } from 'claude-code'
 
 import { registerHandoffNotice } from './handoff-notice'
-import { registerNotice } from './notice'
+import { registerNotice, startNotice } from './notice'
 import { openOnStart, registerOpenApp, startOpenApp } from './open-app'
 import { registerPark, startPark } from './park'
 import { countTabLabel, startTabLabel } from './tab-label'
@@ -16,6 +16,7 @@ import { markWorkInfer, startWorkInfer } from './work-infer'
 export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await startPark($)
+    await startNotice($)
     await startOpenApp($)
     await openOnStart($, e.isInteractive)
     startWorkInfer($)

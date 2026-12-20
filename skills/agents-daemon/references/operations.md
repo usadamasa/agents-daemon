@@ -186,6 +186,9 @@ printf '%s' '{"id":"<id>","status":"open"}' | agents-daemon park set            
 - メモを渡すのはアプリの `Task` と `Issue` (`park hand`)。取る (handed)、送る (生きているセッションの
   入力欄に `tell` で打つか、`spawn` で新しいセッションを起こす)、届かなければ戻す (open) を 1 回で行う。文面を
   入力欄に打った後に止まった (Enter を送らなかった) ときは、残った文面が Enter で届くので handed のまま残す
+- ファイルを触ったセッションに伝えたメモは `logs --events` の `mod.notice`、model の反応は `mod.notice.acted` に残る
+  (`action=fixed` は直した、`considered` は判断に使った。ログの保持期間は 7 日)。直したメモはそのセッション宛ての
+  handed になる
 
 ### 終了したセッションのタスクと作業、済んだ issue / PR を一覧から外す
 

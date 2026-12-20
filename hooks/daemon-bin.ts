@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { DepsRequest, EventLogRequest, ParkAddRequest, ParkListRequest, ParkWithdrawRequest, TabLabelRequest, WorkGetRequest, WorkSetRequest } from '../types'
+import type { DepsRequest, EventLogRequest, ParkAddRequest, ParkListRequest, ParkSetRequest, ParkWithdrawRequest, TabLabelRequest, WorkGetRequest, WorkSetRequest } from '../types'
 
 // daemonBin は hooks/lib/daemon-bin.sh と同じ規則でバイナリの置き場を返す。決められなければ投げる。
 // XDG_CACHE_HOME は絶対パスのときだけ使い、そうでなければ (未設定、空、空白だけ、相対) $HOME/.cache にする。
@@ -18,12 +18,13 @@ export async function homeDir($: EngineInterface): Promise<string> {
   return home
 }
 
-// Requests は mod が呼ぶコマンドと、その stdin の型 (schema の def)。送達を伴う操作 (park set / discard / adopt / hand、
-// edge、task dismiss、spawn、tell) はアプリ (gui/service.go) が呼び、mod は呼ばない。
+// Requests は mod が呼ぶコマンドと、その stdin の型 (schema の def)。送達を伴う操作 (park discard / adopt / hand、
+// edge、task dismiss、spawn、tell) はアプリ (gui/service.go) が呼び、mod は呼ばない。park set は、直したメモを片付けるのに呼ぶ。
 export type Requests = {
   deps: DepsRequest
   'park add': ParkAddRequest
   'park list': ParkListRequest
+  'park set': ParkSetRequest
   'park withdraw': ParkWithdrawRequest
   'tab-label': TabLabelRequest
   'work get': WorkGetRequest

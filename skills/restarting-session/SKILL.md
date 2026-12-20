@@ -59,7 +59,8 @@ fork は会話を写すが、タスク (`TaskList`) は写さない。新しい�
    `false` なら新しいタブを `rex capture` で読み、起動の失敗を利用者へ上げる。元のタブは閉じずに残す
 
 `repo` は今の cwd にする。`--resume` は cwd の project から会話を探すので、worktree の中ならその worktree のパスを書く
-(peer-sessions skill の「自分の worktree は渡さない」の例外)。`model` を省くと subagent 用のモデルで起きるので必ず書く。
+(peer-sessions skill の「自分の worktree は渡さない」の例外)。`model` を省くと subagent 用のモデルで起きるので、手順 1 で
+控えたモデル ID を書く。
 `fork_from` は spawn の 2026.1121.0 より後のバージョンが受ける。
 
 ## 引き継ぎ文

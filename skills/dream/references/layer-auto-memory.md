@@ -51,14 +51,14 @@ stage の行き先表が `skill_body` で「skill 本体へ統合」と埋めて
 
 1. 各 memory の内容 domain を 1 文で要約する。表記・手順の規範か文章の規範に当たる memory は、2〜4 を飛ばして
    「記憶階層の外へ渡す memory」に従う。
-2. 利用可能な skill を走査し、**topic keyword** (例: sandbox, permission, shell, git) で domain overlap
+2. 利用可能な skill を走査し、topic keyword (例: sandbox, permission, shell, git) で domain overlap
    する skill をピックアップする。skill の一覧は `~/.claude/skills/*/SKILL.md` の description か `/skills`
    で得る。memory 名との substring 一致に頼らない。
    `agents-daemon dream mine` は名前の一致で association を絞るため取りこぼしがある。取りこぼしは
    `kind: unhomed` として stage レポートに 1 行出るので、この走査で行き先を埋める
    (判定基準は [skill-mining-heuristics](skill-mining-heuristics.md))。
-3. 該当 skill があれば adversarial に問う: **「この skill が triggering された場面で、memory 内容は
-   skill body に載っていた方が到達しやすいか?」**。「memory 独自の詳細だから残す」で判断停止しない。
+3. 該当 skill があれば adversarial に問う: 「この skill が triggering された場面で、memory 内容は
+   skill body に載っていた方が到達しやすいか?」。「memory 独自の詳細だから残す」で判断停止しない。
 4. YES なら skill へ統合する。memory 内容の universal 部分は skill body へ、project 固有部分は
    project CLAUDE.md へ振り分ける。統合後に memory を削除する。他の memory からの `[[memory-name]]`
    参照は skill 名参照へ置き換える。
@@ -72,7 +72,7 @@ stage の行き先表が `skill_body` で「skill 本体へ統合」と埋めて
 
 索引は常時ロードされるため lean に保つ。
 
-- `MEMORY.md` は **1 ファイル 1 行フック** が原則。セッション開始時に読み込まれるのは、先頭 200 行と 25KB の
+- `MEMORY.md` には、1 ファイルにつき 1 行のフックを書く。セッション開始時に読み込まれるのは、先頭 200 行と 25KB の
   先に達した方までなので、どちらかに近づいたら、複数行で書いている項目を子ファイルへ追い出す。
   <!-- cc-premise: 2.1.346 memory MEMORY.md は先頭 200 行か 25KB の先に達した方までを読み込む (code.claude.com/docs/en/memory) -->
 - 1 つのメモリに複数の話題が混ざっていたら、話題ごとに分けるか、要らない話題を削るかを決める。
@@ -93,8 +93,8 @@ stage の行き先表が `skill_body` で「skill 本体へ統合」と埋めて
 
 ## 削除の方法
 
-memory ディレクトリは Claude Code 組み込みの sandbox 保護で **bash の `rm` が
-`Operation not permitted` になる**ため、`agents-daemon dream forget <name>...` を使う。MEMORY.md の索引からも
+memory ディレクトリは Claude Code 組み込みの sandbox 保護で bash の `rm` が
+`Operation not permitted` になるため、`agents-daemon dream forget <name>...` を使う。MEMORY.md の索引からも
 消した memory へのリンクが同時に除去される。消す前に `--dry-run` で対象を確認する。
 
 `rm` そのものを `sandbox.excludedCommands` に足さない。`rm` を sandbox の外に出すと OS の保護を捨てる範囲が

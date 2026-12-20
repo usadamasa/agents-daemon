@@ -11,7 +11,7 @@
 | 5. グローバルスキル | `~/.claude/skills/*/SKILL.md` と `<skillDirs>/*/SKILL.md` ([利用者の規約](../SKILL.md#利用者の規約)) | グローバル配布スキルの本体・description | △ |
 | 6. プロジェクトスキル | `<repo>/.claude/skills/*/SKILL.md` | リポジトリ専用スキル | △ |
 
-**△ の意味**: dream はスキル本体の「手順」を書き換えない (skill の改修として別作業で扱う)。
+△ のレイヤーでは、dream はスキル本体の「手順」を書き換えない (skill の改修として別作業で扱う)。
 ただし `description` 行の trigger 文言と、SKILL.md と auto memory の間で重複している知見の刈り取りは扱う。
 
 設定 (`~/.claude/settings.json` および `<repo>/.claude/settings.json`)、hook、エージェントは dream の対象外。
@@ -19,5 +19,5 @@
 
 グローバル階層 (1, 3, 4, 5) は、どのリポジトリで作業していても共通の dream 対象になる。
 プロジェクト階層 (2, 6) は作業中のリポジトリのものだけが対象。
-dream skill はリポジトリ固有のワークフローではなく、
-**ユーザー単位の記憶運用** として任意のリポジトリ・任意の cwd から実行できる。
+dream skill はリポジトリ固有のワークフローではなく、ユーザー単位の記憶運用なので、任意のリポジトリ・任意の cwd から
+実行できる。

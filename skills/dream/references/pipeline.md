@@ -38,7 +38,7 @@ state は `${XDG_STATE_HOME:-~/.local/state}/agents-daemon/dream/` に置く (`h
 | 4 Stage | Go CLI (Markdown 承認レポート、`./tmp/dream/<date>-<slug>.md`) | `agents-daemon dream stage` |
 | 5 Adopt | Go CLI (branch 作成 + LLM 向け指示文) | `agents-daemon dream adopt` |
 
-**ワンパス実行**: Harvest → Mine → Stage を順に実行する。Adopt は candidate 単位で個別に実行する。
+Harvest → Mine → Stage は 1 回で順に実行する。Adopt は candidate 単位で個別に実行する。
 
 `agents-daemon dream adopt` は `kind: unhomed` の candidate を拒否する。行き先を決めてから呼ぶ
 ([layer-auto-memory](layer-auto-memory.md))。
@@ -49,15 +49,15 @@ Adopt の Edit の後、commit の前に `agents-daemon dream check --project <c
 ## 本環境での実施モデル
 
 Anthropic Dreams API は入力 store を非破壊で扱い、出力を別 store に書いて、opt-in のレビューを経て採用する。
-Claude Code には Managed Agents API が無いため、**論理単位ごとの commit** と **ユーザーレビュー** で代替する。
+Claude Code には Managed Agents API が無いため、論理単位ごとの commit とユーザーレビューで代替する。
 
 - 入力非破壊 ≒ 後で revert できる状態を保つ
   - グローバル設定や skill が git 管理下にあるなら (例: `~/.claude/` を dotfiles リポジトリへ
     symlink している場合)、その実体パスのリポジトリで commit 単位に分ける
   - git 管理外なら、編集前に該当ファイルをコピーしてバックアップを取る (`cp foo.md foo.md.bak`)
 - opt-in 採用 ≒ push (および symlink 経由の反映) は明示指示まで保留し、ユーザーが diff を見て判断する
-- 出力鵜呑み禁止 ≒ dream で生成した記述に hallucination が混入し得るので、削除も追記も必ず
-  diff レビューを通す
+- 出力鵜呑み禁止 ≒ dream で生成した記述に hallucination が混入し得るので、削除も追記も
+  diff レビューを通してから採用する
 
 ## 実体パスの解決
 

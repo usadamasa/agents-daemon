@@ -72,8 +72,10 @@ stage の行き先表が `skill_body` で「skill 本体へ統合」と埋めて
 
 索引は常時ロードされるため lean に保つ。
 
-- `MEMORY.md` は **1 ファイル 1 行フック** が原則。200 行を超えたら、複数行で書いている項目を
-  子ファイルへ追い出す。
+- `MEMORY.md` は **1 ファイル 1 行フック** が原則。セッション開始時に読み込まれるのは、先頭 200 行と 25KB の
+  先に達した方までなので、どちらかに近づいたら、複数行で書いている項目を子ファイルへ追い出す。
+  <!-- cc-premise: 2.1.346 memory MEMORY.md は先頭 200 行か 25KB の先に達した方までを読み込む (code.claude.com/docs/en/memory) -->
+- 1 つのメモリに複数の話題が混ざっていたら、話題ごとに分けるか、要らない話題を削るかを決める。
 - 各メモリ本文の frontmatter (`name`, `description`, `metadata.type`) を最新化する。
   `originSessionId` と `node_type` は Claude Code 本体が保存時に自動付与する管理項目なので
   触らない ([auto-frontmatter](auto-frontmatter.md))。

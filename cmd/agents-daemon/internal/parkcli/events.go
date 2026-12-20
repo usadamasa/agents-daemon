@@ -34,13 +34,41 @@ func parkAdd(stateDir string, s parking.Store, req protocol.ParkAddRequest, cwd 
 
 // parkSet は s.Set を走らせ、status の変化を書く (park set)。session は操作したセッションで、ログに添える。
 // dest は handed にするときの宛先 (parking.ToSession / ToRepo)。宛先はログに書かない (repo のパスを残さない)。
-func parkSet(stateDir string, s parking.Store, session, id, status, expect, dest string, now time.Time) (parking.Item, error) {
-	item, from, err := s.Set(id, status, expect, dest)
+// panes は着手の検査 (parking.SetUnlessTaken) に使う。nil なら検査せずに書き換える。
+func parkSet(stateDir string, s parking.Store, session, id, status, expect, dest string, panes parking.Panes, now time.Time) (parking.Item, error) {
+	set := s.Set
+	if panes != nil {
+		set = func(id, status, from, to string) (parking.Item, string, error) {
+			return s.SetUnlessTaken(id, status, from, to, panes)
+		}
+	}
+	item, from, err := set(id, status, expect, dest)
 	if err != nil {
 		parkFailed(stateDir, now, "set", session, err, kv("memo", id))
 		return item, err
 	}
 	_ = eventlog.Record(stateDir, session, "park.set", []string{kv("memo", id), kv("from", from), kv("to", status)}, now)
+	return item, nil
+}
+
+// parkTake は s.Take を走らせ、着手したことを書く (park take)。断ったことは park.failed に残る。
+func parkTake(stateDir string, s parking.Store, session, id string, panes parking.Panes, now time.Time) (parking.Item, error) {
+	item, err := s.Take(id, session, panes)
+	return parkTaken(stateDir, "take", session, id, item, err, now)
+}
+
+// parkRelease は s.Release を走らせ、着手を返したことを書く (park release)。
+func parkRelease(stateDir string, s parking.Store, session, id string, now time.Time) (parking.Item, error) {
+	item, err := s.Release(id, session)
+	return parkTaken(stateDir, "release", session, id, item, err, now)
+}
+
+func parkTaken(stateDir, op, session, id string, item parking.Item, err error, now time.Time) (parking.Item, error) {
+	if err != nil {
+		parkFailed(stateDir, now, op, session, err, kv("memo", id))
+		return item, err
+	}
+	_ = eventlog.Record(stateDir, session, "park."+op, []string{kv("memo", id)}, now)
 	return item, nil
 }
 

@@ -23,6 +23,7 @@ agents-daemon dream mine|stage|adopt|forget    # 記憶階層の consolidation �
 agents-daemon dream policy                     # config.json の dream.policy が指す規約のファイルを読み、合わせた結果を JSON で出す
 agents-daemon edge add|rm|list                 # セッションをまたぐ作業の依存を書く・消す・一覧する (下の「セッションをまたぐ辺を書く」)
 agents-daemon park list|set                    # パーキングのメモを一覧する・書き換える (stdin の JSON で受ける)
+agents-daemon park take|release < request.json # メモの件を直す前に着手を取る・直さずに返す (mod が呼ぶ)
 agents-daemon park hand < request.json         # メモを取って渡し、届かなければ戻す (アプリが呼ぶ)
 agents-daemon spawn < request.json             # 本文を最初のターンにした Claude Code を repo を cwd にして rex に起こす (アプリと peer-sessions skill が呼ぶ)。足し先の既定は起こす側の block の居る session のタブ、rex の block の外なら新しい session
 agents-daemon tell < request.json              # 生きているセッションの入力欄に文面を打つ (アプリが呼ぶ)
@@ -179,8 +180,13 @@ printf '%s' '{"id":"<id>","status":"open"}' | agents-daemon park set            
   入力欄に `tell` で打つか、`spawn` で新しいセッションを起こす)、届かなければ戻す (open) を 1 回で行う。文面を
   入力欄に打った後に止まった (Enter を送らなかった) ときは、残った文面が Enter で届くので handed のまま残す
 - ファイルを触ったセッションに伝えたメモは `logs --events` の `mod.notice`、model の反応は `mod.notice.acted` に残る
-  (`action=fixed` は直した、`considered` は判断に使った。ログの保持期間は 7 日)。直したメモはそのセッション宛ての
-  handed になる
+  (`action=fixing` は直す前に着手した、`release` は着手を返した、`fixed` は直した、`considered` は判断に使った。
+  ログの保持期間は 7 日)。直したメモはそのセッション宛ての handed になる
+- 同じメモは複数のセッションに伝わるので、直すセッションは先に着手 `taken_by` を取る (`park take`)。取れるのは 1 つの
+  セッションだけで、そのセッションが終了するとほかが取り直せる。daemon から pane の見えないセッション (rex の block の外、
+  `claude -p`) は取れない
+- 生きているセッションが着手したメモは、アプリから渡せない。直さないまま忘れられた着手は、上の `park set` の `open` で
+  外す。外さずに渡すなら、`park set` か `park hand` の JSON に `"force":true` を足す
 
 ### 終了したセッションのタスクと作業、済んだ issue / PR を一覧から外す
 

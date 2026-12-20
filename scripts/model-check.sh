@@ -93,6 +93,18 @@ run models/handoff NoticeOverlap NoticeOverlapBoth.cfg violated
 run models/handoff NoticeOverlap NoticeOverlapPeerFirst.cfg violated
 # 両方を選んでから片方を捨てると、捨てた知らせが伝えたことになって伝わらない (ToldIsShown の反例)。
 run models/handoff NoticeOverlap NoticeOverlapDrop.cfg violated
+# 同じメモを受け取ったセッションの 1 つだけが、直す前に着手を取る形 (parking の Take)。見えないセッションは取れない。
+run models/handoff MemoFix MemoFix.cfg holds
+# 着手を取らずに直すと、同じメモを受け取った 2 つのセッションが両方とも直す (OneFixer の反例、以前の実装)。
+run models/handoff MemoFix MemoFixNoLease.cfg violated
+# 終了したセッションの着手を取り直せないと、メモを誰も直せなくなる (NotStuck の反例)。
+run models/handoff MemoFix MemoFixNoSteal.cfg violated
+# status.json に載らないセッションも着手を取れると、生きたまま取り直される (OneFixer の反例)。
+run models/handoff MemoFix MemoFixUnseen.cfg violated
+# 着手されたメモをアプリから渡すと、渡した先と着手したセッションが両方とも直す (OneFixer の反例、force で受け入れる形)。
+run models/handoff MemoFix MemoFixHand.cfg violated
+# 取り直された後に、終了したセッションを resume して続きを直す (OneFixer の反例、受け入れた限界)。
+run models/handoff MemoFix MemoFixResume.cfg violated
 # 結びつけと edge add / edge rm を edges/.lock の中で読んで書く形 (edge パッケージの Bind、Add、Remove)。
 run models/handoff EdgeBind EdgeBind.cfg holds
 # lock 無しで edge add が読んでから書くと、間に結びついた端点を名前に戻す (BindOnce の反例)。

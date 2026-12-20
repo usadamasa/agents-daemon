@@ -24,6 +24,8 @@ var defTypes = map[string]reflect.Type{
 	"ParkDiscardRequest":  reflect.TypeFor[ParkDiscardRequest](),
 	"ParkWithdrawRequest": reflect.TypeFor[ParkWithdrawRequest](),
 	"ParkAdoptRequest":    reflect.TypeFor[ParkAdoptRequest](),
+	"ParkTakeRequest":     reflect.TypeFor[ParkTakeRequest](),
+	"ParkingTaker":        reflect.TypeFor[ParkingTaker](),
 	"WorkSetRequest":      reflect.TypeFor[WorkSetRequest](),
 	"WorkGetRequest":      reflect.TypeFor[WorkGetRequest](),
 	"PeersRequest":        reflect.TypeFor[PeersRequest](),

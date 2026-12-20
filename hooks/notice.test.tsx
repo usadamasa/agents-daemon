@@ -47,8 +47,9 @@ function world(on: On, answers: Record<string, unknown>, failing: string[] = [])
     if (key === LIST.join(' ')) ran.list++
     if (key === WORK.join(' ')) ran.work++
     const command = e.argv[0] === BIN ? e.argv.slice(1).join(' ') : ''
-    if (command === 'park set' || command === 'event-log') sent.push({ command, req: JSON.parse(e.init?.stdin ?? '') })
-    const answer = answers[command === 'park set' ? command : key]
+    const written = ['park set', 'park take', 'park release'].includes(command)
+    if (written || command === 'event-log') sent.push({ command, req: JSON.parse(e.init?.stdin ?? '') })
+    const answer = answers[written ? command : key]
     if (answer instanceof Error) return { value: output('', 1, answer.message) }
     return { value: output(JSON.stringify(answer ?? [])) }
   })
@@ -134,6 +135,52 @@ test('memo_acted の fixed は、メモを open からこのセッション宛�
     { command: 'event-log', req: { session_id: 'SELF', event: 'mod.notice.acted', fields: [{ key: 'memo', value: 'm1' }, { key: 'action', value: 'fixed' }, { key: 'closed', value: 'true' }] } },
   ])
   expect(String(res.result)).toMatch(/m1.*片付けました/)
+})
+
+test('memo_acted の fixing は、直す前に park take で着手を取り、取れたら直してよいと返す', async ($, on) => {
+  const w = world(on, { ...DELIVERED, 'park take': { id: 'm1', status: 'open', taken_by: 'SELF' } })
+  await deliver($)
+  w.sent.length = 0
+
+  const res = await acted($, { id: 'm1', action: 'fixing' })
+
+  expect(w.sent).toEqual([
+    { command: 'park take', req: { id: 'm1', session_id: 'SELF' } },
+    { command: 'event-log', req: { session_id: 'SELF', event: 'mod.notice.acted', fields: [{ key: 'memo', value: 'm1' }, { key: 'action', value: 'fixing' }, { key: 'ok', value: 'true' }] } },
+  ])
+  expect(String(res.result)).toMatch(/m1 に着手しました/)
+})
+
+test('memo_acted の fixing が断られたら、直さないことと理由を model へ返す (models/handoff の MemoFix)', async ($, on) => {
+  const w = world(on, { ...DELIVERED, 'park take': new Error('メモ m1 はセッション OTHER が着手している') })
+  await deliver($)
+
+  const res = await acted($, { id: 'm1', action: 'fixing' })
+
+  expect(String(res.result)).toMatch(/着手できません.*直さず.*OTHER が着手している/)
+  expect(w.sent.at(-1)?.req.fields).toEqual([{ key: 'memo', value: 'm1' }, { key: 'action', value: 'fixing' }, { key: 'ok', value: 'false' }])
+})
+
+test('memo_acted の release は、取った着手を park release で返す', async ($, on) => {
+  const w = world(on, { ...DELIVERED, 'park release': { id: 'm1', status: 'open' } })
+  await deliver($)
+  w.sent.length = 0
+
+  const res = await acted($, { id: 'm1', action: 'release' })
+
+  expect(w.sent[0]).toEqual({ command: 'park release', req: { id: 'm1', session_id: 'SELF' } })
+  expect(String(res.result)).toMatch(/着手を返しました/)
+})
+
+test('着手されたメモには、着手したセッションを添えて伝える。自分の着手は続きとして伝える', async ($, on) => {
+  world(on, { [LIST.join(' ')]: [memo('m1', '人の', ['a.go'], ['OTHER'], { taken_by: 'PEER' }), memo('m2', '自分の', ['a.go'], ['OTHER'], { taken_by: 'SELF' }), memo('m3', '空き', ['a.go'])] })
+  await $.session.start(START)
+
+  const text = context(await touch($, 'Read', `${CWD}/a.go`))
+  expect(text).toMatch(/人の \(m1\)\n {2}着手: セッション PEER が着手済み/)
+  expect(text).toMatch(/自分の \(m2\)\n {2}着手: このセッションが着手中/)
+  expect(text.match(/ {2}着手: /g)).toHaveLength(2)
+  expect(text).toMatch(/直す前に.*memo_acted の fixing/)
 })
 
 test('memo_acted の considered は、メモの status を変えずにログだけ残す', async ($, on) => {

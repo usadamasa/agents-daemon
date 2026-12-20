@@ -30,7 +30,7 @@ func Commands() []*cobra.Command {
 	return []*cobra.Command{newParkCmd(), newSpawnCmd(), newSpawnedSessionCmd(), newTellCmd(), newFocusCmd(), newTabLabelCmd()}
 }
 
-// newParkCmd は `agents-daemon park add|set|list|discard|withdraw|adopt|hand` を組み立てる (parking、parkhand)。
+// newParkCmd は `agents-daemon park add|set|take|release|list|discard|withdraw|adopt|hand` を組み立てる (parking、parkhand)。
 // 入力は stdin の JSON で受け、結果は JSON で stdout に出す。
 func newParkCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "park", Short: "パーキングロット (脇のメモ) を置く・書き換える・一覧する"}
@@ -60,7 +60,13 @@ func newParkCmd() *cobra.Command {
 		case req.ToRepo != "":
 			dest = parking.ToRepo(req.ToRepo)
 		}
-		return parkSet(p.StateDir(), parking.New(p.StateDir()), req.SessionID, req.ID, req.Status, req.From, dest, time.Now())
+		return parkSet(p.StateDir(), parking.New(p.StateDir()), req.SessionID, req.ID, req.Status, req.From, dest, unlessTaken(p, req.Force), time.Now())
+	}))
+	take := sub("take", "stdin の ParkTakeRequest で open のメモの着手をセッションに取らせ、ParkingItem を出す", statecmd.Decoded("ParkTakeRequest", func(p apppath.Paths, req protocol.ParkTakeRequest) (any, error) {
+		return parkTake(p.StateDir(), parking.New(p.StateDir()), req.SessionID, req.ID, visiblePanes(p), time.Now())
+	}))
+	release := sub("release", "stdin の ParkTakeRequest でセッションが取った着手を返し、ParkingItem を出す", statecmd.Decoded("ParkTakeRequest", func(p apppath.Paths, req protocol.ParkTakeRequest) (any, error) {
+		return parkRelease(p.StateDir(), parking.New(p.StateDir()), req.SessionID, req.ID, time.Now())
 	}))
 	list := sub("list", "stdin の ParkListRequest で絞ったメモを ParkingItemList で出す", statecmd.Decoded("ParkListRequest", func(p apppath.Paths, req protocol.ParkListRequest) (any, error) {
 		repo := req.Repo
@@ -94,8 +100,21 @@ func newParkCmd() *cobra.Command {
 		}
 		return parkAdopt(p.StateDir(), parking.New(p.StateDir()), tasklog.New(p.StateDir()), req.SessionID, sessionID, taskID, exited, time.Now())
 	}))
-	cmd.AddCommand(add, set, list, discard, withdraw, adopt, newParkHandCmd())
+	cmd.AddCommand(add, set, take, release, list, discard, withdraw, adopt, newParkHandCmd())
 	return cmd
+}
+
+// visiblePanes は着手の判定に使う、daemon から pane の見えるセッションの読み方。
+func visiblePanes(p apppath.Paths) parking.Panes {
+	return func() (map[string]bool, error) { return daemonstate.VisibleSessions(statefs.OS(), p) }
+}
+
+// unlessTaken は parkSet に渡す着手の検査。force なら検査しない (nil)。
+func unlessTaken(p apppath.Paths, force bool) parking.Panes {
+	if force {
+		return nil
+	}
+	return visiblePanes(p)
 }
 
 // newParkHandCmd は `agents-daemon park hand` を組み立てる (parkhand)。rex を叩くので、実行されるコマンド自身の
@@ -107,7 +126,7 @@ func newParkHandCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return statecmd.Run(cmd, statecmd.Decoded("ParkHandRequest", func(p apppath.Paths, req protocol.ParkHandRequest) (any, error) {
-				runner, err := newHandRunner(p, req.SessionID)
+				runner, err := newHandRunner(p, req.SessionID, req.Force)
 				if err != nil {
 					return nil, err
 				}
@@ -123,7 +142,8 @@ func newParkHandCmd() *cobra.Command {
 }
 
 // newHandRunner は park hand の手段をつなぐ。取る・戻すは park set と同じ書き換えとログ (parkSet)、送るのは tell と spawn。
-func newHandRunner(p apppath.Paths, viewer string) (parkhand.Runner, error) {
+// force なら、生きているセッションが着手したメモも取る。
+func newHandRunner(p apppath.Paths, viewer string, force bool) (parkhand.Runner, error) {
 	store := parking.New(p.StateDir())
 	teller, err := newTellRunner(p)
 	if err != nil {
@@ -132,7 +152,7 @@ func newHandRunner(p apppath.Paths, viewer string) (parkhand.Runner, error) {
 	return parkhand.Runner{
 		Memo: store.Get,
 		Set: func(id, status, from, to string) error {
-			_, err := parkSet(p.StateDir(), store, viewer, id, status, from, to, time.Now())
+			_, err := parkSet(p.StateDir(), store, viewer, id, status, from, to, unlessTaken(p, force), time.Now())
 			return err
 		},
 		Tell: func(ctx context.Context, sessionID, text string) (protocol.TellResult, error) {

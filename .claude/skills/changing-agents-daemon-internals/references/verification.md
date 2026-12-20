@@ -27,6 +27,18 @@ agents-daemon daemon --foreground --dry-run  # このプロセスで回し、起
 2. `doctor` — 前提が揃っているか。pane ごとに transcript の末尾を読め、普通に終わった turn が `none` と分類されること
 3. `daemon --foreground --dry-run` — 実 pane を列挙し、`status` に Claude の pane が並ぶこと
 
+## clone の hook・mod・skill を読み込んで試す
+
+このリポジトリは marketplace.json を持たないので、`--plugin-dir` でセッション単位に読み込む。編集は install し直さずに
+反映される。install 済みの plugin と二重に hook が走らないよう、確認中は install 済みの方を無効にする。
+`<marketplace>` は `claude plugin list` が示す `agents-daemon@` の後ろの名前。
+
+```sh
+claude plugin disable agents-daemon@<marketplace>
+claude --plugin-dir "$PWD"
+claude plugin enable agents-daemon@<marketplace>   # 済んだら戻す
+```
+
 ## 建てたバイナリは共有の置き場を差し替える
 
 `task install` と `hooks/build-daemon.sh` は、hook と全セッションの mod と daemon が使う同じ置き場

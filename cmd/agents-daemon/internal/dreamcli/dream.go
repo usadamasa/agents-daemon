@@ -116,7 +116,7 @@ func newDreamPolicyCmd() *cobra.Command {
 		Short: "config.json の dream.policy が指す規約を合わせて JSON で出す",
 		Long: "config.json の dream.policy が指す規約のファイルを順に読んで合わせ、JSON で stdout に出す。\n" +
 			"キーが無ければ空の規約 ({}) を出す。読めない・壊れている規約があればエラーで止まる。\n" +
-			"規約のファイルの形は README の「利用者の設定」にある。",
+			"規約のファイルの形は agents-daemon:dream skill の references/policy.md にある。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env, err := resolveDreamEnv()

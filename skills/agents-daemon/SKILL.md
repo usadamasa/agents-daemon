@@ -44,4 +44,4 @@ plugin root の `README.md` の「役割」が持つ。コマンドと既知の�
 
 | ファイル | 中身 |
 | ---- | ---- |
-| [operations.md](references/operations.md) | コマンド、設定、既知の制約 |
+| [operations.md](references/operations.md) | コマンド、設定、依存図のアプリ、既知の制約 |

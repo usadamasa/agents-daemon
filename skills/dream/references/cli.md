@@ -2,8 +2,7 @@
 
 `dream` skill が使う Go の実行系。agents-daemon のバイナリの `dream` サブコマンドとして、
 `harvest` / `mine` / `stage` / `adopt` / `forget` / `check` / `policy` の 7 つを提供する。
-利用者の規約 (config.json の `dream.policy`) の形は
-[README の「利用者の設定」](../../../README.md#利用者の設定) にある。
+利用者の規約 (config.json の `dream.policy`) の形は [policy.md](policy.md) にある。
 
 本ファイルはどう動くかの実装リファレンス。いつ・何のために実行するかは skill 本体が持ち、
 呼び方 (絶対パス、sandbox の除外) は [pipeline.md](pipeline.md) にある。

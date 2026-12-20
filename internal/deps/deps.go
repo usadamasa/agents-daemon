@@ -24,6 +24,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
+	"github.com/usadamasa/agents-daemon/internal/live"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/ref"
@@ -72,7 +73,7 @@ type input struct {
 func build(in input) Deps {
 	d := Deps{Repos: []protocol.DepsRepo{}, StaleMemoDays: int(parking.StaleAfter / (24 * time.Hour))}
 	var panes map[string]*daemonstate.PaneStatus
-	d.DaemonRunning, d.UpdatedAt, panes = livePanes(in)
+	d.DaemonRunning, d.UpdatedAt, panes = live.Panes(in.PID, in.Snapshot)
 	d.RexPlacement = d.UpdatedAt != nil && in.Snapshot.RexPlacement
 	cards := collect(in, panes)
 	open := parking.Filter(in.Parking, "", parking.StatusOpen)
@@ -180,33 +181,13 @@ func sessionIDs(cards []graph.Card, open, handed []parking.Item) map[string]bool
 	return ids
 }
 
-// livePanes は daemon が動いているか、status.json の更新時刻、生きているセッションの
-// pane (session ID ごと) を返す。前の daemon が残した status.json は使わない (status コマンドと同じ判断)。
-func livePanes(in input) (running bool, updatedAt *time.Time, panes map[string]*daemonstate.PaneStatus) {
-	panes = map[string]*daemonstate.PaneStatus{}
-	if in.PID == 0 {
-		return false, nil, panes
-	}
-	if in.Snapshot == nil || in.Snapshot.PID != in.PID {
-		return true, nil, panes
-	}
-	updated := in.Snapshot.UpdatedAt
-	for i := range in.Snapshot.Panes {
-		p := &in.Snapshot.Panes[i]
-		if p.SessionID != "" {
-			panes[p.SessionID] = p
-		}
-	}
-	return true, &updated, panes
-}
-
 // collect はタスク、TodoWrite の項目、タスクの無いセッションの作業をノードの材料にする。表示名 (Session) は
 // 呼び手が付ける。タスクの無いセッションは作業の記録 (work) から作り、生きていても終了していても載る (#368)。記録の無い
 // 生きているセッション (plugin の更新前に起きたもの) は pane から作る。タスクがあっても生きていて進行中の作業が無ければ、
 // セッションの活動の置き場として作業の記録からノードを作る (#489)。
 func collect(in input, panes map[string]*daemonstate.PaneStatus) []graph.Card {
 	var cards []graph.Card
-	acts := activities(panes, in.Works)
+	acts := live.Sessions(panes, in.Works)
 	withTasks := map[string]bool{}
 	inProgress := map[string]bool{}
 	for _, t := range in.Tasks {
@@ -214,7 +195,7 @@ func collect(in input, panes map[string]*daemonstate.PaneStatus) []graph.Card {
 		inProgress[t.SessionID] = inProgress[t.SessionID] || t.Status == "in_progress"
 		a, live := acts[t.SessionID]
 		cards = append(cards, graph.Card{Key: ref.Task(t.SessionID, t.ID), Kind: graph.KindTask, TaskID: t.ID, Description: t.Description, Title: t.Subject, SessionID: t.SessionID,
-			CWD: t.CWD, Live: live, Status: t.Status, Activity: a.act, Summary: a.summaryFor(t.Status)})
+			CWD: t.CWD, Live: live, Status: t.Status, Activity: a.Activity, Summary: a.SummaryFor(t.Status)})
 	}
 	for _, list := range in.Todos {
 		withTasks[list.SessionID] = true
@@ -222,30 +203,30 @@ func collect(in input, panes map[string]*daemonstate.PaneStatus) []graph.Card {
 		for i, todo := range list.Todos {
 			inProgress[list.SessionID] = inProgress[list.SessionID] || todo.Status == "in_progress"
 			cards = append(cards, graph.Card{Key: ref.Todo(list.SessionID, i), Kind: graph.KindTodo, Title: todo.Content, SessionID: list.SessionID,
-				CWD: list.CWD, Live: live, Status: todo.Status, Activity: a.act, Summary: a.summaryFor(todo.Status)})
+				CWD: list.CWD, Live: live, Status: todo.Status, Activity: a.Activity, Summary: a.SummaryFor(todo.Status)})
 		}
 	}
 	withWork := map[string]bool{}
 	for _, w := range in.Works {
-		a, live := acts[w.SessionID]
-		if withTasks[w.SessionID] && (inProgress[w.SessionID] || !live) {
+		a, alive := acts[w.SessionID]
+		if withTasks[w.SessionID] && (inProgress[w.SessionID] || !alive) {
 			continue
 		}
 		withWork[w.SessionID] = true
 		summary := w.Summary
-		if live {
-			summary = a.msg
+		if alive {
+			summary = a.Message
 		}
-		cards = append(cards, graph.Card{Key: ref.SessionID(w.SessionID), Kind: graph.KindSession, Origin: workOrigin(w), Title: workTitle(w, in.SessionNames[w.SessionID]), Summary: summary,
-			SessionID: w.SessionID, CWD: w.CWD, Live: live, Status: "in_progress", Activity: a.act, StatusOnly: withTasks[w.SessionID]})
+		cards = append(cards, graph.Card{Key: ref.SessionID(w.SessionID), Kind: graph.KindSession, Origin: workOrigin(w), Title: live.WorkTitle(w, in.SessionNames[w.SessionID]), Summary: summary,
+			SessionID: w.SessionID, CWD: w.CWD, Live: alive, Status: "in_progress", Activity: a.Activity, StatusOnly: withTasks[w.SessionID]})
 	}
 	for id, p := range panes {
 		if withTasks[id] || withWork[id] {
 			continue
 		}
 		a := acts[id]
-		cards = append(cards, graph.Card{Key: ref.SessionID(id), Kind: graph.KindSession, Origin: originPane, Title: sessionName(p, in.SessionNames[id]), Summary: a.msg, SessionID: id,
-			CWD: p.CWD, Live: true, Status: "in_progress", Activity: a.act})
+		cards = append(cards, graph.Card{Key: ref.SessionID(id), Kind: graph.KindSession, Origin: originPane, Title: live.PlaceName(p.CWD, in.SessionNames[id]), Summary: a.Message, SessionID: id,
+			CWD: p.CWD, Live: true, Status: "in_progress", Activity: a.Activity})
 	}
 	return cards
 }
@@ -271,17 +252,6 @@ func workOrigin(w worklog.Record) string {
 	}
 }
 
-// workTitle は作業の記録の見せる題。記録に題が無ければ (prompt を打つ前の Stop) セッション名か session ID。
-func workTitle(w worklog.Record, name string) string {
-	if title := worklog.Title(w); title != "" {
-		return title
-	}
-	if name != "" {
-		return name
-	}
-	return filepath.Base(w.CWD)
-}
-
 // sessionSubject はタスクの無いセッションの見出し。Claude Code が申告した今の作業 (作業中ならその作業、
 // ターンを終えたら要約、permission 待ちなら approve <tool>: ...) を出し、申告が無ければ (起動直後、古い record)
 // どのセッションかが分かるよう、セッション名 (name) か cwd の末尾にする。
@@ -290,17 +260,7 @@ func sessionSubject(p *daemonstate.PaneStatus, name string) string {
 	if p.AgentMessage != "" {
 		return p.AgentMessage
 	}
-	return sessionName(p, name)
-}
-
-// sessionName は依存図のタスクの無いセッションのノードの題。渡された側は TaskCreate しないことが多く、msg を題に
-// すると最終ターンの要約になって何を渡したか読めないので、セッション名 (無ければ cwd の末尾) にする (#394)。
-// msg はノードの summary に回す。
-func sessionName(p *daemonstate.PaneStatus, name string) string {
-	if name != "" {
-		return name
-	}
-	return filepath.Base(p.CWD)
+	return live.PlaceName(p.CWD, name)
 }
 
 // arrange は生きているセッションとメモを repo へ分けて並べる。セッションは作業の cwd の repo に入る (タスクの無い

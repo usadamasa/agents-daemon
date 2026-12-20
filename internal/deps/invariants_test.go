@@ -14,6 +14,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
+	"github.com/usadamasa/agents-daemon/internal/live"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
 	"github.com/usadamasa/agents-daemon/internal/tasklog/record"
@@ -81,7 +82,7 @@ func TestCollect_カードのKeyは一意(t *testing.T) {
 	for seed := range 2000 {
 		r := rand.New(rand.NewPCG(uint64(seed), 82)) // #nosec G115 -- seed は非負
 		in := randomDepsInput(r)
-		_, _, panes := livePanes(in)
+		_, _, panes := live.Panes(in.PID, in.Snapshot)
 		seen := map[string]bool{}
 		for _, c := range collect(in, panes) {
 			if seen[c.Key] {

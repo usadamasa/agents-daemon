@@ -222,6 +222,75 @@ export const definitions = {
       }
     }
   },
+  "PeersRequest": {
+    "description": "peers の stdin。cwd と同じ repo で動いているほかのセッションを RepoPeerList で出す。daemon が動いていなければ空",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "session_id",
+      "cwd"
+    ],
+    "properties": {
+      "session_id": {
+        "type": "string",
+        "description": "呼んだセッションの ID。一覧から除く"
+      },
+      "cwd": {
+        "type": "string",
+        "description": "呼んだセッションの cwd。repo をここから決める"
+      }
+    }
+  },
+  "RepoPeerList": {
+    "description": "peers の出力。session ID の順",
+    "type": "array",
+    "items": {
+      "$ref": "#/$defs/RepoPeer"
+    }
+  },
+  "RepoPeer": {
+    "description": "同じ repo で動いている別のセッション 1 つ",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "session_id",
+      "title",
+      "state",
+      "cwd"
+    ],
+    "properties": {
+      "session_id": {
+        "type": "string"
+      },
+      "session_name": {
+        "type": "string",
+        "description": "ListAgents の名前 (SendMessage の宛先に書く形)。引けなければ無い"
+      },
+      "title": {
+        "type": "string",
+        "description": "作業の題。依存図の kind session のノードの題と同じ規則で決める"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "working",
+          "done",
+          "unknown",
+          "question",
+          "permission",
+          "error"
+        ],
+        "description": "セッションの活動。語は GraphNode.state と同じ"
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "branch": {
+        "type": "string",
+        "description": "cwd の branch。detached HEAD か git の外なら無い"
+      }
+    }
+  },
   "Work": {
     "description": "セッション 1 つの作業の記録 (work get、work set の出力)。hook が書く事実 (最初の prompt の題、最後のターンの要約、turns、最後の prompt と Stop の時刻、始まりと終わり) と、人の直した題、companion の推定の題",
     "type": "object",

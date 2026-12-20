@@ -35,7 +35,9 @@
 //	mod.notice                ファイルを触った tool の結果で model にメモを伝えた (tool、memos)
 //	mod.notice.acted          伝えたメモに model が反応した (memo、action=fixed は直した、considered は判断に使った。fixed は一覧から片付けたかの closed も)
 //	mod.notice.failed         伝えるメモを選べなかった (reason)
-//	mod.handoff.unlinked      SendMessage の宛先に依存の辺が無いことを model に伝えた (session)
+//	mod.peers                 同じ repo で動くほかのセッションを model に伝えた (tool、sessions)
+//	mod.peers.failed          同じ repo のセッションを読めなかった (reason)
+//	mod.handoff.unlinked     SendMessage の宛先に依存の辺が無いことを model に伝えた (session)
 //	mod.handoff.failed        SendMessage の宛先の辺を確かめる依存図を読めなかった (reason)
 //	mod.open-app.failed       session.start で agent-tasks を開けなかった (reason)
 //	mod.tab.renamed           共有の rex session のタブの名前を作業に合わせて付け直した

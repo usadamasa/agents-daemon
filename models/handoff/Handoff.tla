@@ -10,7 +10,7 @@
    - spawn は rex の session を作ってから claude が前景になるのを待ち、待ち切れなければ foreground=false で返す。pane は残り、
      claude が起動していることもある (spawn/spawn.go の waitForClaude)。park hand はそのメモを戻さず handed のまま残す。
    - deps は status.json が今の daemon のものでなければ pane を空として扱い、未完了のタスクを exited と描く
-     (deps/deps.go の livePanes、graph.go)。Adopt は「今の daemon がタスクの記録より後に書いた status.json に
+     (live の Panes、graph.go)。Adopt は「今の daemon がタスクの記録より後に書いた status.json に
      そのセッションの pane が無い」ときだけ通す (daemonstate の SessionExited、parking/place.go の Adopt)。
    - Adopt はメモを書いてからタスクの記録を消す 2 手 (place.go)。
    - 取るときは宛先 (peer と self は sid:<session_id>、spawn は起こす先の repo:<path>) を同じ park set の to_session / to_repo で
@@ -177,7 +177,7 @@ DaemonTick == /\ seen' = IF live THEN "live" ELSE "exited"
               /\ UNCHANGED <<memo, handoff, view, pc, attempts, deliveries, sessions, live, task, taskMemo, adoptedLive>>
 
 (* daemon が止まる・入れ替わる。止まっている間と、前の daemon が残した status.json しか無い間は、deps は pane を
-   空として扱い (deps.go の livePanes)、Adopt は受け付けない。 *)
+   空として扱い (live の Panes)、Adopt は受け付けない。 *)
 DaemonStop == /\ seen /= "none" /\ seen' = "none"
               /\ UNCHANGED <<memo, handoff, view, pc, attempts, deliveries, sessions, live, task, taskMemo, adoptedLive>>
 

@@ -25,7 +25,7 @@ description: >-
 | `area: housekeeping` | worktree の回収と保持期間での掃除。`worktree`、`daemon/housekeeping.go` |
 | `area: lifecycle` | バイナリの用意と更新、daemon の起動と入れ替え、`doctor`、setup skill、CLI 共通のオプション |
 | `area: mod` | Claude Code の mod (`hooks/*.ts`、`hooks/*.tsx`) の仕組みそのものと、本体の拡張点 (mod、MCP) を daemon に取り込む検討 |
-| `area: coordination` | 互いを知らない独立したセッション同士の気づき合い、予約と排他、仕事の配分。送達の中の排他は `area: handoff` |
+| `area: coordination` | 互いを知らない独立したセッション同士の気づき合い (`peers`、peer-notice)、予約と排他、仕事の配分。送達の中の排他は `area: handoff` |
 | `area: dev` | CI、lint、テスト、パッケージ構成、TLA+ のモデル、保守用の skill と docs |
 
 ボードと pane の issue は、見た目が変わっても機能が続いているので `area: deps-graph` に入る。

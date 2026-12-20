@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import { runDaemon } from './daemon-bin'
 import { logChange, logEvent, reason, settle } from './log'
@@ -65,9 +65,6 @@ export const registerNotice: Register = on => {
   on('tool.call', { tool: 'mcp__agents-daemon__memo_acted' }, ($, e) =>
     acted($, e as unknown as Record<string, unknown>).catch(err => ({ deny: `反応を記録できませんでした: ${String(err)}` })),
   )
-  on('tool.call', { tool: 'Read' }, async ($, e, next) => notice($, e.tool, e.file_path, e.agentId, await next(e)))
-  on('tool.call', { tool: 'Edit' }, async ($, e, next) => notice($, e.tool, e.file_path, e.agentId, await next(e)))
-  on('tool.call', { tool: 'Write' }, async ($, e, next) => notice($, e.tool, e.file_path, e.agentId, await next(e)))
 }
 
 // acted は model の反応をログに残す。fixed なら、メモをこのセッション宛ての handed にして一覧から片付ける。open からだけ
@@ -90,18 +87,18 @@ async function acted($: EngineInterface, args: Record<string, unknown>): Promise
   return { result: `メモ ${id} を直したことを記録しました。メモは片付けられませんでした: ${stderr.trim() || `exit ${exitCode}`}` }
 }
 
-// notice は tool の結果に path のメモを添える。通知は補助なので、失敗しても tool の結果はそのまま返す。
-async function notice<R extends ToolCallResult>($: EngineInterface, tool: string, path: string, agentId: string | undefined, ran: R): Promise<R> {
-  if (ran.deny !== undefined || ran.isError || agentId !== undefined) return ran
+// memoNotice は path のメモのうち、まだ伝えていないものを伝える文を返す。無いか読めなければ undefined。
+// 結果に添えるのは hooks/tool-notice.ts。
+export async function memoNotice($: EngineInterface, tool: string, path: string): Promise<string | undefined> {
   try {
     const memos = await claim($, path)
     await settle($, 'notice')
-    if (memos.length === 0) return ran
+    if (memos.length === 0) return undefined
     await logEvent($, 'mod.notice', { tool, memos: memos.map(m => m.id).join(',') })
-    return { ...ran, context: [...(ran.context ?? []), describe(path, memos)] }
+    return describe(path, memos)
   } catch (err) {
     await logChange($, 'notice', 'mod.notice.failed', { reason: reason(err, 'park list') })
-    return ran
+    return undefined
   }
 }
 
@@ -127,7 +124,7 @@ async function claim($: EngineInterface, path: string): Promise<ParkingItem[]> {
 }
 
 // compactions はこのセッションの作業の記録の compact の回数。記録が無い (prompt の前) か読めなければ 0。
-async function compactions($: EngineInterface, sessionID: string): Promise<number> {
+export async function compactions($: EngineInterface, sessionID: string): Promise<number> {
   const { exitCode, stdout } = await runDaemon($, 'work get', { session_id: sessionID })
   if (exitCode !== 0) return 0
   return (JSON.parse(stdout) as Partial<Work>).compactions ?? 0

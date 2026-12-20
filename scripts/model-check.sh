@@ -85,6 +85,14 @@ run models/handoff FileNotice FileNoticeRace.cfg violated
 run models/handoff FileNotice FileNoticeCompact.cfg violated
 # compact の回数の記録が最初の tool の呼び出しに遅れると、その呼び出しは伝え直さない (Informed の反例)。
 run models/handoff FileNotice FileNoticeLag.cfg violated
+# 1 つの tool の結果に添える知らせを 1 つに絞り、メモを添えたらセッションの知らせを次の結果へ回す形 (hooks/tool-notice.ts)。
+run models/handoff NoticeOverlap NoticeOverlap.cfg holds
+# 2 つの知らせを別々の hook が添えると、1 つの結果に 2 つ重なる (OneGuide の反例)。
+run models/handoff NoticeOverlap NoticeOverlapBoth.cfg violated
+# セッションの知らせを先にすると、メモの files を触った呼び出しがメモを伝えずに終わる (MemoNotMissed の反例)。
+run models/handoff NoticeOverlap NoticeOverlapPeerFirst.cfg violated
+# 両方を選んでから片方を捨てると、捨てた知らせが伝えたことになって伝わらない (ToldIsShown の反例)。
+run models/handoff NoticeOverlap NoticeOverlapDrop.cfg violated
 # 結びつけと edge add / edge rm を edges/.lock の中で読んで書く形 (edge パッケージの Bind、Add、Remove)。
 run models/handoff EdgeBind EdgeBind.cfg holds
 # lock 無しで edge add が読んでから書くと、間に結びついた端点を名前に戻す (BindOnce の反例)。

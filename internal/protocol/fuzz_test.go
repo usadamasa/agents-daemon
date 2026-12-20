@@ -14,6 +14,7 @@ var fuzzDefs = []string{
 	"DepsRequest", "ParkAddRequest", "ParkSetRequest", "ParkListRequest", "ParkDiscardRequest", "ParkWithdrawRequest",
 	"ParkAdoptRequest", "WorkSetRequest", "WorkGetRequest", "ParkHandRequest", "TaskDismissRequest", "EdgeAddRequest",
 	"EdgeRemoveRequest", "SpawnRequest", "TabLabelRequest", "TellRequest", "FocusRequest", "EventLogRequest",
+	"PeersRequest",
 }
 
 // FuzzDecode の性質を、整数の欄の書き方 (小数点、指数、int に収まらない大きさ) で確かめる。
@@ -48,6 +49,7 @@ func FuzzDecode_スキーマを通る入力はGoの型へ読める(f *testing.F)
 		`{"repo":"/r","prompt":"p","prompt_file":"f","session":"x","new_session":true,"session_id":"u","fork_from":"v","model":"m","label":"l"}`,
 		`{"label":"l"}`, `{"to_session":"s","text":"t","session_id":"a"}`, `{"to_session":"s","session_id":"a"}`,
 		`{"session_id":"s","event":"e","fields":[{"key":"k","value":"v"}]}`,
+		`{"session_id":"s","cwd":"/w"}`,
 	} {
 		f.Add(uint8(i), []byte(s))
 	}

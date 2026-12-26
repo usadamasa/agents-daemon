@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026.1226.0](https://github.com/usadamasa/agents-daemon/compare/2026.1220.3...2026.1226.0) - 2026-12-26
+
+### Features
+- feat: TLA+ で証明した性質が実装で担保されているかを CI で確かめられるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/864
+- test: 辺の note の #N が、アプリと daemon で同じ repo を指すことを確かめられるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/868
+### Bug Fixes
+- fix: owner/repo の大文字小文字が違っても、依存図の #N が正しいページへリンクされるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/869
+- fix: 完了したタスクが、並列の TaskList で未完了へ戻らないようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/870
+### Dependencies
+- build(deps): Bump github.com/coder/websocket from 1.8.16 to 1.8.17 by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/876
+- build(deps): Bump actions/create-github-app-token from 3.4.0 to 3.5.0 by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/875
+- build(deps): Bump nixpkgs from `39b5f66` to `23bf328` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/878
+- build(deps): Bump Songmu/tagpr from 1.22.0 to 1.22.1 by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/877
+
 ## [2026.1220.3](https://github.com/usadamasa/agents-daemon/compare/2026.1220.2...2026.1220.3) - 2026-12-20
 
 ### Features

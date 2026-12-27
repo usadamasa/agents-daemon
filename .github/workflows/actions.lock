@@ -9,6 +9,9 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'dorny/paths-filter@v4.0.3'
         - 'usadamasa/gh-manage@main'
+    '.github/workflows/claude-review-remeasure.yaml':
+        - 'actions/checkout@v7.0.1'
+        - 'anthropics/claude-code-action@v1.0.296'
     '.github/workflows/claude-review.yaml':
         - 'actions/checkout@v7.0.1'
         - 'usadamasa/gh-manage@main'

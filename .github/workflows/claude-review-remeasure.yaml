@@ -1,0 +1,108 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: claude-review-remeasure
+
+# 計測用。main へマージしない (usadamasa/workspace#102)。
+# 判定済みの PR の commit を、gh-manage v2026.1227.0 の claude-review の基準で判定し直し、結果を job のログに出す。
+# 対象の PR には何も書かない。手順は gh-manage の actions/claude-review/action.yml と同じ
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+
+permissions: {}
+
+jobs:
+  judge:
+    if: github.head_ref == 'claude/project-thread-ordx8r'
+    name: judge ${{ matrix.pr }} ${{ matrix.head }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - {pr: 841, head: ae9e5a80d6a62e89023d0192fe226028cc91c935, base: 7f00a7d24709aa99c8443030c2d9a5aceeb78bf5}
+          - {pr: 842, head: 6e6b8878fec7f56f68f68f36253031ef85e1a34e, base: 0299e3d703b180ba87b72bbcc1d943783ef07704}
+          - {pr: 843, head: f56c2ccff65bdc77239d67d70074225404217ddf, base: 00405d0f0094096287700829e6b910d321d142f5}
+          - {pr: 844, head: bfc8fc738490d93d3f4ecdf33e268d1358b29e36, base: d64bf14f5033bbb6dbe4f370303e997b3b78d062}
+          - {pr: 845, head: aff3273d5b75d009ccacc9182b68d88645f11b1d, base: 5200a567c25db223ebfc67f1b01b7d67b00db93f}
+          - {pr: 848, head: e42f1edf02b068041b447b01da2bc89daec83a73, base: dfe50edabcafabbd6cbc01786b7b95487ba3217d}
+          - {pr: 853, head: 6a562cda177ca690c5c96f6f63b67f50f94ae08c, base: 3543d6a7cd75831a2e47bb4dd7f30bdb4490dfca}
+          - {pr: 854, head: cfd2feba660797e2851b918c8680e49848c29b13, base: 1ad054048a8b8b2c480ffcbd1c43661b5dcd5732}
+          - {pr: 855, head: 3dac6d222d96b75259d73866b652452b9d074fdc, base: 52d88e1920a26cc710a7ea95f4ad85e505f1d92f}
+          - {pr: 859, head: 2b3487b401cc00c43d063d3f2793aeb9603f9572, base: 7aaf078c3a16c7ea8901f24e5b45643d77f3cb49}
+          - {pr: 868, head: 4feb7294b3901b9c3b5deed60ae1bb90c91171b3, base: 430e70a9f5ffacb76eafd6c6d860f430dec54d15}
+          - {pr: 869, head: f8f4d3f8f42531a8f52c64e6e9cedb70508089cc, base: e58c9df32bc15250e29d17f91bd30a4cc46f9587}
+          - {pr: 870, head: 06a81f32e6a929125e75feae65472eea11fd6f90, base: bf7a68dbfb84ef94410c8d506ce2090b099dd72c}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ matrix.base }}
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: usadamasa/gh-manage
+          ref: v2026.1227.0
+          path: remeasure-tools
+          sparse-checkout: actions/claude-review
+          persist-credentials: false
+      - run: mv remeasure-tools "$RUNNER_TEMP/remeasure-tools"
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ matrix.base }}
+          HEAD_SHA: ${{ matrix.head }}
+          HAS_CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          WORK_DIR: ${{ runner.temp }}/claude-review
+          EXTRA_HIGH_RISK_PATHS: |
+            ^\.claude-plugin/
+            ^hooks/[^./]+\.(ts|tsx|sh|json)$
+            ^hooks/lib/
+            ^scripts/
+            ^\.go-arch-lint\.yml$
+            ^tsconfig\.json$
+            ^ci/mod-types/
+            ^\.tagpr$
+          REVIEW_INSTRUCTIONS: |
+            このリポジトリは Claude Code のセッション群のそばに常駐する Go の daemon と、それを配線する hook・skill の plugin。
+            daemon が rex の pane へ送るキー、ファイルや rex の session を消す処理、バイナリの build・置き場・差し替え (`update`)、
+            state のファイルの形 (`internal/protocol/protocol.schema.json`) が変わるなら high にする。
+            テストや性質 (`invariants_test.go`、`fuzz_test.go`、`models/`) を弱めて通す変更も high にする。
+        run: '"$RUNNER_TEMP/remeasure-tools/actions/claude-review/prepare.sh"'
+      - id: claude
+        if: steps.prepare.outputs.call-claude == 'true'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: ${{ steps.prepare.outputs.prompt }}
+          settings: >-
+            {"permissions":{"blockReadsOutsideWorkingDirectories":true,
+            "deny":["Read(./.git/**)","Read(//proc/**)","Read(//tmp/**)","Read(//home/runner/work/_temp/**)"]}}
+          claude_args: >-
+            --permission-mode default
+            --max-turns 30
+            --disallowedTools Bash,Edit,MultiEdit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,TodoWrite
+            --json-schema '${{ steps.prepare.outputs.schema }}'
+      - env:
+          WORK_DIR: ${{ runner.temp }}/claude-review
+        run: |
+          jq -r . > "$WORK_DIR/structured-output.txt" <<'CLAUDE_REVIEW_STRUCTURED_OUTPUT_JSON'
+          ${{ toJSON(steps.claude.outputs.structured_output) }}
+          CLAUDE_REVIEW_STRUCTURED_OUTPUT_JSON
+      - env:
+          FORCED_PATHS: ${{ steps.prepare.outputs.forced-paths }}
+          HIGH_RISK_PATHS: ${{ steps.prepare.outputs.high-risk-paths }}
+          SKIP_REASON: ${{ steps.prepare.outputs.skip-reason }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+          STRUCTURED_OUTPUT_FILE: ${{ runner.temp }}/claude-review/structured-output.txt
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          verdict=$("$RUNNER_TEMP/remeasure-tools/actions/claude-review/verdict.sh")
+          printf 'REMEASURE_RESULT %s\n' "$verdict"

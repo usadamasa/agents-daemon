@@ -43,7 +43,8 @@ jobs:
           # 利用者の全セッションで動くもの (plugin の manifest、hook と mod、hook が build に使う script) と、
           # CI の検証の設定 (arch-lint、mod の型検査、TLC の script) とリリースの設定。
           # hooks/ の *.test.tsx は実行されないので外す。
-          # daemon の Go のコードは変更のほとんどに当たるので固定せず、review-instructions で high にさせる
+          # 当たっただけでは high にならず、変更の内容で判定される。daemon の Go のコードは変更のほとんどに当たるので含めず、
+          # high にする変更を review-instructions に書く
           high-risk-paths: |
             ^\.claude-plugin/
             ^hooks/[^./]+\.(ts|tsx|sh|json)$

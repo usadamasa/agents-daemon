@@ -145,6 +145,8 @@ export type Handoff = {
   memo?: string
   // 起こした・渡した時刻
   handed_at: string
+  // このセッションが、呼んだセッションへ park hand でメモを渡し返したか。渡した作業が巡って戻ってきた印。tell での渡し返しは記録が無いので出ない
+  returned: boolean
   // 作業の題。依存図の kind session のノードの題と同じ規則で決める。作業の記録も台帳も無ければ無い
   title?: string
   // セッションの活動。語は GraphNode.state と同じ。exited は終了した。unknown は pane の状態を読めないか、daemon がまだ見ていない (起こした直後、daemon が動いていない)

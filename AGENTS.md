@@ -47,6 +47,7 @@ README の「役割」が持つ。機能を足す・外す判断はそこに照�
 | `models/prlink/` | PR からそれを出したセッションへの辺を daemon が導く TLA+ のモデル |
 | `models/spawnedclose/` | 起こした rex session を close で畳む手順と、包み・reaper・利用者が同じ session を閉じる交錯の TLA+ のモデル |
 | `models/card/` | 記録の更新と保持期間の掃除から依存図のカードの状態を導く TLA+ のモデル |
+| `models/lineage/` | 作業を渡す操作と系譜の記録、待ちの辺から、渡し返しと待ちの輪を読む側が見せる TLA+ のモデル |
 | `models/reapcount/` | 起こした rex session の block を数えてから閉じる手順と、その間に足されるタブの交錯の TLA+ のモデル |
 | `flake.nix` | 開発ツールの devShell |
 | `.claude/skills/` | この repo の保守用 skill。plugin には同梱しない |

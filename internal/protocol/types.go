@@ -145,6 +145,8 @@ type Handoff struct {
 	Memo string `json:"memo,omitempty"`
 	// 起こした・渡した時刻。
 	HandedAt time.Time `json:"handed_at"`
+	// このセッションが、呼んだセッションへ park hand でメモを渡し返したか。渡した作業が巡って戻ってきた印。tell での渡し返しは記録が無いので出ない。
+	Returned bool `json:"returned"`
 	// 作業の題。依存図の kind session のノードの題と同じ規則で決める。作業の記録も台帳も無ければ無い。
 	Title string `json:"title,omitempty"`
 	// セッションの活動。語は GraphNode.state と同じ。exited は終了した。unknown は pane の状態を読めないか、daemon がまだ見ていない (起こした直後、daemon が動いていない)。

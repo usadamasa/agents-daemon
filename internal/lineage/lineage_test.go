@@ -182,6 +182,24 @@ func TestDescendants_循環(t *testing.T) {
 	}
 	got := Descendants(recs, mother)
 	if want := []string{childA + "@1", childB + "@1"}; !slices.Equal(descents(got), want) {
-		t.Errorf("Descendants() = %q, want %q", descents(got), want)
+		t.Fatalf("Descendants() = %q, want %q", descents(got), want)
+	}
+	// models/lineage の ReturnShown: 渡した作業が root へ戻る形になったら、root へ渡し返した先に印が付く。
+	if got[0].Returned || !got[1].Returned {
+		t.Errorf("Returned = %v / %v, want false / true (root へ渡し返したのは childB だけ)", got[0].Returned, got[1].Returned)
+	}
+}
+
+func TestDescendants_渡し返しが無ければ印を付けない(t *testing.T) {
+	recs := []Record{
+		{Parent: mother, Child: childA, Via: ViaSpawn, CreatedAt: t0},
+		{Parent: childA, Child: childB, Via: ViaHand, CreatedAt: t0.Add(time.Minute)},
+		{Parent: childB, Child: childA, Via: ViaHand, CreatedAt: t0.Add(2 * time.Minute)},
+		{Child: mother, Via: ViaSpawn, CreatedAt: t0},
+	}
+	for _, d := range Descendants(recs, mother) {
+		if d.Returned {
+			t.Errorf("%s の Returned = true, want false (root へ渡した組が無い)", d.Child)
+		}
 	}
 }

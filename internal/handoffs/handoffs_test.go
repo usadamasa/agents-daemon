@@ -225,6 +225,27 @@ func TestList_作業の記録が無い先(t *testing.T) {
 	}})
 }
 
+// 渡した先が呼んだセッションへ park hand で渡し返していたら、その先に returned を付ける (models/lineage の ReturnShown)。
+// 渡し返していない先には付けない。
+func TestList_渡し返した先に印を付ける(t *testing.T) {
+	p := paths(t)
+	daemonUp(t, p, nil)
+	handed(t, p, t0, lineage.Record{Parent: mother, Child: gone, Via: lineage.ViaSpawn})
+	handed(t, p, t0.Add(time.Minute), lineage.Record{Parent: gone, Child: fresh, Via: lineage.ViaHand, Memo: "m1"})
+	handed(t, p, t0.Add(2*time.Minute), lineage.Record{Parent: fresh, Child: mother, Via: lineage.ViaHand, Memo: "m2"})
+	got, err := handoffs.List(p, protocol.HandoffsRequest{SessionID: mother})
+	if err != nil {
+		t.Fatal(err)
+	}
+	returned := map[string]bool{}
+	for _, h := range got {
+		returned[h.SessionID] = h.Returned
+	}
+	if want := map[string]bool{gone: false, fresh: true}; !reflect.DeepEqual(returned, want) {
+		t.Errorf("returned = %v, want %v", returned, want)
+	}
+}
+
 // 何も渡していないセッションには空の配列を返す (null にしない)。
 func TestList_渡していない(t *testing.T) {
 	p := paths(t)

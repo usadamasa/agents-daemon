@@ -1,12 +1,14 @@
 package parkcli
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/lineage"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
@@ -111,6 +113,33 @@ func TestRecordHand(t *testing.T) {
 				t.Errorf("組 = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// 自分へ渡したメモは組にせず、書けなかった出来事としても残さない (models/lineage の NoSelfLineage)。
+func TestRecordHand_自分へ渡した(t *testing.T) {
+	stateDir := t.TempDir()
+	req := protocol.ParkHandRequest{ID: "m1", Intent: "task", SessionID: "agent-tasks"}
+	recordHand(stateDir, callerSession, req, protocol.ParkHandResult{Delivered: true, Status: parking.StatusHanded, To: callerSession}, lineageAt)
+	if got := lineageRecords(t, stateDir); len(got) != 0 {
+		t.Errorf("組 = %+v, want 無し", got)
+	}
+	if lines := eventLines(t, stateDir); len(lines) != 0 {
+		t.Errorf("出来事のログ = %q, want 無し", lines)
+	}
+}
+
+// 系譜を書く操作は、依存の辺を書かない (models/lineage の LineageAddsNoWait)。
+func TestRecordLineage_待ちの辺を増やさない(t *testing.T) {
+	stateDir := t.TempDir()
+	recordSpawn(stateDir, callerSession, spawn.Request{}, spawn.Result{SessionID: spawnedSession, Foreground: true}, lineageAt)
+	req := protocol.ParkHandRequest{ID: "m1", Intent: "task", SessionID: "agent-tasks"}
+	recordHand(stateDir, spawnedSession, req, protocol.ParkHandResult{Delivered: true, Status: parking.StatusHanded, To: callerSession}, lineageAt)
+	if got := lineageRecords(t, stateDir); len(got) != 2 {
+		t.Fatalf("組 = %+v, want 2 つ", got)
+	}
+	if _, err := os.Stat(edge.New(stateDir).Dir); !os.IsNotExist(err) {
+		t.Errorf("辺の置き場: err = %v, want 無い", err)
 	}
 }
 

@@ -201,6 +201,8 @@ func (s Store) read(path string) (Record, bool) {
 type Descent struct {
 	Record
 	Depth int
+	// Returned は、この先 (Child) から root へ渡した組があるか。渡した作業が巡って root へ戻ってきた印になる。
+	Returned bool
 }
 
 // Descendants は root が起こした・渡した先を、その先が起こした先まで含めて返す。並びは浅い順で、同じ深さなら
@@ -209,6 +211,12 @@ type Descent struct {
 func Descendants(recs []Record, root string) []Descent {
 	recs = slices.SortedFunc(slices.Values(recs), written)
 	seen := map[string]bool{root: true}
+	returned := map[string]bool{}
+	for _, rec := range recs {
+		if rec.Child == root {
+			returned[rec.Parent] = true
+		}
+	}
 	var out []Descent
 	level := []string{root}
 	for depth := 1; len(level) > 0; depth++ {
@@ -218,7 +226,7 @@ func Descendants(recs []Record, root string) []Descent {
 				continue
 			}
 			seen[rec.Child] = true
-			out = append(out, Descent{Record: rec, Depth: depth})
+			out = append(out, Descent{Record: rec, Depth: depth, Returned: returned[rec.Child]})
 			next = append(next, rec.Child)
 		}
 		level = next

@@ -79,7 +79,7 @@ func (src sources) handoff(d lineage.Descent) protocol.Handoff {
 	s, known := src.sessions[id]
 	seen := src.view.Session(id, s.CWD)
 	h := protocol.Handoff{
-		SessionID: id, SessionName: s.Name, Parent: d.Parent, Depth: d.Depth, Via: d.Via, Memo: d.Memo, HandedAt: d.CreatedAt,
+		SessionID: id, SessionName: s.Name, Parent: d.Parent, Depth: d.Depth, Via: d.Via, Memo: d.Memo, HandedAt: d.CreatedAt, Returned: d.Returned,
 		Title: seen.Title, State: graph.StateUnknown, CWD: s.CWD, Repo: s.Repo, Prs: []string{}, Memos: src.placed(id),
 	}
 	if seen.Worked {

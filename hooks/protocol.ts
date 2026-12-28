@@ -362,6 +362,7 @@ export const definitions = {
       "depth",
       "via",
       "handed_at",
+      "returned",
       "state",
       "prs",
       "memos"
@@ -399,6 +400,10 @@ export const definitions = {
         "type": "string",
         "format": "date-time",
         "description": "起こした・渡した時刻"
+      },
+      "returned": {
+        "type": "boolean",
+        "description": "このセッションが、呼んだセッションへ park hand でメモを渡し返したか。渡した作業が巡って戻ってきた印。tell での渡し返しは記録が無いので出ない"
       },
       "title": {
         "type": "string",

@@ -33,7 +33,7 @@ func parkAdd(stateDir string, s parking.Store, req protocol.ParkAddRequest, cwd 
 }
 
 // parkSet は s.Set を走らせ、status の変化を書く (park set)。session は操作したセッションで、ログに添える。
-// dest は handed にするときの宛先 (parking.ToSession / ToRepo)。宛先はログに書かない (repo のパスを残さない)。
+// dest は handed にするときの宛先 (parking.ToSession / ToRepo / ToIssue)。宛先はログに書かない (repo のパスを残さない)。
 // panes は着手の検査 (parking.SetUnlessTaken) に使う。nil なら検査せずに書き換える。
 func parkSet(stateDir string, s parking.Store, session, id, status, expect, dest string, panes parking.Panes, now time.Time) (parking.Item, error) {
 	set := s.Set

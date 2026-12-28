@@ -5,6 +5,7 @@ package handed
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/usadamasa/agents-daemon/internal/deps/graph"
@@ -32,9 +33,17 @@ func NewResolver(cards []graph.Card, nodes []protocol.GraphNode, names map[strin
 }
 
 // To は宛先 (Item.HandedTo) を解く。sid: はノード (node) と表示名、repo: は repo の鍵と title。worktree へ起こした
-// セッションも main worktree の repo に入る。
+// セッションも main worktree の repo に入る。issue: は参照 (issue) と <owner>/<repo>#<番号> の表示名で、その issue が
+// 図に描かれていればノード (node) も添える (#774)。
 func (r Resolver) To(to string) protocol.HandedTo {
 	out := protocol.HandedTo{Ref: to}
+	if issue := parking.DestinationIssue(to); issue != "" {
+		out.Issue, out.Label = issue, strings.TrimPrefix(issue, "issue:")
+		if r.drawn[issue] {
+			out.Node = issue
+		}
+		return out
+	}
 	switch sessionID, repo := parking.Destination(to); {
 	case sessionID != "":
 		out.Node = r.Node(sessionID)

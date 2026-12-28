@@ -24,6 +24,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
+	"github.com/usadamasa/agents-daemon/internal/ref"
 	"github.com/usadamasa/agents-daemon/internal/statefile"
 	"github.com/usadamasa/agents-daemon/internal/statefs"
 )
@@ -36,10 +37,14 @@ const (
 	OriginAdopted = "adopted"
 )
 
-// 宛先 (Item.HandedTo) の形。peer と self は sid:<session_id>、新しく起こすセッションは起こす先の repo:<絶対パス>。
+// 宛先 (Item.HandedTo) の形。peer と self は sid:<session_id>、新しく起こすセッションは起こす先の repo:<絶対パス>、
+// 起票した issue は ref の issue の参照 (issue:<owner>/<repo>#<番号>)。
 const (
 	destinationSession = "sid:"
 	destinationRepo    = "repo:"
+	destinationIssue   = destinationIssueKind + ":"
+	// destinationIssueKind は ref.Item の Kind。pr: の参照は宛先にしない。
+	destinationIssueKind = "issue"
 )
 
 // ToSession は session ID のセッションへ渡すときの宛先。
@@ -49,7 +54,21 @@ func ToSession(sessionID string) string { return destinationSession + sessionID 
 // 宛先は起こす先の repo のまま書き直さない (取ってから書き直すまでの間に宛先の違うメモが見えるのを避ける)。
 func ToRepo(path string) string { return destinationRepo + path }
 
-// Destination は宛先 (Item.HandedTo) を session ID か repo のパスに分ける。どちらの形でもなければ両方とも空。
+// ToIssue は起票した issue へ渡すときの宛先。issue は <owner>/<repo>#<番号>。セッションへは届けず、メモが
+// どの issue になったかを残す (#774)。
+func ToIssue(issue string) string { return destinationIssue + issue }
+
+// DestinationIssue は宛先 (Item.HandedTo) が issue ならその参照 (ref の issue:<owner>/<repo>#<番号>) を返す。
+// issue の宛先でなければ空。
+func DestinationIssue(to string) string {
+	if it, ok := ref.ParseItem(to); ok && it.Kind == destinationIssueKind {
+		return to
+	}
+	return ""
+}
+
+// Destination は宛先 (Item.HandedTo) を session ID か repo のパスに分ける。どちらの形でもなければ両方とも空
+// (issue の宛先は DestinationIssue で見る)。
 func Destination(to string) (sessionID, repo string) {
 	if id, ok := strings.CutPrefix(to, destinationSession); ok {
 		return id, ""
@@ -392,8 +411,8 @@ func validStatus(status string) error {
 	return fmt.Errorf("status %q は open / handed / discarded のどれでもない", status)
 }
 
-// validDestination は status に合う宛先かを確かめる。handed には sid:<session_id> か repo:<絶対パス> が要り、
-// それ以外の status には宛先を渡さない。
+// validDestination は status に合う宛先かを確かめる。handed には sid:<session_id>、repo:<絶対パス>、
+// issue:<owner>/<repo>#<番号> のどれかが要り、それ以外の status には宛先を渡さない。
 func validDestination(status, to string) error {
 	if status != StatusHanded {
 		if to != "" {
@@ -407,7 +426,10 @@ func validDestination(status, to string) error {
 	if path, ok := strings.CutPrefix(to, destinationRepo); ok && filepath.IsAbs(path) {
 		return nil
 	}
-	return fmt.Errorf("handed の宛先 %q は sid:<session_id> / repo:<絶対パス> のどれでもない", to)
+	if DestinationIssue(to) != "" {
+		return nil
+	}
+	return fmt.Errorf("handed の宛先 %q は sid:<session_id> / repo:<絶対パス> / issue:<owner>/<repo>#<番号> のどれでもない", to)
 }
 
 // locked は parking/ を作り、ロックを取って fn を呼ぶ。

@@ -60,6 +60,8 @@ func newParkCmd() *cobra.Command {
 			dest = parking.ToSession(req.ToSession)
 		case req.ToRepo != "":
 			dest = parking.ToRepo(req.ToRepo)
+		case req.ToIssue != "":
+			dest = parking.ToIssue(req.ToIssue)
 		}
 		return parkSet(p.StateDir(), parking.New(p.StateDir()), req.SessionID, req.ID, req.Status, req.From, dest, unlessTaken(p, req.Force), time.Now())
 	}))

@@ -33,6 +33,31 @@ func TestSet_handedTo(t *testing.T) {
 	}
 }
 
+// 起票した issue を宛先にして handed にでき、宛先は ref の issue の参照の形で残る (#774)。
+func TestSet_issueへ渡す(t *testing.T) {
+	s := memStore()
+	item := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
+
+	got, _, err := s.Set(item.ID, StatusHanded, StatusOpen, ToIssue("usadamasa/agents-daemon#774"))
+	if err != nil || got.HandedTo != "issue:usadamasa/agents-daemon#774" {
+		t.Fatalf("Set(handed) = %+v, %v", got, err)
+	}
+	if list, _ := s.list(); list[0].HandedTo != "issue:usadamasa/agents-daemon#774" {
+		t.Errorf("宛先が書き戻されていない: %+v", list[0])
+	}
+	if got := DestinationIssue(got.HandedTo); got != "issue:usadamasa/agents-daemon#774" {
+		t.Errorf("DestinationIssue() = %q", got)
+	}
+	if id, repo := Destination(got.HandedTo); id != "" || repo != "" {
+		t.Errorf("Destination() = %q, %q、issue の宛先はどちらでもない", id, repo)
+	}
+	for _, to := range []string{ToSession("S2"), ToRepo("/w/dotfile"), "pr:usadamasa/agents-daemon#774", ""} {
+		if got := DestinationIssue(to); got != "" {
+			t.Errorf("DestinationIssue(%q) = %q、issue の宛先ではない", to, got)
+		}
+	}
+}
+
 func TestSet_rejectsDestination(t *testing.T) {
 	s := memStore()
 	item := mustAdd(t, s, testRepo, aside("t"), source("s1", ""))
@@ -46,6 +71,12 @@ func TestSet_rejectsDestination(t *testing.T) {
 		{"session ID がファイル名に使えない", StatusHanded, "sid:../x"},
 		{"repo が相対パス", StatusHanded, "repo:w/dotfile"},
 		{"repo が空", StatusHanded, "repo:"},
+		{"issue に番号が無い", StatusHanded, ToIssue("usadamasa/agents-daemon")},
+		{"issue の番号が 0 で始まる", StatusHanded, ToIssue("usadamasa/agents-daemon#074")},
+		{"issue に owner が無い", StatusHanded, ToIssue("agents-daemon#774")},
+		{"issue の後ろに文字が続く", StatusHanded, ToIssue("usadamasa/agents-daemon#774 ")},
+		{"issue が空", StatusHanded, ToIssue("")},
+		{"PR の参照", StatusHanded, "pr:usadamasa/agents-daemon#774"},
 	}
 	for _, c := range cases {
 		if _, _, err := s.Set(item.ID, c.status, "", c.to); err == nil {

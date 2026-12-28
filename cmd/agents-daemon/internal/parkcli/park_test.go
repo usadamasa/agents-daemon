@@ -287,7 +287,7 @@ func TestParkWithdraw(t *testing.T) {
 	}
 }
 
-// handed にするときは宛先 (to_session か to_repo) を同じ park set で書き、open に戻すと空にする。
+// handed にするときは宛先 (to_session、to_repo、to_issue のどれか 1 つ) を同じ park set で書き、open に戻すと空にする。
 func TestParkSet_destination(t *testing.T) {
 	root := parkTestEnv(t)
 	home := filepath.Join(root, "src", "home", "a")
@@ -304,6 +304,11 @@ func TestParkSet_destination(t *testing.T) {
 		{"status": "handed", "from": "open"},
 		{"status": "handed", "to_session": "S2", "to_repo": "/w/r"},
 		{"status": "handed", "to_repo": "w/r"},
+		{"status": "handed", "to_session": "S2", "to_issue": "o/r#1"},
+		{"status": "handed", "to_repo": "/w/r", "to_issue": "o/r#1"},
+		{"status": "handed", "to_issue": "o/r"},
+		{"status": "handed", "handed_to": "issue:o/r#1"},
+		{"status": "open", "to_issue": "o/r#1"},
 		{"status": "open", "to_session": "S2"},
 	} {
 		if _, err := set(m); err == nil {
@@ -321,6 +326,14 @@ func TestParkSet_destination(t *testing.T) {
 	out, err = set(map[string]any{"status": "handed", "from": "open", "to_repo": "/w/dotfile"})
 	if err != nil || decodeItem(t, out).HandedTo != "repo:/w/dotfile" {
 		t.Fatalf("park set to_repo: %v\n%s", err, out)
+	}
+	// 起票した issue を宛先にする (#774)。
+	if _, err := set(map[string]any{"status": "open", "from": "handed"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = set(map[string]any{"status": "handed", "from": "open", "to_issue": "usadamasa/agents-daemon#774"})
+	if err != nil || decodeItem(t, out).HandedTo != "issue:usadamasa/agents-daemon#774" {
+		t.Fatalf("park set to_issue: %v\n%s", err, out)
 	}
 }
 

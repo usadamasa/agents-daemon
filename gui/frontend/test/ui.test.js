@@ -1897,6 +1897,26 @@ test("単体ビューの種類の行: 生きているセッションの pane を
   }
 });
 
+test("渡したメモ (issue:): パーキングロットの置いた repo の節に Handed で出し、To の chip で issue のページを開く (#774)", () => {
+  try {
+    const row = q('.mrow[data-memo="handed-issue"]');
+    assert.equal(row.querySelector(".s").textContent, "→ usadamasa/agents-daemon#774");
+    row.click();
+    const pop = q("#pop");
+    assert.equal(pop.querySelector(".title").textContent, "issue に起票した脇のバグ");
+    assert.deepEqual([...pop.querySelectorAll(".head .chips .chip")].map((c) => c.textContent), ["handed"]);
+    const to = pop.querySelector(".kv dd .chip.link");
+    assert.equal(to.textContent, "usadamasa/agents-daemon#774");
+    opened.length = 0;
+    to.click();
+    assert.deepEqual(opened, ["https://github.com/usadamasa/agents-daemon/issues/774"]);
+    // 開いても単体ビューはそのまま残る。
+    assert.equal(q("#pop .title").textContent, "issue に起票した脇のバグ");
+  } finally {
+    escape();
+  }
+});
+
 test("渡したメモ (repo:): パーキングロットの宛先の repo の節に Handed で出し、To の chip で宛先の repo に絞る (#292)", async () => {
   const filter = q("#repo-filter");
   const choose = (repo) => {
@@ -1904,13 +1924,14 @@ test("渡したメモ (repo:): パーキングロットの宛先の repo の節�
     filter.dispatchEvent(new Event("change"));
   };
   try {
-    // open のメモの一覧はそのまま。宛先が repo のメモだけを下の Handed の節に並べる。
+    // open のメモの一覧はそのまま。宛先が repo か issue のメモだけを下の Handed の節に並べる。
     assert.deepEqual([...q("#park-list").querySelectorAll(".mrow:not(.handed)")].map((r) => r.dataset.memo), ["memo-2", "memo-1"]);
     assert.equal(q("#park-list .ph").textContent, "Handed");
-    assert.deepEqual([...q("#park-list").querySelectorAll(".mrow.handed")].map((r) => r.dataset.memo), ["handed-repo"]);
-    // 宛先の repo で絞ると open の無い repo でも Handed の節は残り、置いた repo で絞ると出ない。
+    assert.deepEqual([...q("#park-list").querySelectorAll(".mrow.handed")].map((r) => r.dataset.memo), ["handed-repo", "handed-issue"]);
+    // 宛先の repo で絞ると open の無い repo でも Handed の節は残り、置いた repo で絞ると repo へ渡したメモは出ない
+    // (issue に起票したメモは置いた repo に残る)。
     choose("/repo/agents-daemon");
-    assert.equal(count("#park-list .mrow.handed"), 0);
+    assert.deepEqual([...q("#park-list").querySelectorAll(".mrow.handed")].map((r) => r.dataset.memo), ["handed-issue"]);
     choose("/repo/other");
     assert.equal(q("#park-list .none").textContent, "No open memos in this repo");
     assert.deepEqual([...q("#park-list").querySelectorAll(".mrow.handed")].map((r) => r.dataset.memo), ["handed-repo"]);

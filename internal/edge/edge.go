@@ -433,16 +433,7 @@ func touches(e Edge, repo, ref string) bool {
 
 // locked は edges/ を作り、ロックを取って fn を呼ぶ。
 func (s Store) locked(fn func(dir string) error) error {
-	dir := s.Dir
-	if err := s.FS.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("edges の作成に失敗: %w", err)
-	}
-	held, err := s.FS.Lock(filepath.Join(dir, lockFile), statefs.Exclusive)
-	if err != nil {
-		return fmt.Errorf("ロックを取れない: %w", err)
-	}
-	defer func() { _ = held.Unlock() }()
-	return fn(dir)
+	return statefile.Locked(s.FS, s.Dir, lockFile, func() error { return fn(s.Dir) })
 }
 
 func (s Store) write(dir string, e Edge) error {

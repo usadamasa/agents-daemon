@@ -543,15 +543,7 @@ func (s Store) Prune(now time.Time) (int, error) {
 
 // locked は work/ を作り、ロックを取って fn を呼ぶ。
 func (s Store) locked(fn func() error) error {
-	if err := s.FS.MkdirAll(s.Dir, 0o750); err != nil {
-		return fmt.Errorf("work の作成に失敗: %w", err)
-	}
-	held, err := s.FS.Lock(filepath.Join(s.Dir, lockFile), statefs.Exclusive)
-	if err != nil {
-		return fmt.Errorf("ロックを取れない: %w", err)
-	}
-	defer func() { _ = held.Unlock() }()
-	return fn()
+	return statefile.Locked(s.FS, s.Dir, lockFile, fn)
 }
 
 func (s Store) read(path string) (Record, bool) {

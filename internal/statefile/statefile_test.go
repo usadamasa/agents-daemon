@@ -1,8 +1,10 @@
 package statefile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/usadamasa/agents-daemon/internal/statefs"
@@ -108,6 +110,58 @@ func TestWriteJSONAtomic(t *testing.T) {
 	t.Run("JSON にできない値はエラー", func(t *testing.T) {
 		if err := WriteJSONAtomic(osFS, filepath.Join(t.TempDir(), "x.json"), ".x.*", make(chan int)); err == nil {
 			t.Error("WriteJSONAtomic() error = nil, want error")
+		}
+	})
+}
+
+// Locked は置き場を作り、同じ置き場の fn を 1 つずつ動かす。fn がエラーを返しても lock を外す。
+func TestLocked(t *testing.T) {
+	t.Run("置き場が無ければ作り、fn のエラーをそのまま返す", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "store")
+		want := errors.New("fn の失敗")
+		if err := Locked(osFS, dir, ".lock", func() error { return want }); !errors.Is(err, want) {
+			t.Fatalf("err = %v, want %v", err, want)
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Fatalf("置き場が作られていない: %v", err)
+		}
+		// 失敗の後も lock が外れていれば、次の呼び出しが止まらずに返る。
+		if err := Locked(osFS, dir, ".lock", func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("同じ置き場の fn は重ならない", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "store")
+		// 読んでから書く操作を lock 無しで並べると、更新が失われて合計が合わなくなる。
+		path := filepath.Join(dir, "count.json")
+		const workers, rounds = 8, 25
+		var wg sync.WaitGroup
+		errs := make(chan error, workers*rounds)
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for range rounds {
+					errs <- Locked(osFS, dir, ".lock", func() error {
+						var n int
+						if _, err := ReadJSON(osFS, path, &n); err != nil {
+							return err
+						}
+						return WriteJSONAtomic(osFS, path, ".count.*", n+1)
+					})
+				}
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		var got int
+		if _, err := ReadJSON(osFS, path, &got); err != nil || got != workers*rounds {
+			t.Fatalf("合計 = %d (err %v), want %d", got, err, workers*rounds)
 		}
 	})
 }

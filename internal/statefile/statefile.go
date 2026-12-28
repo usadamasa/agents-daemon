@@ -1,6 +1,7 @@
 // Package statefile は XDG state 配下に別プロセスが読み書きするファイルの共通の作法を持つ。
 // セッション ID をファイル名に使うときの検証、書きかけを読ませないための原子的な書き込み、
-// 「無ければ正常系、壊れていればエラー」の JSON の読み込み、置き場の古いファイルを mtime で消す掃除。
+// 「無ければ正常系、壊れていればエラー」の JSON の読み込み、置き場の古いファイルを mtime で消す掃除、
+// 置き場のディレクトリの読み書きを直列にする lock。
 // 書いている途中に別プロセス (daemon、statusline、hook、mod) が読みうるファイルはここを通す。
 package statefile
 
@@ -107,4 +108,19 @@ func writeAndClose(f afero.File, data []byte) error {
 		return fmt.Errorf("一時ファイルのクローズに失敗: %w", err)
 	}
 	return nil
+}
+
+// Locked は dir を作り、dir の lockName のファイルを排他の lock で取って fn を呼ぶ。fn が返ると lock を外す。
+// 置き場のディレクトリへの読んでから書く操作を、別プロセスの間で直列にする。lock のファイルは残り、掃除は
+// 置き場ごとの Prune が読み飛ばす。
+func Locked(fsys statefs.FS, dir, lockName string, fn func() error) error {
+	if err := fsys.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("%s の作成に失敗: %w", filepath.Base(dir), err)
+	}
+	held, err := fsys.Lock(filepath.Join(dir, lockName), statefs.Exclusive)
+	if err != nil {
+		return fmt.Errorf("ロックを取れない: %w", err)
+	}
+	defer func() { _ = held.Unlock() }()
+	return fn()
 }

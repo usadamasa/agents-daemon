@@ -412,16 +412,7 @@ func validDestination(status, to string) error {
 
 // locked は parking/ を作り、ロックを取って fn を呼ぶ。
 func (s Store) locked(fn func(dir string) error) error {
-	dir := s.Dir
-	if err := s.FS.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("parking の作成に失敗: %w", err)
-	}
-	held, err := s.FS.Lock(filepath.Join(dir, lockFile), statefs.Exclusive)
-	if err != nil {
-		return fmt.Errorf("ロックを取れない: %w", err)
-	}
-	defer func() { _ = held.Unlock() }()
-	return fn(dir)
+	return statefile.Locked(s.FS, s.Dir, lockFile, func() error { return fn(s.Dir) })
 }
 
 // normalize は同じメモかを見るための title。空白 (全角を含む) をすべて落として小文字にする。

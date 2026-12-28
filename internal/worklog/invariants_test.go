@@ -7,6 +7,7 @@ package worklog
 import (
 	"fmt"
 	"math/rand/v2"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -82,6 +83,46 @@ func TestDismiss_終了の確認の後に書かれた記録を消さない(t *te
 	}
 	if got, ok := s.Get("s1"); !ok || got.Turns != 2 {
 		t.Fatalf("終了の確認の後に resume が書いた作業の記録が消えた (%+v, %v)", got, ok)
+	}
+}
+
+// 保持期間を過ぎた記録を Prune が消すのと同じ時に hook が同じセッションの記録を書いても、hook の書き込みは失われない。
+// Prune が mtime を読んでから消すまでを lock の中で行うので、どちらが先でも hook の書いた記録が残る (#796)。
+func TestPrune_同時に書き直された記録を消さない(t *testing.T) {
+	at := time.Now()
+	old := at.Add(-Retention - time.Hour)
+	for seed := range 300 {
+		s := memStore()
+		mustIngest(t, s, hook("UserPromptSubmit", `"prompt": "古い入力"`), old)
+		if err := s.FS.Chtimes(filepath.Join(s.Dir, "s1.json"), old, old); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		var pruneErr, ingestErr error
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, pruneErr = s.Prune(at)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, ingestErr = s.Ingest(hook("UserPromptSubmit", `"prompt": "新しい入力"`), at)
+		}()
+		close(start)
+		wg.Wait()
+		if pruneErr != nil || ingestErr != nil {
+			t.Fatalf("seed %d: Prune の error = %v、Ingest の error = %v", seed, pruneErr, ingestErr)
+		}
+		rec, ok := s.Get("s1")
+		if !ok {
+			t.Fatalf("seed %d: hook が書き直した記録を Prune が消した", seed)
+		}
+		if rec.PromptedAt == nil || !rec.PromptedAt.Equal(at) {
+			t.Fatalf("seed %d: 残った記録が hook の書き込みではない (prompted_at %v)", seed, rec.PromptedAt)
+		}
 	}
 }
 

@@ -11,6 +11,9 @@
 # - go build は GOTOOLCHAIN=auto で走らせる。失敗したら原因と建て直すコマンドを build.failed に書き、
 #   次の SessionStart が systemMessage で利用者へ伝える (go-build.sh)
 # - 最後に build-gui.sh を呼び、依存図のアプリも同じ version で建て直す
+#
+# --artifact-only (scripts/plugin-build.sh が付ける) は、終了コードをバイナリがそろったかだけで決める。ほかの build が
+# lock を持っていれば待ってから建て、daemon の起動の失敗はログに出すだけにし、build-gui.sh は呼ばない。
 
 set -euo pipefail
 
@@ -32,13 +35,19 @@ BUILD_LOCK="$DAEMON_BUILD_LOCK"
 source "$SCRIPT_DIR/lib/build-lock.sh"
 # shellcheck disable=SC1091 # Dynamically resolved path
 source "$SCRIPT_DIR/lib/go-build.sh"
+ARTIFACT_ONLY=$(parse_artifact_only "$@") || exit 2
+readonly ARTIFACT_ONLY
 
 if ! mkdir -p "$DAEMON_BIN_DIR"; then
   log_error "mkdir failed: $DAEMON_BIN_DIR"
   exit 1
 fi
 
-claim_lock || exit 0
+if [ -n "$ARTIFACT_ONLY" ]; then
+  wait_lock || exit 1
+else
+  claim_lock || exit 0
+fi
 
 tmp_bin=""
 tmp_out=""
@@ -114,9 +123,15 @@ clear_build_failure "$DAEMON_BUILD_FAILED"
 
 log_info "built $DAEMON_BIN ($version)"
 
+# lock を持つ間に来た SessionStart hook は、建てずに抜けて起動をここに任せるので、--artifact-only でも起こす。
 if ! "$DAEMON_BIN" daemon --ensure; then
   log_error "$DAEMON_BIN daemon --ensure failed"
-  exit 1
+  if [ -z "$ARTIFACT_ONLY" ]; then
+    exit 1
+  fi
+fi
+if [ -n "$ARTIFACT_ONLY" ]; then
+  exit 0
 fi
 
 # 依存図のアプリも同じ version で建て直す (macOS 以外や toolchain の無い環境では build-gui.sh が飛ばす)。

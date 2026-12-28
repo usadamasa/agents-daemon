@@ -2,9 +2,10 @@
 # テスト用の go の代役。`go build ... -o <path> ...` だけを模す。
 #
 # - 呼び出しの引数を $TEST_TMPDIR/go.calls へ、受け取った GOTOOLCHAIN を $TEST_TMPDIR/go.env へ記録する
-# - <path> に、呼び出しを $TEST_TMPDIR/daemon.calls へ、GOTOOLCHAIN を $TEST_TMPDIR/daemon.env へ記録する fake daemon を作る
+# - <path> に、呼び出しを $TEST_TMPDIR/daemon.calls へ、GOTOOLCHAIN を $TEST_TMPDIR/daemon.env へ記録する fake daemon を作る。
+#   fake daemon は、呼ばれたときの DAEMON_STUB_EXIT (既定 0) で終わる
 # - GO_STUB_OUTPUT があれば、その中身を stderr へ出す
-# - GO_STUB_EXIT が 0 以外なら何も作らずその値で終わる
+# - GO_STUB_EXIT が 0 以外なら何も作らずその値で終わる。GO_STUB_FAIL_ARG があれば、それを引数に持つ呼び出しだけが失敗する
 # - GO_STUB_WAIT_FOR が指すファイルが現れるまで終わらない (detach の検証用、最大 10 秒)
 set -euo pipefail
 
@@ -22,7 +23,7 @@ if [ -n "${GO_STUB_WAIT_FOR:-}" ]; then
   done
 fi
 
-if [ "${GO_STUB_EXIT:-0}" != 0 ]; then
+if [ "${GO_STUB_EXIT:-0}" != 0 ] && [[ " $* " == *" ${GO_STUB_FAIL_ARG:-build} "* ]]; then
   exit "$GO_STUB_EXIT"
 fi
 
@@ -40,6 +41,6 @@ if [ -z "$out" ]; then
 fi
 
 # shellcheck disable=SC2016 # 展開するのは書き出した script の側
-printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"%s"\nprintf "GOTOOLCHAIN=%%s\\n" "${GOTOOLCHAIN-unset}" >>"%s"\n' \
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"%s"\nprintf "GOTOOLCHAIN=%%s\\n" "${GOTOOLCHAIN-unset}" >>"%s"\nexit "${DAEMON_STUB_EXIT:-0}"\n' \
   "$TEST_TMPDIR/daemon.calls" "$TEST_TMPDIR/daemon.env" >"$out"
 chmod +x "$out"

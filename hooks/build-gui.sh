@@ -12,6 +12,8 @@
 # - バイナリは一時ファイルから mv で差し替え、.app は一時の bundle を組んで rename で入れ替える。起動中のアプリは
 #   元の inode を持ち続けるので、次に開いたときに新しくなる
 # - 署名は ad hoc (手元で建てたものを手元で動かすだけ。quarantine が付かないので Gatekeeper は見ない)
+#
+# --artifact-only (scripts/plugin-build.sh が付ける) は、ほかの build が lock を持っていれば待ってから建てる。
 
 set -euo pipefail
 
@@ -33,6 +35,8 @@ BUILD_LOCK="$GUI_BUILD_LOCK"
 source "$SCRIPT_DIR/lib/build-lock.sh"
 # shellcheck disable=SC1091 # Dynamically resolved path
 source "$SCRIPT_DIR/lib/go-build.sh"
+ARTIFACT_ONLY=$(parse_artifact_only "$@") || exit 2
+readonly ARTIFACT_ONLY
 
 if [ "$(uname -s)" != Darwin ]; then
   log_info "not macOS; skipping agent-tasks"
@@ -54,7 +58,11 @@ if ! mkdir -p "$DAEMON_BIN_DIR"; then
   exit 1
 fi
 
-claim_lock || exit 0
+if [ -n "$ARTIFACT_ONLY" ]; then
+  wait_lock || exit 1
+else
+  claim_lock || exit 0
+fi
 
 tmp_bin=""
 tmp_out=""

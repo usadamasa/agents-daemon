@@ -14,11 +14,11 @@ import (
 
 // TestIntegration_DailyStandupFixture は 5 件の feedback memory + 1 skill (daily-standup)
 // + 2 harvest session の最小 fixture で、Mine パイプラインが 5 candidates を
-// daily-standup にひもづけて出力することを検証する｡
+// daily-standup にひもづけて出力することを検証する。
 //
 // 具体の kind (skill_body vs memory_dedup) は日本語 paraphrasing に対する
 // grep 感度に依存するため、この regression では「件数 + skill 関連付け」だけを
-// 保証する｡ 分類閾値は skill-mining-heuristics.md「判定 2」を参照｡
+// 保証する。分類閾値は skill-mining-heuristics.md「判定 2」を参照。
 func TestIntegration_DailyStandupFixture(t *testing.T) {
 	fixDir := t.TempDir()
 
@@ -47,11 +47,11 @@ metadata:
   type: feedback
 ---
 
-外部個人 (面接候補者等) の氏名・候補者 ID を伏せる｡
+外部個人 (面接候補者等) の氏名・候補者 ID を伏せる。
 
-**Why:** コンプライアンス絶対条件｡
+**Why:** コンプライアンス絶対条件。
 
-**How to apply:** standup 実行時に「一次面接」等に一般化する｡
+**How to apply:** standup 実行時に「一次面接」等に一般化する。
 `,
 		"feedback_standup_default_channel.md": `---
 name: feedback-standup-default-channel
@@ -60,9 +60,9 @@ metadata:
   type: feedback
 ---
 
-デフォルトの投稿先は #team-standup｡
+デフォルトの投稿先は #team-standup。
 
-**How to apply:** チャンネル指定がなければ #team-standup に投稿する｡
+**How to apply:** チャンネル指定がなければ #team-standup に投稿する。
 `,
 		"feedback_standup_name_kanji.md": `---
 name: feedback-standup-name-kanji
@@ -71,9 +71,9 @@ metadata:
   type: feedback
 ---
 
-漢字表記が不明な人名は推測しない｡
+漢字表記が不明な人名は推測しない。
 
-**How to apply:** 出典のカタカナ表記をそのまま使う｡
+**How to apply:** 出典のカタカナ表記をそのまま使う。
 `,
 		"feedback_standup_date_range.md": `---
 name: feedback-standup-date-range
@@ -82,9 +82,9 @@ metadata:
   type: feedback
 ---
 
-前営業日+当日の2日分を収集する｡Done=前営業日、Doing=当日｡
+前営業日+当日の2日分を収集する。Done=前営業日、Doing=当日。
 
-**How to apply:** activity-collector を2回呼ぶ｡
+**How to apply:** activity-collector を2回呼ぶ。
 `,
 		"feedback_standup_slack_filter.md": `---
 name: feedback-standup-slack-filter
@@ -93,9 +93,9 @@ metadata:
   type: feedback
 ---
 
-Slack 投稿は明確なアクション/タスクのみ｡つぶやきは除外｡
+Slack 投稿は明確なアクション/タスクのみ。つぶやきは除外。
 
-**How to apply:** 迷ったら除外する｡
+**How to apply:** 迷ったら除外する。
 `,
 	}
 	for name, content := range memories {
@@ -112,7 +112,7 @@ Slack 投稿は明確なアクション/タスクのみ｡つぶやきは除外�
 	}
 	skillContent := `# daily-standup
 
-活動を収集し Done/Doing/Blockers に分類して Slack 投稿する｡
+活動を収集し Done/Doing/Blockers に分類して Slack 投稿する。
 `
 	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(skillContent), 0o644); err != nil {
 		t.Fatal(err)

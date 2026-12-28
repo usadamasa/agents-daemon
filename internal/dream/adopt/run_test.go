@@ -13,7 +13,7 @@ import (
 )
 
 func TestRun_RejectsUnhomedCandidate(t *testing.T) {
-	// unhomed は行き先が決まっていない候補｡branch を切る前に拒否する｡
+	// unhomed は行き先が決まっていない候補。branch を切る前に拒否する。
 	fsys := statefsmem.New()
 	candFile := "/state/candidates.jsonl"
 	cands := []candidates.Candidate{

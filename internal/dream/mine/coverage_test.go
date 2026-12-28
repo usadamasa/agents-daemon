@@ -1,6 +1,9 @@
 package mine
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestComputeCoverage_FullyInline(t *testing.T) {
 	skillBody := "prefix\nSlack 投稿は明確なアクション/タスクのみ\n迷ったら除外する\nsuffix\n"
@@ -70,8 +73,8 @@ func TestFindAssociatedSkill_ByName(t *testing.T) {
 	}
 }
 
-// 短い skill 名が無関係な語の内部に埋もれてマッチしないことを保証する｡
-// 例: skill "mo" は "mock" / "move" / "remove" の一部として hit してはいけない｡
+// 短い skill 名が無関係な語の内部に埋もれてマッチしないことを保証する。
+// 例: skill "mo" は "mock" / "move" / "remove" の一部として hit してはいけない。
 func TestFindAssociatedSkill_ShortNameDoesNotMatchInsideWord(t *testing.T) {
 	skills := []string{"mo", "bats-testing"}
 	tests := []struct {
@@ -223,8 +226,8 @@ func TestComputeCoverage_TokenMatchRejectsUnrelated(t *testing.T) {
 
 func TestTokenizeForCoverage_SplitsAndFilters(t *testing.T) {
 	got := tokenizeForCoverage("前営業日+当日の2日分を収集する")
-	// 期待 tokens: "前営業日", "当日の2日分を収集する" (分割 by + のみ)｡
-	// 「+」で 2 分割される｡他の分割点はなし｡
+	// 期待 tokens: "前営業日", "当日の2日分を収集する" (分割 by + のみ)。
+	// 「+」で 2 分割される。他の分割点はなし。
 	if len(got) != 2 {
 		t.Errorf("got tokens %v; want 2 (split by +)", got)
 	}
@@ -233,9 +236,19 @@ func TestTokenizeForCoverage_SplitsAndFilters(t *testing.T) {
 	}
 }
 
+// 半角カナの句読点 (U+FF61、U+FF64) も、全角と同じく token の区切りにする。
+// このテストの入力の半角は区切りの検査に要るので、全角に直さない。
+func TestTokenizeForCoverage_半角カナの句読点でも区切る(t *testing.T) {
+	got := tokenizeForCoverage("前営業日を集める｡当日分も､収集する")
+	want := []string{"前営業日を集める", "当日分も", "収集する"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q; want %q", got, want)
+	}
+}
+
 func TestTokenizeForCoverage_DropsShortTokens(t *testing.T) {
 	got := tokenizeForCoverage("あ+ うえお / abc")
-	// "あ" (1 rune) と " " は 3 rune 未満で除外｡"うえお" と "abc" が残る｡
+	// "あ" (1 rune) と " " は 3 rune 未満で除外。"うえお" と "abc" が残る。
 	if len(got) != 2 {
 		t.Errorf("got %v; want 2", got)
 	}

@@ -23,7 +23,7 @@ func TestGenerateCandidates_PIIMigration(t *testing.T) {
 			Name:        "feedback-standup-no-pii",
 			Description: "PII を伏せる",
 			Type:        "feedback",
-			Body:        "**How to apply:** standup では面接候補者名を一次面接に一般化する｡",
+			Body:        "**How to apply:** standup では面接候補者名を一次面接に一般化する。",
 			Path:        "/mem/feedback_standup_no_pii.md",
 		},
 	}
@@ -38,8 +38,8 @@ func TestGenerateCandidates_PIIMigration(t *testing.T) {
 	if c.Kind != "skill_body" || c.Confidence != "high" {
 		t.Errorf("Kind=%q Confidence=%q", c.Kind, c.Confidence)
 	}
-	// target 相当情報は AssociatedSkill + MemoryPath + SkillPath の 3 つ｡
-	// Adopt phase が SkillPath (SKILL.md) を Edit 対象として使う｡
+	// target 相当情報は AssociatedSkill + MemoryPath + SkillPath の 3 つ。
+	// Adopt phase が SkillPath (SKILL.md) を Edit 対象として使う。
 	if c.AssociatedSkill != "daily-standup" {
 		t.Errorf("AssociatedSkill = %q; want daily-standup", c.AssociatedSkill)
 	}
@@ -76,8 +76,8 @@ func TestGenerateCandidates_FullyCoveredMemoryDedup(t *testing.T) {
 }
 
 func TestGenerateCandidates_UnhomedWhenNoAssociatedSkill(t *testing.T) {
-	// association 先が無い memory も候補として出す｡skip すると stage レポートに現れず、
-	// 行き先を決める機会が消える｡
+	// association 先が無い memory も候補として出す。skip すると stage レポートに現れず、
+	// 行き先を決める機会が消える。
 	mems := []corpus.Memory{
 		{
 			Name:        "feedback-random",
@@ -155,12 +155,12 @@ func TestGenerateCandidates_IncludesEvidenceSessions(t *testing.T) {
 }
 
 func TestGenerateCandidates_SingleEvidenceSessionIsLowConfidence(t *testing.T) {
-	// coverage 0% (単独なら skill_body high) でも、根拠が 1 セッションだけなら low に落とす｡
+	// coverage 0% (単独なら skill_body high) でも、根拠が 1 セッションだけなら low に落とす。
 	mems := []corpus.Memory{
 		{
 			Name: "feedback-standup-no-pii",
 			Type: "feedback",
-			Body: "**How to apply:** standup では面接候補者名を一次面接に一般化する｡",
+			Body: "**How to apply:** standup では面接候補者名を一次面接に一般化する。",
 			Path: "/mem/a.md",
 		},
 	}
@@ -189,7 +189,7 @@ func TestGenerateCandidates_MultipleEvidenceSessionsKeepCoverageConfidence(t *te
 		{
 			Name: "feedback-standup-no-pii",
 			Type: "feedback",
-			Body: "**How to apply:** standup では面接候補者名を一次面接に一般化する｡",
+			Body: "**How to apply:** standup では面接候補者名を一次面接に一般化する。",
 			Path: "/mem/a.md",
 		},
 	}

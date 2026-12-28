@@ -3,6 +3,7 @@ package harvest
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -367,4 +368,40 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// 上限を超える行は飛ばし、前後の行は読む。行の途中で切れた断片を別の行として読まない。
+func TestScanSessionFile_上限を超える行は飛ばして前後を読む(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{"途中", []string{
+			normalUserLine("s", "2026-07-19T10:00:00+09:00", "前"),
+			normalUserLine("s", "2026-07-19T10:00:30+09:00", strings.Repeat("a", maxLineBytes+1)),
+			normalUserLine("s", "2026-07-19T10:01:00+09:00", "後"),
+		}, []string{"前", "後"}},
+		{"最後", []string{
+			normalUserLine("s", "2026-07-19T10:00:00+09:00", "前"),
+			normalUserLine("s", "2026-07-19T10:00:30+09:00", strings.Repeat("a", 3*maxLineBytes)),
+		}, []string{"前"}},
+		// 上限ちょうどの行は読む。
+		{"上限ちょうど", []string{
+			normalUserLine("s", "2026-07-19T10:00:00+09:00", "前"),
+			strings.Repeat(" ", maxLineBytes-len(normalUserLine("s", "2026-07-19T10:00:30+09:00", "ちょうど"))) + normalUserLine("s", "2026-07-19T10:00:30+09:00", "ちょうど"),
+		}, []string{"前", "ちょうど"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeJSONLTest(t, dir, tc.name+".jsonl", tc.lines)
+			rec, err := scanSessionFile(path, mustMasker(t, nil))
+			if err != nil || rec == nil {
+				t.Fatalf("scanSessionFile() = %v, %v", rec, err)
+			}
+			if !slices.Equal(rec.UserPrompts, tc.want) {
+				t.Errorf("UserPrompts = %q, want %q", rec.UserPrompts, tc.want)
+			}
+		})
+	}
 }

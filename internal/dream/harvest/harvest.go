@@ -1,7 +1,11 @@
 package harvest
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,7 +46,46 @@ type skillInput struct {
 	Skill string `json:"skill"`
 }
 
+// maxLineBytes は transcript の 1 行として読む長さの上限 (改行を除く)。これを超える行は飛ばす。
+const maxLineBytes = 10 * 1024 * 1024
+
+// forEachLine は r を行ごとに読み、空でない行を fn へ渡す。fn へ渡す slice は次の行で書き換わる。
+// maxLineBytes を超える行は、失敗にせずその行だけを飛ばす。何回読んでも同じ結果になる入力を読めないセッションと
+// して数えると、--incremental の LastRunTS が進まず、Stop のたびに全セッションを読み直す (#781)。parse できない行を
+// 飛ばすのと同じ扱いにする。返すエラーは読み込みの失敗だけ。
+func forEachLine(r io.Reader, fn func(line []byte)) error {
+	br := bufio.NewReaderSize(r, 64*1024)
+	var line []byte
+	for {
+		line = line[:0]
+		tooLong := false
+		for {
+			frag, err := br.ReadSlice('\n')
+			if !tooLong {
+				line = append(line, frag...)
+				if len(bytes.TrimRight(line, "\r\n")) > maxLineBytes {
+					tooLong, line = true, line[:0]
+				}
+			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
+			}
+			if err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+			if trimmed := bytes.TrimRight(line, "\r\n"); !tooLong && len(trimmed) > 0 {
+				fn(trimmed)
+			}
+			if err != nil {
+				return nil
+			}
+			break
+		}
+	}
+}
+
 // scanSessionFile は 1 つのセッション JSONL を 1 レコードに集約する。
+// 上限を超える行と parse できない行は飛ばす。
 // content ゼロ・parse エラーのみの空セッションは nil を返す。
 func scanSessionFile(path string, m masker) (*record.Record, error) {
 	f, err := os.Open(path) // #nosec G304 -- CLI: パスは WalkDir 由来
@@ -57,19 +100,14 @@ func scanSessionFile(path string, m masker) (*record.Record, error) {
 		skillsSeen: make(map[string]struct{}),
 	}
 
-	scanner := dream.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
-		}
+	err = forEachLine(f, func(line []byte) {
 		var entry jsonlEntry
 		if err := json.Unmarshal(line, &entry); err != nil {
-			continue
+			return
 		}
 		state.applyEntry(&entry)
-	}
-	if err := scanner.Err(); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
 

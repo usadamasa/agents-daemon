@@ -1,12 +1,10 @@
 ---
 name: setup
 description: >-
-  agents-daemon plugin を install した直後、または動いていない疑いがあるときに、前提 (rex、go と jq、
-  statusline の配線、バイナリ、peer messaging、`dream forget` の sandbox 除外、dream の規約、タスクのツール) がそろっているかを確かめて
-  足りない配線を足す。
+  agents-daemon plugin を install した直後、前提や配線 (statusline、peer messaging、sandbox の除外) が
+  足りずに動いていない疑いがあるとき、「agents-daemon をセットアップして」「statusline を配線して」と言われたときに使う。
   `doctor` で `session_id=(なし)`、state file が無い、sandbox 内から rex の socket に繋がらない、
   `ListAgents` が無い、`dream forget` が `operation not permitted` で消せない、といった症状でも引く。
-  「agents-daemon をセットアップして」「statusline を配線して」と言われたときにも使う。
 ---
 
 # setup

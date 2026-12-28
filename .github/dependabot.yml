@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://json.schemastore.org/dependabot-2.0.json
 version: 2
 updates:
-  # 3 つとも group は作らず、パッケージごとに PR を出させる。group の PR が開いた
+  # どれも group は作らず、パッケージごとに PR を出させる。group の PR が開いた
   # ままだと同じ group の更新が全部止まり、1 つの更新の不具合で他の更新まで
   # 巻き添えになる。
   #
@@ -9,6 +9,23 @@ updates:
   # buildGoModule を使わず、このリポジトリの module を nix でビルドしていない。
   - package-ecosystem: gomod
     directory: /
+    schedule:
+      interval: weekly
+
+  # gui/ は依存図のアプリの別 module (Wails)。dependabot-auto-merge の対象 (paths) には入れず、
+  # 手でマージする。CI の gui test は build とテストまでで、アプリの見た目と動きは Mac で確かめる
+  # (verifying-agent-tasks-gui skill)。
+  - package-ecosystem: gomod
+    directory: /gui
+    schedule:
+      interval: weekly
+
+  # 配置の library (dagre) とテストの happy-dom。dagre は src/vendor に写したものを embed するので、
+  # Dependabot の PR は package.json だけが上がり、task gui:vendor:check (gui test) が落ちる。
+  # PR の branch で `task gui:vendor` を打って写しを上げ、配置の ratchet (quality-ratchet.test.js) が
+  # 落ちたら evaluating-graph-layout skill で配置の変化を判定する。
+  - package-ecosystem: npm
+    directory: /gui/frontend
     schedule:
       interval: weekly
 

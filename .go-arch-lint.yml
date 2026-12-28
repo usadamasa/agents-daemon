@@ -58,6 +58,7 @@ components:
       - "internal/deps/**"
       - "internal/live"
       - "internal/peers"
+      - "internal/handoffs"
       - "internal/spawn"
       - "internal/tablabel"
       - "internal/tell"

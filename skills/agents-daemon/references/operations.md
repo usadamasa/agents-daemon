@@ -26,11 +26,12 @@ agents-daemon park list|set                    # パーキングのメモを一�
 agents-daemon park take|release < request.json # メモの件を直す前に着手を取る・直さずに返す (mod が呼ぶ)
 agents-daemon park hand < request.json         # メモを取って渡し、届かなければ戻す (アプリが呼ぶ)
 agents-daemon spawn < request.json             # 本文を最初のターンにした Claude Code を repo を cwd にして rex に起こす (アプリと peer-sessions skill が呼ぶ)。足し先の既定は起こす側の block の居る session のタブ、rex の block の外なら新しい session
+agents-daemon handoffs < request.json          # 自分が spawn か park hand で渡した先の今の様子をまとめて読む (下の「渡した先の様子を読む」)
 agents-daemon tell < request.json              # 生きているセッションの入力欄に文面を打つ (アプリが呼ぶ)
 agents-daemon focus < request.json             # 生きているセッションの pane の居る window を Rex.app に表示させる (アプリが呼ぶ。Rex.app の Remote Control が要る)
 ```
 
-アプリと mod が呼ぶコマンドは、入力を stdin の JSON で受ける。対象は `deps`、`peers`、`park`、`edge add` / `rm`、
+アプリと mod が呼ぶコマンドは、入力を stdin の JSON で受ける。対象は `deps`、`peers`、`handoffs`、`park`、`edge add` / `rm`、
 `task dismiss`、`work set` / `get`、`spawn`、`tell`、`focus`、`event-log` になる。
 形は `internal/protocol/protocol.schema.json` が持つ。
 
@@ -93,7 +94,7 @@ Claude Code の sandbox は `~/.cache/agents-daemon` に書けないので、`!`
 渡す操作から両端を自動で決めることはせず、辺の無い生きているセッションへ `SendMessage` で送ると、
 その tool の結果で送った model に辺の書き方を伝える (#172)。
 
-アプリと mod が呼ぶコマンド (`deps`、`peers`、`park`、`edge add` / `rm`、`task dismiss`、`work set` / `get`、`spawn`、`tell`、`focus`、`event-log`) は入力を
+アプリと mod が呼ぶコマンド (`deps`、`peers`、`handoffs`、`park`、`edge add` / `rm`、`task dismiss`、`work set` / `get`、`spawn`、`tell`、`focus`、`event-log`) は入力を
 stdin の JSON だけで受ける。
 形と欄の意味はバイナリに埋め込んだ JSON Schema (`protocol/protocol.schema.json`) の `$defs` が持ち、
 外れた入力は schema の検証の文言で弾く。人が打つときも同じ JSON を渡す。
@@ -232,10 +233,24 @@ printf '%s' '{"session_id":"<自分の session_id>","cwd":"<自分の cwd>"}' | 
   1 つだけで、パーキングのメモを添えた結果では伝えず、次の結果へ回す
 - 伝えたセッションの ID は `logs --events` の `mod.peers` に残る
 
+### 渡した先の様子を読む
+
+```sh
+printf '%s' '{}' | agents-daemon handoffs   # HandoffsRequest → HandoffList
+```
+
+- 呼んだセッションが `spawn` か `park hand` で起こした・渡した先を、その先が起こした先まで含めて返す。
+  別のリポジトリへ渡した先も載り、渡していないセッションは載らない
+- 1 件ごとに、題、状態、cwd と branch、出した PR、置いた open のメモ、渡した経路 (`via`) と段数 (`depth`) が付く
+- 状態の `exited` は終了、`unknown` は daemon がまだ見ていない (起こした直後、daemon が動いていない)
+- 起こした側は `spawn` と `park hand` を打った Bash の環境の `CLAUDE_CODE_SESSION_ID` から記録する (`lineage/`)。
+  依存図のアプリから起こしたセッションは、どのセッションの渡した先にもならない。`SendMessage` と `tell` は記録しない
+- 終了した先は、台帳から消えるまで (終了から 7 日) 載る。ほかのセッションの渡した先は `session_id` を書いて読む
+
 ### `--json`
 
 root のグローバルオプション。付けると、人が読む形の代わりに JSON を 1 つ stdout に出す。
-元から JSON を出す `deps`、`peers`、`park`、`edge`、`task`、`work`、`spawn` は付けても変わらない。
+元から JSON を出す `deps`、`peers`、`handoffs`、`park`、`edge`、`task`、`work`、`spawn` は付けても変わらない。
 stdout を Claude Code や mod が読む hook 用のコマンド (`statusline`、`ingest-statusline`、`ingest-task`、`ingest-work`、`event-log`) と、
 子プロセスの出力を流すだけの `update` は対応しない。付けると、文字の出力を JSON と思い込んで読む事故を避けるため
 error で止まる。flag の組み合わせで JSON にできないもの (`daemon --foreground`、

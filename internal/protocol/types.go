@@ -119,6 +119,51 @@ type RepoPeer struct {
 	Branch string `json:"branch,omitempty"`
 }
 
+// HandoffsRequest は handoffs の stdin。session_id のセッションが spawn か park hand で起こした・渡した先を、その先が起こした先まで含めて HandoffList で出す。
+type HandoffsRequest struct {
+	// 渡した側のセッションの ID。省くと環境の CLAUDE_CODE_SESSION_ID (呼んだセッション自身)。
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// HandoffList は handoffs の出力。浅い順で、同じ深さなら渡した順。
+type HandoffList []Handoff
+
+// Handoff は渡した先のセッション 1 つの今の様子。
+type Handoff struct {
+	SessionID string `json:"session_id"`
+	// ListAgents の名前 (SendMessage の宛先に書く形)。引けなければ無い。
+	SessionName string `json:"session_name,omitempty"`
+	// このセッションを起こした・ここへ渡したセッションの ID。
+	Parent string `json:"parent"`
+	// 呼んだセッションからの段数。直に渡した先が 1。
+	Depth int `json:"depth"`
+	// 渡した経路。spawn は新しく起こした、fork は会話を写して起こした (セッションの再起動)、hand は park hand でメモを渡した。
+	Via string `json:"via"`
+	// park hand で渡したメモの id。
+	Memo string `json:"memo,omitempty"`
+	// 起こした・渡した時刻。
+	HandedAt time.Time `json:"handed_at"`
+	// 作業の題。依存図の kind session のノードの題と同じ規則で決める。作業の記録も台帳も無ければ無い。
+	Title string `json:"title,omitempty"`
+	// セッションの活動。語は GraphNode.state と同じ。exited は終了した。unknown は pane の状態を読めないか、daemon がまだ見ていない (起こした直後、daemon が動いていない)。
+	State string `json:"state"`
+	CWD   string `json:"cwd,omitempty"`
+	// cwd の repo の鍵 (main worktree のパス)。
+	Repo string `json:"repo,omitempty"`
+	// cwd の branch。生きているセッションだけ。detached HEAD か git の外なら無い。
+	Branch string `json:"branch,omitempty"`
+	// このセッションが出した PR の参照 (pr:<owner>/<repo>#<番号>)。
+	Prs []string `json:"prs"`
+	// このセッションが置いた open のパーキングのメモ。
+	Memos []HandoffMemo `json:"memos"`
+}
+
+// HandoffMemo は渡した先のセッションが置いた open のメモ 1 つ。
+type HandoffMemo struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 // Work はセッション 1 つの作業の記録 (work get、work set の出力)。hook が書く事実 (最初の prompt の題、最後のターンの要約、turns、最後の prompt と Stop の時刻、始まりと終わり) と、人の直した題、companion の推定の題。
 type Work struct {
 	SessionID string `json:"session_id"`

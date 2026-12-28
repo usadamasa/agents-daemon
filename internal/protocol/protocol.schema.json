@@ -137,6 +137,51 @@
         "branch": { "type": "string", "description": "cwd の branch。detached HEAD か git の外なら無い" }
       }
     },
+    "HandoffsRequest": {
+      "description": "handoffs の stdin。session_id のセッションが spawn か park hand で起こした・渡した先を、その先が起こした先まで含めて HandoffList で出す",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session_id": { "type": "string", "description": "渡した側のセッションの ID。省くと環境の CLAUDE_CODE_SESSION_ID (呼んだセッション自身)" }
+      }
+    },
+    "HandoffList": {
+      "description": "handoffs の出力。浅い順で、同じ深さなら渡した順",
+      "type": "array",
+      "items": { "$ref": "#/$defs/Handoff" }
+    },
+    "Handoff": {
+      "description": "渡した先のセッション 1 つの今の様子",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session_id", "parent", "depth", "via", "handed_at", "state", "prs", "memos"],
+      "properties": {
+        "session_id": { "type": "string" },
+        "session_name": { "type": "string", "description": "ListAgents の名前 (SendMessage の宛先に書く形)。引けなければ無い" },
+        "parent": { "type": "string", "description": "このセッションを起こした・ここへ渡したセッションの ID" },
+        "depth": { "type": "integer", "description": "呼んだセッションからの段数。直に渡した先が 1" },
+        "via": { "type": "string", "enum": ["spawn", "fork", "hand"], "description": "渡した経路。spawn は新しく起こした、fork は会話を写して起こした (セッションの再起動)、hand は park hand でメモを渡した" },
+        "memo": { "type": "string", "description": "park hand で渡したメモの id" },
+        "handed_at": { "type": "string", "format": "date-time", "description": "起こした・渡した時刻" },
+        "title": { "type": "string", "description": "作業の題。依存図の kind session のノードの題と同じ規則で決める。作業の記録も台帳も無ければ無い" },
+        "state": { "type": "string", "enum": ["working", "done", "unknown", "question", "permission", "error", "exited"], "description": "セッションの活動。語は GraphNode.state と同じ。exited は終了した。unknown は pane の状態を読めないか、daemon がまだ見ていない (起こした直後、daemon が動いていない)" },
+        "cwd": { "type": "string" },
+        "repo": { "type": "string", "description": "cwd の repo の鍵 (main worktree のパス)" },
+        "branch": { "type": "string", "description": "cwd の branch。生きているセッションだけ。detached HEAD か git の外なら無い" },
+        "prs": { "type": "array", "items": { "type": "string" }, "description": "このセッションが出した PR の参照 (pr:<owner>/<repo>#<番号>)" },
+        "memos": { "type": "array", "items": { "$ref": "#/$defs/HandoffMemo" }, "description": "このセッションが置いた open のパーキングのメモ" }
+      }
+    },
+    "HandoffMemo": {
+      "description": "渡した先のセッションが置いた open のメモ 1 つ",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" }
+      }
+    },
     "Work": {
       "description": "セッション 1 つの作業の記録 (work get、work set の出力)。hook が書く事実 (最初の prompt の題、最後のターンの要約、turns、最後の prompt と Stop の時刻、始まりと終わり) と、人の直した題、companion の推定の題",
       "type": "object",

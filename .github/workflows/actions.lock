@@ -11,6 +11,7 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'dorny/paths-filter@v4.0.3'
         - 'usadamasa/gh-manage@main'
+        - 'usadamasa/gh-manage@v2026.1228.19'
     '.github/workflows/claude-review.yaml':
         - 'actions/checkout@v7.0.1'
         - 'usadamasa/gh-manage@main'
@@ -21,6 +22,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.5.0'
         - 'songmu/tagpr@v1.22.1'
+        - 'usadamasa/gh-manage@v2026.1228.19'
     '.github/workflows/vulncheck.yaml':
         - 'actions/checkout@v7.0.1'
         - 'usadamasa/gh-manage@main'
@@ -98,3 +100,8 @@ dependencies:
             - 'determinatesystems/nix-installer-action@v23'
             - 'nicknovitski/nix-develop@v1.2.1'
             - 'nix-community/cache-nix-action@v7.0.2'
+    'usadamasa/gh-manage@v2026.1228.19':
+        ref: 'v2026.1228.19'
+        commit: 'sha1-92c6e7d3d07f7dd6069b262071fe9b7279336928'
+        owner_id: 513226
+        repo_id: 1390013800

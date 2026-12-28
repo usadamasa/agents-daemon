@@ -51,8 +51,11 @@ func (e *environment) up(ctx context.Context) error {
 	if err := e.extract(ctx, src); err != nil {
 		return err
 	}
-	err := command.RunHost(ctx, "go", "build", "-C", src, "-ldflags", "-X main.version="+e.version(), "-o", e.bin, "./cmd/agents-daemon")
-	if err != nil {
+	// daemon は version を隣の stamp から読む (hooks/build-daemon.sh と同じ順で、バイナリの後に stamp を置く)。
+	if err := command.RunHost(ctx, "go", "build", "-C", src, "-o", e.bin, "./cmd/agents-daemon"); err != nil {
+		return err
+	}
+	if err := os.WriteFile(e.bin+".version", []byte(e.version()+"\n"), 0o600); err != nil {
 		return err
 	}
 	if e.cfg.BuildApp {

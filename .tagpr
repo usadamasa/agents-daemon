@@ -5,4 +5,5 @@
   # タグと plugin.json の version を同じ文字列にする
   vPrefix = false
   calendarVersioning = YYYY.0M0D.MICRO
-  release = true
+  # Release は draft で作る。tagpr workflow の release-assets job が agents-daemon のバイナリを載せてから公開する
+  release = draft

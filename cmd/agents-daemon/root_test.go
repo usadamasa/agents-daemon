@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -30,13 +33,28 @@ func TestRootCmd_registersAllCommands(t *testing.T) {
 	}
 }
 
-// version と --version は build のときに埋め込んだ plugin の version だけを 1 行で出す (hooks/build-daemon.sh)。
-// 埋め込まずに建てたバイナリは dev を名乗る。
+// stampedExecutable は実行ファイルを一時ディレクトリの agents-daemon に差し替え、stamp が空でなければ隣の
+// agents-daemon.version に書く (hooks/build-daemon.sh がバイナリの後に置く stamp と同じ場所)。
+func stampedExecutable(t *testing.T, stamp string) {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), "agents-daemon")
+	if stamp != "" {
+		if err := os.WriteFile(exe+".version", []byte(stamp), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := executable
+	t.Cleanup(func() { executable = saved })
+	executable = func() (string, error) { return exe, nil }
+}
+
+// version と --version は、実行ファイルの隣の stamp に書かれた plugin の version だけを 1 行で出す (hooks/build-daemon.sh)。
+// stamp の無いバイナリ、空の stamp のバイナリは dev を名乗る。
 func TestRootCmd_version(t *testing.T) {
-	saved := version
-	t.Cleanup(func() { version = saved })
-	for _, tt := range []struct{ embedded, want string }{{"2026.1025.0", "2026.1025.0\n"}, {"dev", "dev\n"}} {
-		version = tt.embedded
+	for _, tt := range []struct{ stamp, want string }{
+		{"2026.1025.0\n", "2026.1025.0\n"}, {"", "dev\n"}, {" \n", "dev\n"},
+	} {
+		stampedExecutable(t, tt.stamp)
 		for _, args := range [][]string{{"version"}, {"--version"}} {
 			root := newRootCmd()
 			var stdout bytes.Buffer
@@ -47,9 +65,19 @@ func TestRootCmd_version(t *testing.T) {
 				t.Fatalf("%v: %v", args, err)
 			}
 			if stdout.String() != tt.want {
-				t.Errorf("%v (version=%s) = %q, want %q", args, tt.embedded, stdout.String(), tt.want)
+				t.Errorf("%v (stamp=%q) = %q, want %q", args, tt.stamp, stdout.String(), tt.want)
 			}
 		}
+	}
+}
+
+// 実行ファイルのパスが分からなければ dev を名乗る。
+func TestVersion_unknownExecutable(t *testing.T) {
+	saved := executable
+	t.Cleanup(func() { executable = saved })
+	executable = func() (string, error) { return "", errors.New("no executable") }
+	if got := version(); got != "dev" {
+		t.Errorf("version() = %q, want dev", got)
 	}
 }
 
@@ -179,9 +207,7 @@ func rejectsJSON(cmd *cobra.Command) bool {
 
 // version の --json は {"version": ...} を出す。
 func TestRootCmd_versionJSON(t *testing.T) {
-	saved := version
-	t.Cleanup(func() { version = saved })
-	version = "2026.1031.0"
+	stampedExecutable(t, "2026.1031.0\n")
 	root := newRootCmd()
 	var stdout bytes.Buffer
 	root.SetOut(&stdout)

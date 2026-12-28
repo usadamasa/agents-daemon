@@ -23,7 +23,8 @@ Claude Code のセッションは自分以外のセッションの状態を知�
 
 - **rex**: daemon は rex の control API で block を見て送信する。rex の block の外で始めたセッションは daemon を起こさない。
 - **statusline の配線**: block とセッションの対応を statusline が書く記録から引く。配線は下のセットアップで行う。
-- **Go toolchain**: SessionStart hook が plugin のソースからバイナリを建てる。無ければ `brew install go` などで入れる。
+- **Go toolchain**: SessionStart hook は、daemon のバイナリを plugin の版の GitHub Release から取る。取れないときと、
+  依存図のアプリは、plugin のソースから建てる。無ければ `brew install go` などで入れる。
   `go.mod` より古い Go でも、要るバージョンの toolchain を go が取得する。
 - **jq**: hook が JSON を読む。
 - **Xcode Command Line Tools**: 依存図のアプリを建てるときだけ要る (`xcode-select --install`)。

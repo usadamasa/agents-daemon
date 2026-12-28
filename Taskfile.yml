@@ -18,9 +18,21 @@ tasks:
     desc: agents-daemon を hook と同じキャッシュ上の場所へビルドする
     # SessionStart hook が使うビルドスクリプトをそのまま呼ぶ。置き場所と stamp の書き方を
     # 1 箇所に閉じるため。動作中の daemon は実行ファイルの差し替えを検知して入れ替わる
-    # (daemon/selfupdate.go)。
+    # (daemon/selfupdate.go)。手元のソースを建てるので、Release のビルド済みの物は取らない。
+    env:
+      AGENTS_DAEMON_BUILD_FROM_SOURCE: "1"
     cmds:
       - hooks/build-daemon.sh
+
+  release:checksums:
+    desc: Release に載せる agents-daemon の sha256 を release-binaries.sha256 へ書く (daemon に入る Go を変えた PR で実行する)
+    cmds:
+      - scripts/release-checksums.sh
+
+  release:checksums:check:
+    desc: release-binaries.sha256 が今のソースと合うかを確かめる
+    cmds:
+      - scripts/release-checksums.sh --check
 
   gui:vendor:
     desc: 配置の library (dagre) を npm から gui/frontend/src/vendor に写す。package.json の版を上げたときに打つ

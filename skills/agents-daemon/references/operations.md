@@ -15,7 +15,7 @@ agents-daemon logs --events                    # 依存図とパーキングロ�
 agents-daemon doctor                           # 前提条件の診断 (下の「診断」)
 agents-daemon stop                             # SIGTERM を送って停止
 agents-daemon update                           # plugin を更新し、daemon を建て直す (下の「plugin の更新後に daemon を入れ替える」)
-agents-daemon version                          # 建てた元の plugin の version
+agents-daemon version                          # 建てた元の plugin の version (バイナリの隣の stamp を読む)
 COLUMNS=200 agents-daemon statusline < in.json # statusline を描画し、state file も書く (statusLine.command が呼ぶ)
 agents-daemon ingest-statusline < in.json      # statusline の stdin から state file だけを書く (自前の statusline が呼ぶ)
 agents-daemon dream harvest --incremental      # 直近の transcript を集める (Stop hook が --detach 付きで呼ぶ)
@@ -362,8 +362,10 @@ macOS 以外の環境と、Go toolchain か Xcode Command Line Tools が欠け�
   送信側だけ。弾かれたら通常のターミナルから実行するか、Claude の pane が
   30 分間 0 件のときの自己終了に任せる。
 - plugin を有効にしていない環境では動かない。hook が配線されないため、デーモンが起きない。
-- Go が無いとバイナリが建たない。SessionStart hook は `go build` でバイナリを用意する。
-  `go` が PATH に無ければ `$STATE/logs/build.log` に ERROR を残し、デーモンは起きない。
+- SessionStart hook は、daemon のバイナリを plugin の版の GitHub Release から取り、plugin と一緒に配る
+  `release-binaries.sha256` と sha256 が合うときだけ使う。Release がまだ無い、network に出られない、sha256 が
+  合わないときは `go build` で用意する (`$STATE/logs/build.log` に理由が 1 行残る)。
+  そのとき `go` が PATH に無ければ `build.log` に ERROR を残し、デーモンは起きない。
   go が古いだけなら toolchain を取りに行く。取得にも失敗したときは「build の失敗から建て直す」。
 - rex が要る。rex の server に到達できないときデーモンは起動せず、rex の block の外のセッションの
   SessionStart では起こさない。Ghostty 単体では pane を列挙する手段も文面を打つ手段も無い。

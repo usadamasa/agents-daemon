@@ -32,7 +32,8 @@ command -v rex go jq
 ```
 
 - `rex`: 無ければ NG。daemon は rex の CLI で block の画面を読み、プロンプトを送る。
-- `go`: 無ければ NG。SessionStart hook が plugin のソースから `go build` する。
+- `go`: 無ければ NG。SessionStart hook は daemon のバイナリを plugin の版の GitHub Release から取り、
+  取れないときと依存図のアプリは plugin のソースから `go build` する。
   hook は Claude Code を起動したシェルの PATH で探すので、入れた後は Claude Code を起動し直す。
   `go.mod` より古い go でもよい (build は `GOTOOLCHAIN=auto` で要るバージョンを取りに行く)。
 - `jq`: 無ければ NG。hook が plugin.json の version と hook 入力の JSON を読むのに使う。

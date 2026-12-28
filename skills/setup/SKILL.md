@@ -68,7 +68,7 @@ jq -c '.multiplexer' "$state/context/$sid.json"
 
 - `multiplexer.block` が自分の block の ID と一致すれば OK。
 - `context/<sid>.json` が無いなら、この段ではなく 3 段目の NG (statusline の配線) として扱う。
-- ファイルはあるのに `multiplexer` が `null` なら、statusline が呼ぶバイナリが `multiplexer` を書く前の版。
+- ファイルはあるのに `multiplexer` が `null` なら、statusline が呼ぶバイナリが `multiplexer` を書く前のバージョン。
   4 段目のバイナリを建て直せば次の描画から書かれる。
 - `get-session-id.sh` が失敗したら `CLAUDE_CODE_SESSION_ID` が来ていない。ここから先のセッション単位の確認はできないので、その旨を報告に残す。
 

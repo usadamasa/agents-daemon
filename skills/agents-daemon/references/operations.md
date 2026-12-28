@@ -44,26 +44,26 @@ SessionStart hook は `--dry-run` を付けずに配線してある。手動で 
 ### plugin の更新後に daemon を入れ替える
 
 `claude plugin update` はバイナリを建て直さない。建て直すのは次の SessionStart hook で、
-それまで動いている daemon は古い版のまま。セッションを開き直さずに plugin の更新から入れ替えまでを済ませるには、
+それまで動いている daemon は古いバージョンのまま。セッションを開き直さずに plugin の更新から入れ替えまでを済ませるには、
 `update` を打つ。
 
 ```sh
 ~/.cache/agents-daemon/bin/agents-daemon update
 ```
 
-`claude plugin marketplace update`、`claude plugin update` を走らせ、更新した版でバイナリを建て直す。
+`claude plugin marketplace update`、`claude plugin update` を走らせ、更新したバージョンでバイナリを建て直す。
 段が失敗したら後の段は走らせない。動いている daemon は差し替えを次の tick で検知して自分で入れ替わる。
 依存図のアプリ (`~/Applications/agent-tasks.app`) も続けて建て直す。開いているアプリは数秒のうちにヘッダーへ
 緑のボタン「↻ Update <バージョン>」を出し、押すと窓の位置と大きさ、選んでいたもの、打ちかけの指示と補足、完了の表示、
 repo の絞り込み、スクロール位置を引き継いで新しいバージョンに入れ替わる。
 開いている窓のバージョンは窓の title (`agent-tasks <バージョン>`) とアプリのメニューの About に出る。
-`agents-daemon version` が plugin の版を出し、`logs` に「実行ファイルが更新されたため入れ替わります」が出れば
+`agents-daemon version` が plugin のバージョンを出し、`logs` に「実行ファイルが更新されたため入れ替わります」が出れば
 済んでいる。Claude Code の sandbox は `~/.claude/plugins` と `~/.cache/agents-daemon` に書けないので、
 利用者が `!` で打つ。
 
-起動中のセッションは、起動したときの版の hook と mod を使い続ける。hook (タスクの記録など) は新しいバイナリへ
+起動中のセッションは、起動したときのバージョンの hook と mod を使い続ける。hook (タスクの記録など) は新しいバイナリへ
 そのまま渡すので止まらない。ただし、新しいバージョンで廃止したサブコマンドを呼ぶ hook は `unknown command` で失敗する。
-mod は古い版の形の JSON を送り、新しいバイナリの schema に合わなければ弾かれる。
+mod は古いバージョンの形の JSON を送り、新しいバイナリの schema に合わなければ弾かれる。
 hook か mod の失敗が出たセッションは開き直す。開き直す手順は `agents-daemon:restarting-session` skill にある。
 
 ### build の失敗から建て直す
@@ -271,7 +271,7 @@ agents-daemon logs -n 80                     # 起動と終了、掃除、辺の
 block の高さ) を出す。
 peer messaging と dream の規約 (config.json の `dream.policy` が読めるか) も出す。
 rex の block の外では exit 1 で止まる (確かめ方は `agents-daemon:setup` skill の 2 段目)。
-「rex の前提」の節に `⚠` が出たら、rex の版で daemon が読む欄が変わった疑いがある。daemon 側の追従が要るので
+「rex の前提」の節に `⚠` が出たら、rex のバージョンで daemon が読む欄が変わった疑いがある。daemon 側の追従が要るので
 issue にする。
 
 ## 設定
@@ -362,9 +362,9 @@ macOS 以外の環境と、Go toolchain か Xcode Command Line Tools が欠け�
   入力行は空のままになる (実測)。
 - rex は常に可視領域だけを読む。scrollback を読む手段が無い。
 - rex の状態は Claude Code の OSC 7501 の報告に頼る。どの状況でどの値が来るかは公式ドキュメントに無く、
-  Claude Code の版で変わりうる。
+  Claude Code のバージョンで変わりうる。
 - `tell` が prompt を理由に送らないのは、`blocked` の kind が `permission` / `question` / `auth` のときだけ。
   kind の無い `blocked` (Session paused などの dialog) は、画面に入力欄が見えていれば送る。
-- rex 側の制約 (可視領域だけ) が今の版でも残っているかは、
+- rex 側の制約 (可視領域だけ) が今のバージョンでも残っているかは、
   `agents-daemon:peer-sessions` skill の `references/rex.md` の「使い方・不具合・新機能の情報源」で
   docs と feedback を引いて確かめる。

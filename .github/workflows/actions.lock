@@ -3,6 +3,8 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/auto-merge-low.yaml':
+        - 'usadamasa/gh-manage@main'
     '.github/workflows/ci.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
@@ -87,10 +89,11 @@ dependencies:
         repo_id: 524603982
     'usadamasa/gh-manage@main':
         ref: 'main'
-        commit: 'sha1-a1eaecb61497f618b5c27103d859b0a50e4c325a'
+        commit: 'sha1-a82d39611a1dde2d4f63b4d4b1c6fd20eec0a1c6'
         owner_id: 513226
         repo_id: 1390013800
         uses:
+            - 'actions/create-github-app-token@v3.5.0'
             - 'anthropics/claude-code-action@v1.0.298'
             - 'determinatesystems/nix-installer-action@v23'
             - 'nicknovitski/nix-develop@v1.2.1'

@@ -3,6 +3,8 @@ name: setup
 description: >-
   agents-daemon plugin を install した直後、前提や配線 (statusline、peer messaging、sandbox の除外) が
   足りずに動いていない疑いがあるとき、「agents-daemon をセットアップして」「statusline を配線して」と言われたときに使う。
+  `doctor` で `session_id=(なし)`、state file が無い、sandbox 内から rex の socket に繋がらない、
+  `ListAgents` が無い、`dream forget` が `operation not permitted` で消せない、といった症状でも引く。
 ---
 
 # setup

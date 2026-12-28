@@ -29,6 +29,7 @@
 //	park.adopt                終了したセッションのタスク (from_session、task) か作業 (from_session、work=true) をメモにした (memo、created)
 //	park.hand                 メモを生きているセッションか新しく起こすセッションへ渡した (memo、intent、repo、to、delivered、status、reason)
 //	park.failed               park の操作が失敗した (op、reason)
+//	lineage.failed            spawn か park hand が、起こした側と起こされた側の組を書けなかった (op、child、reason)
 //	task.dismiss              終了したセッションのタスクの記録を消した (from_session、task)
 //	task.dismiss.failed       タスクの記録を消さなかった (ref、reason)
 //	tell                      セッションの入力欄に文面を打った (to、pane、delivered、reason)

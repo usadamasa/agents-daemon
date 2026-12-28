@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -29,12 +30,19 @@ func newSpawnCmd() *cobra.Command {
 			"起こす先は session の欄があればその rex の session のタブ、new_session なら新しい rex の session、\n" +
 			"どちらも無ければ起こす側の rex の block の居る session のタブ、rex の block の外なら新しい rex の session。\n" +
 			"claude が前景になってから SpawnResult を JSON で出す。待ち切れたときは session を残したまま\n" +
-			"foreground=false と detail を出す (error にするのは session を作れなかったときだけ)。",
+			"foreground=false と detail を出す (error にするのは session を作れなかったときだけ)。\n" +
+			"起こせたら、起こした側のセッション (環境の " + operatingSessionEnv + ") と起こしたセッションの組を lineage に書く。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return statecmd.Run(cmd, statecmd.Decoded("SpawnRequest", func(paths apppath.Paths, req protocol.SpawnRequest) (any, error) {
 				place, _ := rexplace.FromEnv(os.Getenv)
-				return spawnSession(cmd.Context(), paths, spawnCommandRequest(req, place))
+				spawnReq := spawnCommandRequest(req, place)
+				res, err := spawnSession(cmd.Context(), paths, spawnReq)
+				if err != nil {
+					return nil, err
+				}
+				recordSpawn(paths.StateDir(), operatingSession(os.Getenv), spawnReq, res, time.Now())
+				return res, nil
 			}))
 		},
 	}

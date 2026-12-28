@@ -72,11 +72,11 @@ func TestStore_Put_親の無い組(t *testing.T) {
 // 子の無い組、ファイル名に使えない ID、自分を起こした組、知らない経路は書かない。
 func TestStore_Put_書かない組(t *testing.T) {
 	for name, rec := range map[string]Record{
-		"子が空":        {Parent: mother, Via: ViaSpawn},
+		"子が空":         {Parent: mother, Via: ViaSpawn},
 		"子が ID の形でない": {Parent: mother, Child: "../x", Via: ViaSpawn},
 		"親が ID の形でない": {Parent: "a/b", Child: childA, Via: ViaSpawn},
-		"親と子が同じ":     {Parent: childA, Child: childA, Via: ViaSpawn},
-		"知らない経路":     {Parent: mother, Child: childA, Via: "tell"},
+		"親と子が同じ":      {Parent: childA, Child: childA, Via: ViaSpawn},
+		"知らない経路":      {Parent: mother, Child: childA, Via: "tell"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := memStore()

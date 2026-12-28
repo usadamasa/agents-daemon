@@ -10,6 +10,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/eventlog"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
+	"github.com/usadamasa/agents-daemon/internal/lineage"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
 	"github.com/usadamasa/agents-daemon/internal/spawnedsession"
@@ -18,7 +19,7 @@ import (
 )
 
 // ランタイム状態は揮発物として扱い、daemon 自身が古いものを消す。sidecar file の
-// 保持期間は書式のパッケージ (sessioncontext、tasklog、parking、edge、ledger) が持つ (どれだけ古い state が
+// 保持期間は書式のパッケージ (sessioncontext、tasklog、parking、edge、ledger、lineage) が持つ (どれだけ古い state が
 // 判定に効くかは、その state を読む側の知識のため)。ここに残すのはログの保持期間と、掃除の間隔だけ。
 const (
 	// logRetention は rotate 済みログ (daemon.log.YYYY-MM-DD と events.log.YYYY-MM-DD) を残す期間。
@@ -28,7 +29,7 @@ const (
 	housekeepInterval = time.Hour
 )
 
-// attachStateDir は housekeeping が消す対象 (tasks / work / parking / edges / sessions / events log) の置き場を stateDir
+// attachStateDir は housekeeping が消す対象 (tasks / work / parking / edges / sessions / lineage / events log) の置き場を stateDir
 // から配線する。sessions は daemon が書く先、edges は daemon が端点を結びつける先でもある。
 func (r *daemonRuntime) attachStateDir(stateDir string) {
 	r.tasks = tasklog.NewFS(r.fs, stateDir)
@@ -36,6 +37,7 @@ func (r *daemonRuntime) attachStateDir(stateDir string) {
 	r.parking = parking.NewFS(r.fs, stateDir)
 	r.edges = edge.NewFS(r.fs, stateDir)
 	r.sessions = ledger.NewFS(r.fs, stateDir)
+	r.lineage = lineage.NewFS(r.fs, stateDir)
 	if r.repoKey != nil {
 		r.edges.RepoKey = r.repoKey
 		r.sessions.RepoKey = r.repoKey
@@ -67,8 +69,21 @@ func (r *daemonRuntime) sidecars() []sidecar {
 		{"辺", r.edges.Prune},
 		{"タスクの記録", r.pruneTasks},
 		{"セッション台帳", r.sessions.Prune},
+		{"系譜", r.pruneLineage},
 		{"外部の参照", r.refs.Prune},
 	}
+}
+
+// pruneLineage は起こした側と起こされた側の組を消す。子が台帳にある組は残す。台帳の掃除の後に読むので、同じ回に
+// 台帳から消えたセッションの組は残さない。台帳を読めなければ、どの組も消さない。
+func (r *daemonRuntime) pruneLineage(now time.Time) (int, error) {
+	sessions, err := r.sessions.List()
+	if err != nil {
+		return 0, err
+	}
+	return r.lineage.Prune(now, func(child string) bool {
+		return slices.ContainsFunc(sessions, func(s ledger.Session) bool { return s.SessionID == child })
+	})
 }
 
 // keepCompletedTasks はセッションの完了タスクを残すか。終了したセッションの分は、作業の記録が消えるまで残す。

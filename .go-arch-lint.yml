@@ -47,6 +47,7 @@ components:
       - "internal/edge"
       - "internal/mention"
       - "internal/ledger"
+      - "internal/lineage"
       - "internal/spawnedsession"
       - "internal/eventlog"
       - "internal/daemonstate"

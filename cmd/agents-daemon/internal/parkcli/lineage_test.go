@@ -99,10 +99,10 @@ func TestRecordHand(t *testing.T) {
 		res  protocol.ParkHandResult
 		want []lineage.Record
 	}{
-		"届いた":        {res: protocol.ParkHandResult{Delivered: true, Status: parking.StatusHanded, To: spawnedSession}, want: []lineage.Record{handed}},
+		"届いた":       {res: protocol.ParkHandResult{Delivered: true, Status: parking.StatusHanded, To: spawnedSession}, want: []lineage.Record{handed}},
 		"届いたか分からない": {res: protocol.ParkHandResult{Status: parking.StatusHanded, To: spawnedSession, Reason: "待ち切れた"}, want: []lineage.Record{handed}},
-		"open に戻した":  {res: protocol.ParkHandResult{Status: parking.StatusOpen, To: spawnedSession, Reason: "届かない"}},
-		"取れなかった":     {res: protocol.ParkHandResult{}},
+		"open に戻した": {res: protocol.ParkHandResult{Status: parking.StatusOpen, To: spawnedSession, Reason: "届かない"}},
+		"取れなかった":    {res: protocol.ParkHandResult{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stateDir := t.TempDir()

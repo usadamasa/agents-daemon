@@ -1,5 +1,32 @@
 # Changelog
 
+## [2026.1228.1](https://github.com/usadamasa/agents-daemon/compare/2026.1228.0...2026.1228.1) - 2026-12-28
+
+### Features
+- chore(models): RexWatchLossyStall.cfg の block を 1 つにして model-check を縮める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/898
+- 渡した先の様子を handoffs の 1 回で読めるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/903
+- 渡す操作と系譜を TLA+ に写し、渡し返した先に印を付ける by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/906
+### Bug Fixes
+- test(parking): DiscardBefore と取る操作の順をテストの乱数で決める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/891
+- fix(worklog): Ingest の Written を実際に書いたかどうかで決める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/892
+- test(worklog): Prune と同時に書き直された記録が消えないことを確かめる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/897
+- fix(dream): harvest が上限を超える行を飛ばして transcript の残りを読む by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/902
+- feat(parking): メモを handed にするときの宛先に issue を書けるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/905
+### Refactoring
+- setup skill の description を引くきっかけだけに縮める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/889
+- このリポジトリで plugin-dev を有効にする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/890
+- refactor(dream): テストに残る半角カナの句読点を全角にする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/893
+- refactor(statefile): parking・edge・worklog の同じ lock の処理を statefile.Locked へ寄せる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/896
+### Documentation
+- docs: skill の文書の「版」を「バージョン」に揃える by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/886
+### Dependencies
+- chore(nix): go-arch-metrics を 2026.1220.0 の commit へ上げる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/894
+- chore(deps): gui の依存を Dependabot の対象に足し、dagre の写しの上げ忘れを検査する by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/895
+- build(deps): Bump nixpkgs from `23bf328` to `cdaea04` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/901
+- build(deps): @dagrejs/dagre を 3.1.5 へ上げ、src/vendor の写しを上げる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/904
+- build(deps): Bump github.com/wailsapp/wails/v3 from 3.1.0 to 3.2.0 in /gui by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/900
+- ci(vulncheck): 週次の検査に gui の module と npm の結果を足す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/907
+
 ## [2026.1228.0](https://github.com/usadamasa/agents-daemon/compare/2026.1226.0...2026.1228.0) - 2026-12-28
 
 ### Features

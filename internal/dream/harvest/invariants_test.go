@@ -300,6 +300,38 @@ func TestRun_読めなかったセッションは次のincrementalで拾われ�
 	}
 }
 
+// 1 行が scanner の上限を超える transcript は何回読んでも同じなので、その行だけを飛ばして残りを記録にする。
+// 読めないセッションとして数えず、--incremental の LastRunTS は進む (#781)。
+func TestRun_上限を超える行のあるセッションは残りを拾いLastRunTSを進める(t *testing.T) {
+	projectsDir := t.TempDir()
+	fsys := statefsmem.New()
+	stateDir := "/state"
+	dir := filepath.Join(projectsDir, "-Users-x-workspace")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	huge := normalUserLine("longline", "2026-07-19T10:00:30+09:00", strings.Repeat("a", maxLineBytes+1))
+	writeJSONLTest(t, dir, "longline.jsonl", []string{
+		normalUserLine("longline", "2026-07-19T10:00:00+09:00", "上限を超える行の前"),
+		huge,
+		normalUserLine("longline", "2026-07-19T10:01:00+09:00", "上限を超える行の後"),
+	})
+	opts := Opts{FS: fsys, ProjectsDir: projectsDir, StateDir: stateDir, Days: 100000, Incremental: true}
+	if _, err := Run(opts); err != nil {
+		t.Fatal(err)
+	}
+	if !harvestedIDs(t, fsys, stateDir)["longline"] {
+		t.Fatal("上限を超える行のあるセッションが拾われない")
+	}
+	state, err := loadState(fsys, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.LastRunTS == "" {
+		t.Fatal("LastRunTS が進まない (次の --incremental が全セッションを読み直す)")
+	}
+}
+
 // --incremental は、前回の走査より後に置かれたセッションを拾う (mtime を保ったまま書き戻したものを含む)。
 func TestRun_前回の走査より後に置いたセッションをincrementalで拾う(t *testing.T) {
 	for seed := range 5 {

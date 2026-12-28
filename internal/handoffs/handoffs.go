@@ -11,7 +11,6 @@ import (
 	"errors"
 
 	"github.com/usadamasa/agents-daemon/internal/apppath"
-	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/deps/graph"
 	"github.com/usadamasa/agents-daemon/internal/gitrepo"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
@@ -19,9 +18,6 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/live"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
-	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
-	"github.com/usadamasa/agents-daemon/internal/statefs"
-	"github.com/usadamasa/agents-daemon/internal/worklog"
 )
 
 // List は req.SessionID のセッションが起こした・渡した先を、その先が起こした先まで含めて返す。並びは浅い順で、
@@ -39,86 +35,63 @@ func List(p apppath.Paths, req protocol.HandoffsRequest) (protocol.HandoffList, 
 	if len(descents) == 0 {
 		return out, nil
 	}
-	v, err := look(p)
+	src, err := read(p)
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range descents {
-		out = append(out, v.handoff(d))
+		out = append(out, src.handoff(d))
 	}
 	return out, nil
 }
 
-// view は渡した先の様子を引く材料。1 回の List で 1 度だけ読む。
-type view struct {
-	// seeing は daemon が動いていて、その daemon の書いた pane の一覧があるか。無ければ pane が無いことから終了を言えない。
-	seeing   bool
-	panes    map[string]*daemonstate.PaneStatus
+// sources は渡した先の様子を引く材料。1 回の List で 1 度だけ読む。
+type sources struct {
+	view     live.View
 	sessions map[string]ledger.Session
-	names    map[string]string
-	works    worklog.Store
 	memos    []parking.Item
 }
 
-// look は status.json、台帳、statusline のセッション名、open のメモを読む。
-func look(p apppath.Paths) (view, error) {
-	pid, snap, err := daemonstate.Running(statefs.OS(), p)
+// read は生きているセッションの様子、台帳、open のメモを読む。
+func read(p apppath.Paths) (sources, error) {
+	view, err := live.Look(p)
 	if err != nil {
-		return view{}, err
+		return sources{}, err
 	}
-	running, updatedAt, panes := live.Panes(pid, snap)
 	listed, err := ledger.New(p.StateDir()).List()
 	if err != nil {
-		return view{}, err
+		return sources{}, err
 	}
 	sessions := make(map[string]ledger.Session, len(listed))
 	for _, s := range listed {
 		sessions[s.SessionID] = s
 	}
-	names, err := sessioncontext.New(p.StateDir()).ListSessionNames()
-	if err != nil {
-		return view{}, err
-	}
 	memos, err := parking.New(p.StateDir()).Find("", parking.StatusOpen)
 	if err != nil {
-		return view{}, err
+		return sources{}, err
 	}
-	return view{
-		seeing: running && updatedAt != nil, panes: panes, sessions: sessions, names: names,
-		works: worklog.New(p.StateDir()), memos: memos,
-	}, nil
+	return sources{view: view, sessions: sessions, memos: memos}, nil
 }
 
 // handoff は系譜の組 d の子のセッションの様子を埋める。
-func (v view) handoff(d lineage.Descent) protocol.Handoff {
+func (src sources) handoff(d lineage.Descent) protocol.Handoff {
 	id := d.Child
+	s, known := src.sessions[id]
+	seen := src.view.Session(id, s.CWD)
 	h := protocol.Handoff{
-		SessionID: id, Parent: d.Parent, Depth: d.Depth, Via: d.Via, Memo: d.Memo, HandedAt: d.CreatedAt,
-		State: graph.StateUnknown, Prs: []string{}, Memos: v.placed(id),
+		SessionID: id, SessionName: s.Name, Parent: d.Parent, Depth: d.Depth, Via: d.Via, Memo: d.Memo, HandedAt: d.CreatedAt,
+		Title: seen.Title, State: graph.StateUnknown, CWD: s.CWD, Repo: s.Repo, Prs: []string{}, Memos: src.placed(id),
 	}
-	s, known := v.sessions[id]
-	if known {
-		h.SessionName, h.CWD, h.Repo = s.Name, s.CWD, s.Repo
-	}
-	w, worked := v.works.Get(id)
-	if worked {
-		h.Title = live.WorkTitle(w, v.names[id])
-		h.Prs = append(h.Prs, w.Prs...)
+	if seen.Worked {
+		h.Prs = append(h.Prs, seen.Work.Prs...)
 		if !known {
-			h.CWD, h.Repo = w.CWD, w.Repo
+			h.CWD, h.Repo = seen.Work.CWD, seen.Work.Repo
 		}
-	} else if known {
-		h.Title = live.PlaceName(s.CWD, v.names[id])
 	}
-	switch pane := v.panes[id]; {
-	case pane != nil:
-		var recorded []worklog.Record
-		if worked {
-			recorded = append(recorded, w)
-		}
-		h.State = live.Sessions(map[string]*daemonstate.PaneStatus{id: pane}, recorded)[id].Activity
-		h.CWD, h.Branch = pane.CWD, gitrepo.Locate(pane.CWD).Branch
-	case worked && worklog.Ended(w), v.seeing && (known || worked):
+	switch {
+	case seen.Pane != nil:
+		h.State, h.CWD, h.Branch = seen.Activity, seen.Pane.CWD, gitrepo.Locate(seen.Pane.CWD).Branch
+	case seen.Worked && seen.Work.EndedAt != nil, src.view.Seeing && (known || seen.Worked):
 		h.State = graph.StateExited
 	}
 	return h
@@ -126,11 +99,11 @@ func (v view) handoff(d lineage.Descent) protocol.Handoff {
 
 // placed は sessionID のセッションが置いた open のメモ。別のセッションが置いたメモにまとめたものも、足した source で
 // 引ける。
-func (v view) placed(sessionID string) []protocol.HandoffMemo {
+func (src sources) placed(sessionID string) []protocol.HandoffMemo {
 	out := []protocol.HandoffMemo{}
-	for _, item := range v.memos {
-		for _, src := range item.Sources {
-			if src.SessionID == sessionID {
+	for _, item := range src.memos {
+		for _, s := range item.Sources {
+			if s.SessionID == sessionID {
 				out = append(out, protocol.HandoffMemo{ID: item.ID, Title: item.Title})
 				break
 			}

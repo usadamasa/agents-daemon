@@ -301,7 +301,8 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 	default:
 		return res, fmt.Errorf("扱わない hook の入力 (%q)", in.HookEventName)
 	}
-	counted := false
+	// wrote は書き換えの関数が記録を書くと決めたか。入力の形ではなく、これで Written を決める (#873)。
+	wrote := false
 	err := s.modify(in.SessionID, func(rec *Record, found bool) bool {
 		switch in.HookEventName {
 		case "SessionStart":
@@ -313,7 +314,6 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 				rec.EndedAt, rec.EndReason = nil, ""
 			case compacted(in):
 				rec.Compactions++
-				counted = true
 			default:
 				return false
 			}
@@ -341,9 +341,10 @@ func (s Store) Ingest(input []byte, now time.Time) (Result, error) {
 			res.Ended = true
 		}
 		s.setCWD(rec, in.CWD)
+		wrote = true
 		return true
 	}, now)
-	res.Written = err == nil && (res.Created || res.Ended || in.HookEventName == "UserPromptSubmit" || in.HookEventName == "Stop" || resumed(in) || counted)
+	res.Written = err == nil && wrote
 	return res, err
 }
 
@@ -374,7 +375,7 @@ func (s Store) recordPRs(in hookInput, res Result, now time.Time) (Result, error
 	return res, err
 }
 
-// resumed は Written の判定のうち、SessionStart が記録を書き換えた形 (resume) か。
+// resumed は SessionStart が、終わったセッションを生き返らせる形 (resume) か。
 func resumed(in hookInput) bool {
 	return in.HookEventName == "SessionStart" && in.Source == "resume"
 }

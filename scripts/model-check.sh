@@ -142,7 +142,7 @@ run models/rexwatch RexWatch RexWatch.cfg holds slow
 # rex が Sync の seq までの event を欠くと、cache が rex に追いつかない (CatchesUp の反例)。
 run models/rexwatch RexWatch RexWatchLossy.cfg violated
 # 同じく、Fill の後の drain が w.mu を持ったまま待ち続ける (MutexReleased の反例)。
-run models/rexwatch RexWatch RexWatchLossyStall.cfg violated slow
+run models/rexwatch RexWatch RexWatchLossyStall.cfg violated
 # 全列挙の直後に公開すると、全列挙より古い event が公開した cache に当たる (NoRegress の反例)。
 run models/rexwatch RexWatch RexWatchNoSnapshotSync.cfg violated
 # Fill で埋めてすぐ w.mu を離すと、Fill より古い event が公開した cache に当たる (NoRegress の反例)。

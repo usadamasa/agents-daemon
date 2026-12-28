@@ -458,6 +458,10 @@ func TestWithdraw_通るのは呼び手だけが置いたopenのメモだけ(t *
 
 // DiscardBefore と取る操作 (Set(handed, from=open)) がどう交錯しても、取れたメモは discarded にならず、
 // DiscardBefore が捨てたメモは取れていない。初めから handed や discarded のメモには触れない。
+//
+// 取る操作を DiscardBefore の前・同時・後のどれで動かすかは、メモごとにテストの乱数で決める。同時だけにすると
+// 順がスケジューラ任せになり、-race 無しでは片方が先に全部終わって、取れた回数か捨てた回数が 0 のままになる (#874)。
+// 前に取ったメモは必ず取れ、後に回した open のメモは必ず捨てられるので、両方が起きることは seed だけで決まる。
 func TestDiscardBefore_取ったメモを捨てない(t *testing.T) {
 	old := testNow.Add(-40 * 24 * time.Hour)
 	cutoff := testNow.Add(-30 * 24 * time.Hour)
@@ -486,19 +490,40 @@ func TestDiscardBefore_取ったメモを捨てない(t *testing.T) {
 			initial[id] = st
 			ids = append(ids, id)
 		}
+		const (
+			beforeDiscard = iota
+			duringDiscard
+			afterDiscard
+			phases
+		)
 		var claimed sync.Map
+		claim := func(i int, id string) {
+			if _, _, err := s.Set(id, StatusHanded, StatusOpen, ToSession("S"+strconv.Itoa(i+1))); err == nil {
+				claimed.Store(id, true)
+			}
+		}
+		phase := make([]int, len(ids))
+		for i := range ids {
+			phase[i] = r.IntN(phases)
+		}
+		for i, id := range ids {
+			if phase[i] == beforeDiscard {
+				claim(i, id)
+			}
+		}
 		var discarded []Item
 		var discardErr error
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for i, id := range ids {
+			if phase[i] != duringDiscard {
+				continue
+			}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				<-start
-				if _, _, err := s.Set(id, StatusHanded, StatusOpen, ToSession("S"+strconv.Itoa(i+1))); err == nil {
-					claimed.Store(id, true)
-				}
+				claim(i, id)
 			}()
 		}
 		wg.Add(1)
@@ -509,6 +534,11 @@ func TestDiscardBefore_取ったメモを捨てない(t *testing.T) {
 		}()
 		close(start)
 		wg.Wait()
+		for i, id := range ids {
+			if phase[i] == afterDiscard {
+				claim(i, id)
+			}
+		}
 		if discardErr != nil {
 			t.Fatal(discardErr)
 		}

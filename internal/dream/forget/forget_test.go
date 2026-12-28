@@ -12,14 +12,14 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/statefs/statefsmem"
 )
 
-// newMemoryDir はメモリ上の FS に memory ディレクトリを模したディレクトリを作る｡
+// newMemoryDir はメモリ上の FS に memory ディレクトリを模したディレクトリを作る。
 func newMemoryDir(t *testing.T, index string, files map[string]string) (statefs.FS, string) {
 	t.Helper()
 	fsys := statefsmem.New()
 	return fsys, fillMemoryDir(t, fsys, "/memory", index, files)
 }
 
-// fillMemoryDir は fsys の dir に索引と files を書く｡
+// fillMemoryDir は fsys の dir に索引と files を書く。
 func fillMemoryDir(t *testing.T, fsys statefs.FS, dir, index string, files map[string]string) string {
 	t.Helper()
 	if err := fsys.MkdirAll(dir, 0o750); err != nil {

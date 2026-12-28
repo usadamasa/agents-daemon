@@ -9,7 +9,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/dream/policy"
 )
 
-// writeJSONLTest はテスト用に JSONL fixture を書き出す｡
+// writeJSONLTest はテスト用に JSONL fixture を書き出す。
 func writeJSONLTest(t *testing.T, dir, name string, lines []string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -22,21 +22,21 @@ func writeJSONLTest(t *testing.T, dir, name string, lines []string) string {
 
 // -- Fixture builders ------------------------------------------------------
 
-// normalUserLine は最小の user entry を返す (content = string)｡
+// normalUserLine は最小の user entry を返す (content = string)。
 func normalUserLine(sid, ts, text string) string {
 	return `{"type":"user","sessionId":"` + sid + `","cwd":"/Users/x/workspace","timestamp":"` + ts +
 		`","message":{"content":` + jsonString(text) + `}}`
 }
 
-// assistantSkillLine は Skill tool_use を含む assistant entry を返す｡
+// assistantSkillLine は Skill tool_use を含む assistant entry を返す。
 func assistantSkillLine(sid, ts, skill string) string {
 	return `{"type":"assistant","sessionId":"` + sid + `","timestamp":"` + ts +
 		`","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"` + skill + `"}}]}}`
 }
 
-// jsonString は Go string を JSON string リテラルにエスケープする｡
+// jsonString は Go string を JSON string リテラルにエスケープする。
 func jsonString(s string) string {
-	// 簡易版: quote/backslash だけエスケープ｡日本語はそのまま OK｡
+	// 簡易版: quote/backslash だけエスケープ。日本語はそのまま OK。
 	b := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(s)
 	return `"` + b + `"`
 }
@@ -278,8 +278,8 @@ func TestScanSessionFile_UserPromptTruncated(t *testing.T) {
 	}
 }
 
-// TestIsMetaUserContent は skill body / Context ブロックが meta と判定されるか確認する｡
-// これらは feedback_signals 誤検出の主要因 (issue #173) だったため、除外を保証する｡
+// TestIsMetaUserContent は skill body / Context ブロックが meta と判定されるか確認する。
+// これらは feedback_signals 誤検出の主要因 (issue #173) だったため、除外を保証する。
 func TestIsMetaUserContent(t *testing.T) {
 	longSkillBody := "# Update Config Skill\n\n" + strings.Repeat("Modify Claude Code configuration by updating settings.json files.\n\n", 100)
 
@@ -314,7 +314,7 @@ func TestIsMetaUserContent(t *testing.T) {
 }
 
 // TestScanSessionFile_SkillBodyDoesNotTriggerFeedback は skill 本体テキストが user prompt として
-// 展開されても FeedbackSignals に混入しないことを確認する (issue #173 regression)｡
+// 展開されても FeedbackSignals に混入しないことを確認する (issue #173 regression)。
 func TestScanSessionFile_SkillBodyDoesNotTriggerFeedback(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -329,7 +329,7 @@ func TestScanSessionFile_SkillBodyDoesNotTriggerFeedback(t *testing.T) {
 			name: "dream skill body containing 却下",
 			userPrompt: "Base directory for this skill: /Users/x/.claude/skills/dream\n\n" +
 				"# dream\n\n" +
-				"Session 復旧の判断: 採用したい / 却下した理由をメモに残す｡",
+				"Session 復旧の判断: 採用したい / 却下した理由をメモに残す。",
 		},
 		{
 			name: "update-config skill body containing rejected MCP servers",

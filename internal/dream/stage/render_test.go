@@ -72,7 +72,7 @@ func TestRenderReport_DispositionTableLeavesUnhomedBlank(t *testing.T) {
 	}
 	report := renderReport("-p", "2026-07-20", cands)
 
-	// 行き先表の行だけを拾い、candidate ID → 行き先セルの対応を作る｡
+	// 行き先表の行だけを拾い、candidate ID → 行き先セルの対応を作る。
 	rows := map[string]string{}
 	for line := range strings.SplitSeq(report, "\n") {
 		if !strings.HasPrefix(line, "| c-00") {

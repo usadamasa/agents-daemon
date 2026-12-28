@@ -15,7 +15,7 @@ func requireGit(t *testing.T) {
 	}
 }
 
-// initGitRepo は tmp ディレクトリを git init する｡
+// initGitRepo は tmp ディレクトリを git init する。
 func initGitRepo(t *testing.T, dir string) {
 	t.Helper()
 	for _, args := range [][]string{

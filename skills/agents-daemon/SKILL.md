@@ -20,7 +20,7 @@ plugin root の `README.md` の「役割」が持つ。コマンドと既知の�
 | ---- | ---- |
 | 上限が解除されても再開しない | daemon の役目ではない。Claude Code 本体の auto-continue の挙動 |
 | 関係ない pane にプロンプトが打ち込まれた | `logs --events` の `tell` の行と画面を添えて issue にする |
-| `doctor` の pane 一覧が全部 `agent_status=unknown` (rex を上げた直後) | `doctor` の「rex の前提」の `⚠`。rex の版への追従が要るので issue にする |
+| `doctor` の pane 一覧が全部 `agent_status=unknown` (rex を上げた直後) | `doctor` の「rex の前提」の `⚠`。rex のバージョンへの追従が要るので issue にする |
 | daemon が起きない・バイナリがビルドされない | `$STATE/logs/build.log`。operations.md の「build の失敗から建て直す」と「既知の制約」(go が PATH に無い、rex の外) |
 | plugin を更新したのに古い daemon が動いている、更新の後から hook が `unknown command` で失敗する | operations.md の「plugin の更新後に daemon を入れ替える」 |
 | 送信が block に届かない | operations.md の「既知の制約」(block 内 tmux) |

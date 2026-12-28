@@ -195,3 +195,12 @@ tasks:
     cmds:
       # -scan module はルートに Go ファイルが無いと落ちるので、main パッケージのディレクトリで回す
       - vulncheck -C cmd/agents-daemon -scan module
+
+  vulncheck:gui:
+    desc: gui/ の module の govulncheck (module モード) と gui/frontend の npm audit (週次の vulncheck workflow が表示だけに使う)
+    # gui/ は macOS でしか build できず、ubuntu の job では symbol モードを回せない。module モードは到達しない
+    # 脆弱性でも落ちるので、合否には入れない。npm audit は lockfile だけを見るので npm ci は要らない
+    cmds:
+      - cmd: vulncheck -C gui -scan module
+        ignore_error: true
+      - npm audit --prefix gui/frontend

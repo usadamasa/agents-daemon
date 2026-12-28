@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794634829,
-        "narHash": "sha256-QzCMas8YXLuVXSDWEr/YK8KtesEEj9w9Yh01PDCTCmw=",
+        "lastModified": 1798332737,
+        "narHash": "sha256-pulXrkIUB7Ox6y1mofHllivxNinIw7nE8SpKv44dEek=",
         "owner": "usadamasa",
         "repo": "go-arch-metrics",
-        "rev": "053a8f0a87843620f05adc9816965faaccd74b47",
+        "rev": "e100983817ed9f17cb574e042aa8a5a44c5caf8d",
         "type": "github"
       },
       "original": {

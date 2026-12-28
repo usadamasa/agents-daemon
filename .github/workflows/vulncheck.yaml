@@ -37,3 +37,15 @@ jobs:
       - name: Write module scan to summary
         if: ${{ !cancelled() }}
         run: printf '## govulncheck -scan module\n\n```\n%s\n```\n' "$(cat vulncheck-module.txt)" >> "$GITHUB_STEP_SUMMARY"
+
+      # gui/ は別 module (Wails のアプリ) で macOS でしか build できないので、module モードと npm audit の結果を
+      # 残すだけにする。job の合否には入れない
+      - name: Run govulncheck and npm audit for gui
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        run: task vulncheck:gui 2>&1 | tee vulncheck-gui.txt
+
+      - name: Write gui scan to summary
+        if: ${{ !cancelled() }}
+        run: printf '## gui (govulncheck -scan module, npm audit)\n\n```\n%s\n```\n' "$(cat vulncheck-gui.txt)" >> "$GITHUB_STEP_SUMMARY"

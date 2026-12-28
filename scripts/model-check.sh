@@ -345,6 +345,18 @@ run models/reapcount ReapCount ReapCountSpawnLock.cfg holds
 run models/reapcount ReapCount ReapCountLockUser.cfg violated
 # rex が「block の数が今も同じなら閉じる」を 1 回で受ける形 (rex に無い操作)。
 run models/reapcount ReapCount ReapCountAtomic.cfg holds
+# 作業を渡す操作と系譜の記録、待ちの辺。渡し返しと待ちの輪は防げないので、読む側が見せる。
+run models/lineage Lineage Lineage.cfg holds slow
+# 生きているセッションへの park hand で、渡した作業が呼んだセッションへ戻る (NoReturn の反例)。
+run models/lineage Lineage LineageNoReturn.cfg violated
+# 一覧が渡し返した先に印を付けないと、戻ったことが見えない (ReturnShown の反例)。
+run models/lineage Lineage LineageUnmarked.cfg violated
+# tell は記録を残さないので、tell での渡し返しは一覧に出ない (ToldReturnShown の反例、受け入れた限界)。
+run models/lineage Lineage LineageTellBack.cfg violated
+# 待ちの辺はセッションが自由に書くので、完了していない輪ができる (NoWaitLoop の反例)。
+run models/lineage Lineage LineageNoWaitLoop.cfg violated
+# 依存図が輪を止まっていると見せないと、誰も進めないことが見えない (WaitLoopShown の反例)。
+run models/lineage Lineage LineageWaitLoopHidden.cfg violated
 
 jobs=${MODEL_CHECK_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 failed=0

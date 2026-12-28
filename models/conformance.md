@@ -43,6 +43,10 @@
 | `handoff` | `ToldIsShown` | `NoticeOverlap.cfg` | test | `peer-notice.test.tsx` の `並列の tool でも 1 つの結果に添える知らせは 1 つで、どちらの知らせも落とさない` |
 | `handoff` | `UnlistedRemoved` | `TaskLog.cfg` | test | `tasklog/invariants_test.go` の `TestIngest_一覧の時点で記録にあり一覧に無いタスクは消える` |
 | `harvest` | `NoLostRecord` | `HarvestLocked.cfg` | test | `record/invariants_test.go` の `TestWrite_並行のWriteでrecordを失わない` |
+| `lineage` | `LineageAddsNoWait` | `Lineage.cfg` | test | `parkcli/lineage_test.go` の `TestRecordLineage_待ちの辺を増やさない` |
+| `lineage` | `NoSelfLineage` | `Lineage.cfg` | test | `lineage/lineage_test.go` の `TestStore_Put_書かない組`、`parkcli/lineage_test.go` の `TestRecordHand_自分へ渡した` |
+| `lineage` | `ReturnShown` | `Lineage.cfg` | test | `lineage/lineage_test.go` の `TestDescendants_循環`、`handoffs/handoffs_test.go` の `TestList_渡し返した先に印を付ける` |
+| `lineage` | `WaitLoopShown` | `Lineage.cfg` | test | `deps/graph_test.go` の `TestGraph_deadlock`、`graph/invariants_test.go` の `TestBuild_ノードの数え上げはLinksから読み直した値と一致する` |
 | `logrotate` | `NoLostLine` | `LogRotateExcl.cfg` | test | `applog/invariants_test.go` の `TestLogger_日付の境目で並行に書いても行を失わない` |
 | `logrotate` | `RotatedKept` | `LogRotateExcl.cfg` | test | `applog/invariants_test.go` の `TestLogger_日付の境目で並行に書いても行を失わない` (前日の行が残ることを見る) |
 | `noterepo` | `MatchedNoteLinks` | `NoteRepo.cfg` | generated | `links.model.test.js` の `edgeNoteRepo: モデルの答えどおりに補う`、`mention/model_test.go` の `TestInNote_モデルの答えどおりに補う` |

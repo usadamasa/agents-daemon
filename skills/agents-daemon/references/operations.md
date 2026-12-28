@@ -243,6 +243,7 @@ printf '%s' '{}' | agents-daemon handoffs   # HandoffsRequest → HandoffList
   別のリポジトリへ渡した先も載り、渡していないセッションは載らない
 - 1 件ごとに、題、状態、cwd と branch、出した PR、置いた open のメモ、渡した経路 (`via`) と段数 (`depth`) が付く
 - 状態の `exited` は終了、`unknown` は daemon がまだ見ていない (起こした直後、daemon が動いていない)
+- `returned` が true の先は、呼んだセッションへ `park hand` でメモを渡し返している。同じ作業を渡し合っていないかを確かめる
 - 起こした側は `spawn` と `park hand` を打った Bash の環境の `CLAUDE_CODE_SESSION_ID` から記録する (`lineage/`)。
   依存図のアプリから起こしたセッションは、どのセッションの渡した先にもならない。`SendMessage` と `tell` は記録しない
 - 終了した先は、台帳から消えるまで (終了から 7 日) 載る。ほかのセッションの渡した先は `session_id` を書いて読む

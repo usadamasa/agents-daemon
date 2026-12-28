@@ -154,7 +154,7 @@
       "description": "渡した先のセッション 1 つの今の様子",
       "type": "object",
       "additionalProperties": false,
-      "required": ["session_id", "parent", "depth", "via", "handed_at", "state", "prs", "memos"],
+      "required": ["session_id", "parent", "depth", "via", "handed_at", "returned", "state", "prs", "memos"],
       "properties": {
         "session_id": { "type": "string" },
         "session_name": { "type": "string", "description": "ListAgents の名前 (SendMessage の宛先に書く形)。引けなければ無い" },
@@ -163,6 +163,7 @@
         "via": { "type": "string", "enum": ["spawn", "fork", "hand"], "description": "渡した経路。spawn は新しく起こした、fork は会話を写して起こした (セッションの再起動)、hand は park hand でメモを渡した" },
         "memo": { "type": "string", "description": "park hand で渡したメモの id" },
         "handed_at": { "type": "string", "format": "date-time", "description": "起こした・渡した時刻" },
+        "returned": { "type": "boolean", "description": "このセッションが、呼んだセッションへ park hand でメモを渡し返したか。渡した作業が巡って戻ってきた印。tell での渡し返しは記録が無いので出ない" },
         "title": { "type": "string", "description": "作業の題。依存図の kind session のノードの題と同じ規則で決める。作業の記録も台帳も無ければ無い" },
         "state": { "type": "string", "enum": ["working", "done", "unknown", "question", "permission", "error", "exited"], "description": "セッションの活動。語は GraphNode.state と同じ。exited は終了した。unknown は pane の状態を読めないか、daemon がまだ見ていない (起こした直後、daemon が動いていない)" },
         "cwd": { "type": "string" },

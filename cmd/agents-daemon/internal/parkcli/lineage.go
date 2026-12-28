@@ -32,9 +32,10 @@ func recordSpawn(stateDir, parent string, req spawn.Request, res spawn.Result, n
 }
 
 // recordHand は park hand が渡した先と、渡した側のセッション parent の組を書く (lineage)。書くのはメモが handed に
-// なり、宛先のセッションが分かるとき。open に戻したメモはもう一度渡せるので書かない。
+// なり、宛先のセッションが分かるとき。open に戻したメモはもう一度渡せるので書かない。自分へ渡したメモも、ほかの
+// セッションへ渡していないので書かない。
 func recordHand(stateDir, parent string, req protocol.ParkHandRequest, res protocol.ParkHandResult, now time.Time) {
-	if res.Status != parking.StatusHanded || res.To == "" {
+	if res.Status != parking.StatusHanded || res.To == "" || res.To == parent {
 		return
 	}
 	recordLineage(stateDir, "hand", lineage.Record{Parent: parent, Child: res.To, Via: lineage.ViaHand, Memo: req.ID}, now)

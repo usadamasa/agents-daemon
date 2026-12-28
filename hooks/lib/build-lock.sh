@@ -14,6 +14,24 @@
 # 2 分を超えて残るのは持ち主が死んだときだけ。
 LOCK_STALE_MINUTES=2
 
+# wait_lock が待つ上限の秒。toolchain の取得と冷えた cache の go build が収まる長さにし、
+# 持ち主の PID が別のプロセスに使い回されたときに待ち続けないようにする。
+LOCK_WAIT_SECONDS=600
+
+# parse_artifact_only ARGS...: build の script の引数を読み、--artifact-only (lock を待つ) なら 1、引数が無ければ
+# (lock を取れなければ諦める) 空を stdout に出す。ほかの引数は ERROR にする。黙って読み捨てると、綴りを誤った呼び手が、
+# 建っていなくても 0 を受け取る。
+parse_artifact_only() {
+  case "$*" in
+    "") ;;
+    --artifact-only) printf '1\n' ;;
+    *)
+      log_error "unknown arguments: $*"
+      return 1
+      ;;
+  esac
+}
+
 take_lock() {
   mkdir "$BUILD_LOCK" 2>/dev/null || return 1
   if ! printf '%s\n' "$$" >"$BUILD_LOCK/pid"; then
@@ -92,4 +110,27 @@ claim_lock() {
   fi
   log_info "stale lock $BUILD_LOCK (holder pid '$seen' is gone); removing it"
   reap_and_take "$seen"
+}
+
+# wait_lock: 別の build が持っていれば、離されるのを待って lock を取る。取れなければ ERROR を出して非 0 を返す。
+wait_lock() {
+  local -r deadline=$((SECONDS + LOCK_WAIT_SECONDS))
+  local missing=0
+  take_lock && return 0
+  log_info "waiting for another build (pid $(lock_holder)) to release $BUILD_LOCK"
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if take_lock || { lock_is_stale && claim_lock; }; then
+      return 0
+    fi
+    # mkdir の直後に持ち主が離したときも lock は無いので、続けて 3 回作れなかったときだけ置き場の問題とみなす。
+    if [ -d "$BUILD_LOCK" ]; then
+      missing=0
+    elif [ $((missing += 1)) -ge 3 ]; then
+      log_error "cannot create $BUILD_LOCK"
+      return 1
+    fi
+    sleep 0.2
+  done
+  log_error "gave up waiting for $BUILD_LOCK (pid $(lock_holder)) after ${LOCK_WAIT_SECONDS}s"
+  return 1
 }

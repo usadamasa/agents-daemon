@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/afero"
-
 	"github.com/usadamasa/agents-daemon/internal/lineage"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer/multiplexerfake"
@@ -27,20 +25,9 @@ func TestHousekeep_系譜は子が台帳にある間は残す(t *testing.T) {
 	r, statusPath := newTestRuntime(t, client, now)
 	r.attachStateDir(filepath.Dir(statusPath))
 
-	old := now.Add(-lineage.Retention - time.Hour)
 	for _, child := range []string{live, gone} {
-		if err := r.lineage.Put(lineage.Record{Parent: mother, Child: child, Via: lineage.ViaSpawn}, old); err != nil {
-			t.Fatal(err)
-		}
-	}
-	entries, err := afero.ReadDir(r.fs, r.lineage.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if err := r.fs.Chtimes(filepath.Join(r.lineage.Dir, e.Name()), old, old); err != nil {
-			t.Fatal(err)
-		}
+		content := `{"parent":"` + mother + `","child":"` + child + `","via":"spawn","created_at":"2026-08-20T12:00:00Z"}` + "\n"
+		writeAged(t, r.fs, filepath.Join(r.lineage.Dir, child+".json"), content, lineage.Retention+time.Hour, now)
 	}
 
 	if _, err := r.tick(context.Background(), now); err != nil {

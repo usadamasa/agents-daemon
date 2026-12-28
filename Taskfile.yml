@@ -31,6 +31,14 @@ tasks:
       - cp node_modules/@dagrejs/dagre/dist/dagre.esm.js src/vendor/dagre.esm.js
       - cp node_modules/@dagrejs/dagre/LICENSE src/vendor/LICENSE.dagre
 
+  gui:vendor:check:
+    desc: src/vendor の写しが package.json の版 (node_modules) と同じかを確かめる。npm ci の後に打つ (gui:test が呼ぶ)
+    # テストもアプリも src/vendor を読むので、package.json だけを上げても何も落ちない。写しの上げ忘れをここで落とす。
+    dir: gui/frontend
+    cmds:
+      - cmp node_modules/@dagrejs/dagre/dist/dagre.esm.js src/vendor/dagre.esm.js
+      - cmp node_modules/@dagrejs/dagre/LICENSE src/vendor/LICENSE.dagre
+
   gui:build:
     desc: タスクの依存図のアプリ (gui/、別 module) を bin/agent-tasks にビルドする。macOS だけ
     # root の module に Wails を混ぜない (cgo と WebKit の link が Linux の CI に載らない) ので、-C で gui/ の module に
@@ -65,6 +73,7 @@ tasks:
       # フロントエンドは frontend/test を node --test で回す。ui.test.js は fixture の図を happy-dom で描いて DOM を確かめ、
       # スナップショットを tmp/gui-snapshots に書く (CI はそれを artifact に残す)
       - npm --prefix frontend ci --no-audit --no-fund
+      - task: gui:vendor:check
       - npm --prefix frontend test
 
   gui:snapshot:

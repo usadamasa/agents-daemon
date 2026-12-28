@@ -170,13 +170,15 @@ agents-daemon edge list --cwd <dir> [--here | --repo <main worktree>] [--ref <�
 ```sh
 printf '%s' '{"status":"open","here":true,"cwd":"/abs/dir"}' | agents-daemon park list   # ParkListRequest → ParkingItemList
 printf '%s' '{"id":"<id>","status":"open"}' | agents-daemon park set                      # 渡せなかったメモを手で戻す
+printf '%s' '{"id":"<id>","status":"handed","from":"open","to_issue":"<owner>/<repo>#<番号>"}' | agents-daemon park set   # issue に起票したメモを handed にして起票先を残す
 ```
 
 - メモは出自 `origin` を持つ。`placed` は model が park tool で置いたメモ、
   `adopted` は終了したセッションの未完了のタスクか作業を、アプリの `Memo` (`park adopt`) で移したメモ
-- handed のメモは宛先 `handed_to` (`sid:<session_id>` か、新しく起こしたセッションの `repo:<path>`) を持つ。
+- handed のメモは宛先 `handed_to` (`sid:<session_id>`、新しく起こしたセッションの `repo:<path>`、起票した issue の `issue:<owner>/<repo>#<番号>` のどれか) を持つ。
   アプリは保持期間 (7 日) の間、`sid:` の宛先をそのセッションのノード (無ければそのセッションのタスクのノード) の
-  `Memos received` に、`repo:` の宛先をパーキングロットのその repo の `Handed` の節に出す
+  `Memos received` に、`repo:` の宛先をパーキングロットのその repo の `Handed` の節に出す。`issue:` の宛先は
+  メモを置いた repo の `Handed` の節に出し、メモの `To` を押すと issue のページを開く (その issue が図にあれば、そのノードを選ぶ)
 - メモを渡すのはアプリの `Task` と `Issue` (`park hand`)。取る (handed)、送る (生きているセッションの
   入力欄に `tell` で打つか、`spawn` で新しいセッションを起こす)、届かなければ戻す (open) を 1 回で行う。文面を
   入力欄に打った後に止まった (Enter を送らなかった) ときは、残った文面が Enter で届くので handed のまま残す

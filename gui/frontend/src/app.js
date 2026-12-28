@@ -579,9 +579,12 @@ function renderPark() {
   }
   for (const row of rows) list.append(memoRow(row));
 
-  // 新しいセッションを起こして渡したメモは、宛先の repo の節 (絞り込み) に残す。セッションへ渡したメモは宛先の
-  // ノードの単体ビューに出る。
-  const handed = handedMemos().filter((h) => h.to.repo !== undefined && (state.repoFilter === "" || h.to.repo === state.repoFilter));
+  // 新しいセッションを起こして渡したメモは、宛先の repo の節 (絞り込み) に残す。issue に起票したメモは宛先の repo が
+  // 無いので、置いた repo の節に残す (#774)。セッションへ渡したメモは宛先のノードの単体ビューに出る。
+  const handed = handedMemos().filter((h) => {
+    const repo = h.to.repo ?? (h.to.issue !== undefined ? h.repo : undefined);
+    return repo !== undefined && (state.repoFilter === "" || repo === state.repoFilter);
+  });
   if (handed.length === 0) return;
   const gh = document.createElement("div");
   gh.className = "gh";
@@ -1271,9 +1274,11 @@ function memoPopup({ memo, repo, handed }) {
 }
 
 // destinationCell は渡したメモの宛先。図に宛先のノードがあれば押すとそのノードを選び、repo なら一覧をその repo に
-// 絞る (単体ビューは開いたまま)。どちらも無ければ名前だけを出す。
+// 絞る (単体ビューは開いたまま)。図に無い issue は押すと GitHub のページを開く (#774)。どれも無ければ名前だけを出す。
 function destinationCell(to) {
   if (to.node !== undefined) return linkChip(to.label, () => select({ type: "node", key: to.node }));
+  const url = refUrl(to.issue ?? "");
+  if (url !== undefined) return linkChip(to.label, () => void openLink(url));
   if (to.repo !== undefined) {
     return linkChip(to.label, () => {
       state.repoFilter = to.repo;

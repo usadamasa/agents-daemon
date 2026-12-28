@@ -36,7 +36,7 @@ main への push で回し、cfg ごとの log を artifact `tlc-logs` に残す
 | | `LiveTaskKept`: 生きているセッションのタスクの記録は adopt で消えない | Adopt は、今の daemon がタスクの記録より後に書いた status.json に pane が無いときだけ通す |
 | | `AdoptLeavesOne`: adopt でメモかタスクの一方は残る | メモを書いてから記録を消す |
 | | `HandedWhenDelivered`: 届いたメモは handed のまま | Discard も from open で、取られたメモを上書きしない |
-| | `HandedHasDestination`: handed のメモは宛先 (`handed_to`) を持つ | 取るときに宛先を同じ `park set` (to_session / to_repo) で書く |
+| | `HandedHasDestination`: handed のメモは宛先 (`handed_to`) を持つ | 取るときに宛先を同じ `park set` (to_session / to_repo / to_issue) で書く |
 | | `OnlyHandedHasDestination`: handed でないメモは宛先を持たない | 戻す・捨てる `park set` は宛先を空にする |
 | | `DeliveredWhereRecorded`: 届いたメモの宛先は届いた先と同じ | mod は取ったときの宛先へ送り、spawn は起こす先の repo のまま書き直さない |
 | `HandoffSplit.cfg` | `HandedHasDestination` が破れる (`violated` を期待) | 取るのと宛先を書くのを別の `park set` にすると、宛先の無い handed が見える。1 回の `park set` にした根拠 |

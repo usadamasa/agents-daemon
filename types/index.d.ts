@@ -17,7 +17,7 @@ export type ParkAddRequest = {
   memo: Memo
 }
 
-// park set の stdin。メモの status を書き換え、ParkingItem を出す。handed にするときは宛先を to_session か to_repo で渡し、handed 以外にすると宛先を空にする。依存図の pane は渡す前に status handed、from open と宛先で取り、届かなければ status open、from handed で戻す
+// park set の stdin。メモの status を書き換え、ParkingItem を出す。handed にするときは宛先を to_session、to_repo、to_issue のどれか 1 つで渡し、handed 以外にすると宛先を空にする。to_issue はメモを issue に起票した後に使い、セッションへは何も届けない。依存図の pane は渡す前に status handed、from open と宛先で取り、届かなければ status open、from handed で戻す
 export type ParkSetRequest = {
   // メモの id
   id: string
@@ -28,6 +28,8 @@ export type ParkSetRequest = {
   to_session?: string
   // handed にするときの宛先 (新しく起こすセッションの repo の絶対パス)
   to_repo?: string
+  // handed にするときの宛先 (メモを起票した issue。<owner>/<repo>#<番号>)
+  to_issue?: string
   // 宛先でない生きているセッションが着手したメモ (taken_by) も handed にする。無ければ書き換えずに exit 1 で理由を返す
   force?: boolean
   // 操作したセッションの ID (ログに添える)
@@ -353,7 +355,7 @@ export type ParkingItem = {
   origin: 'placed' | 'adopted'
   sources: ParkingItemSource[]
   status: 'open' | 'handed' | 'discarded'
-  // handed にしたときの宛先 (sid:<session_id> / repo:<path>)。handed でなければ無い
+  // handed にしたときの宛先 (sid:<session_id> / repo:<path> / issue:<owner>/<repo>#<番号>)。handed でなければ無い
   handed_to?: string
   // メモの件に着手したセッションの ID (park take)。open のメモだけが持ち、status を書き換えると消える
   taken_by?: string
@@ -514,15 +516,17 @@ export type HandedMemo = {
   to: HandedTo
 }
 
-// 渡したメモの宛先。node と repo は daemon が解いたもので、どちらも無ければ図の中に宛先が無い
+// 渡したメモの宛先。node、repo、issue は daemon が解いたもので、どれも無ければ図の中に宛先が無い
 export type HandedTo = {
-  // メモの handed_to (sid:<session_id> / repo:<path>)。mod は切り出さずに不透明な文字列として扱う
+  // メモの handed_to (sid:<session_id> / repo:<path> / issue:<owner>/<repo>#<番号>)。mod は切り出さずに不透明な文字列として扱う
   ref: string
-  // sid: の宛先のノードの key。セッションのノード、無ければそのセッションのタスクのノード (進行中を先に、key の順で 1 つ)
+  // 宛先のノードの key。sid: はセッションのノード、無ければそのセッションのタスクのノード (進行中を先に、key の順で 1 つ)。issue: は図に描いたその issue のノード
   node?: string
   // repo: の宛先の repo の鍵 (DepsRepo.repo と同じ規則)
   repo?: string
-  // 宛先の表示名 (セッションの表示名か repo の title)
+  // issue: の宛先の参照 (issue:<owner>/<repo>#<番号>)。依存図のノードの key と同じ形
+  issue?: string
+  // 宛先の表示名 (セッションの表示名、repo の title、issue の <owner>/<repo>#<番号>)
   label: string
 }
 

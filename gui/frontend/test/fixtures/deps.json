@@ -60,6 +60,17 @@
     },
     {
       "memo": {
+        "id": "handed-issue",
+        "origin": "placed",
+        "title": "issue に起票した脇のバグ",
+        "sources": [{ "session_id": "sid-alpha", "task_ref": "task:alpha/2", "session": "alpha", "live": true, "at": "2026-11-07T02:10:00Z" }]
+      },
+      "repo": "/repo/agents-daemon",
+      "repo_title": "agents-daemon",
+      "to": { "ref": "issue:usadamasa/agents-daemon#774", "issue": "issue:usadamasa/agents-daemon#774", "label": "usadamasa/agents-daemon#774" }
+    },
+    {
+      "memo": {
         "id": "handed-session",
         "origin": "placed",
         "title": "beta に渡した脇のバグ",

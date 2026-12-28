@@ -9,6 +9,7 @@ import (
 
 	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
+	"github.com/usadamasa/agents-daemon/internal/lineage"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/refstate"
 	"github.com/usadamasa/agents-daemon/internal/sessioncontext"
@@ -29,6 +30,7 @@ func TestRetention_関係(t *testing.T) {
 		{"セッションの作業 (worklog.Retention)", worklog.Retention, 7 * day},
 		{"セッションをまたぐ辺 (edge.Retention)", edge.Retention, 7 * day},
 		{"セッション台帳 (ledger.Retention)", ledger.Retention, 7 * day},
+		{"起こした側と起こされた側の組 (lineage.Retention)", lineage.Retention, 7 * day},
 		{"外部の参照の写し (refstate.Retention)", refstate.Retention, 7 * day},
 		{"セッション名 (sessioncontext.Retention)", sessioncontext.Retention, 7 * day},
 		{"open のメモ (parking.OpenRetention)", parking.OpenRetention, 90 * day},
@@ -56,6 +58,8 @@ func TestRetention_関係(t *testing.T) {
 		{"sessioncontext.Retention >= worklog.Retention", sessioncontext.Retention >= worklog.Retention},
 		// 台帳は、辺が残っている間はその端点を結びつける候補のセッションを引ける。
 		{"ledger.Retention >= edge.Retention", ledger.Retention >= edge.Retention},
+		// 起こしたセッションが台帳に現れる前に、その組を消さない (現れなかった子の組だけが期間で消える)。
+		{"lineage.Retention >= ledger.Retention", lineage.Retention >= ledger.Retention},
 		// open の写しは、消える前に引き直して書き直す (辺が残る参照の写しを open のまま消さない)。
 		{"refstate.RefreshInterval < refstate.Retention", refstate.RefreshInterval < refstate.Retention},
 		// セッション名は、終了したセッションのタスクのノードが出ている間は表示名と置き場の名前に引ける。

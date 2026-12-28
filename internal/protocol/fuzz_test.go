@@ -14,7 +14,7 @@ var fuzzDefs = []string{
 	"DepsRequest", "ParkAddRequest", "ParkSetRequest", "ParkListRequest", "ParkDiscardRequest", "ParkWithdrawRequest",
 	"ParkAdoptRequest", "WorkSetRequest", "WorkGetRequest", "ParkHandRequest", "TaskDismissRequest", "EdgeAddRequest",
 	"EdgeRemoveRequest", "SpawnRequest", "TabLabelRequest", "TellRequest", "FocusRequest", "EventLogRequest",
-	"PeersRequest", "ParkTakeRequest",
+	"PeersRequest", "ParkTakeRequest", "HandoffsRequest",
 }
 
 // FuzzDecode の性質を、整数の欄の書き方 (小数点、指数、int に収まらない大きさ) で確かめる。

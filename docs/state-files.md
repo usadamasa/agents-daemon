@@ -17,6 +17,7 @@
 | `$STATE/edges/<id>.declined` | `edge rm` (`sid:` → `pr:` の辺) | daemon、`edge add` | `edge` |
 | `$STATE/{work,parking,edges}/.lock` | 同じディレクトリの記録を書く主体 | 消さない | `worklog`、`parking`、`edge` |
 | `$STATE/sessions/<session_id>.json` | daemon | daemon | `ledger` |
+| `$STATE/lineage/<id>.json` | `spawn`、`park hand` | daemon | `lineage` |
 | `$STATE/spawned-sessions/<id>.json` | `spawned-session mark` (spawn の包み) | daemon の reaper、`spawned-session close` (古さでは消さない) | `spawnedsession` |
 | `$STATE/refs/<id>.json` | daemon | daemon | `refstate` |
 | `$STATE/daemon.lock` | daemon | 消さない | `daemonstate` |

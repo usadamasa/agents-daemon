@@ -119,6 +119,51 @@ export type RepoPeer = {
   branch?: string
 }
 
+// handoffs の stdin。session_id のセッションが spawn か park hand で起こした・渡した先を、その先が起こした先まで含めて HandoffList で出す
+export type HandoffsRequest = {
+  // 渡した側のセッションの ID。省くと環境の CLAUDE_CODE_SESSION_ID (呼んだセッション自身)
+  session_id?: string
+}
+
+// handoffs の出力。浅い順で、同じ深さなら渡した順
+export type HandoffList = Handoff[]
+
+// 渡した先のセッション 1 つの今の様子
+export type Handoff = {
+  session_id: string
+  // ListAgents の名前 (SendMessage の宛先に書く形)。引けなければ無い
+  session_name?: string
+  // このセッションを起こした・ここへ渡したセッションの ID
+  parent: string
+  // 呼んだセッションからの段数。直に渡した先が 1
+  depth: number
+  // 渡した経路。spawn は新しく起こした、fork は会話を写して起こした (セッションの再起動)、hand は park hand でメモを渡した
+  via: 'spawn' | 'fork' | 'hand'
+  // park hand で渡したメモの id
+  memo?: string
+  // 起こした・渡した時刻
+  handed_at: string
+  // 作業の題。依存図の kind session のノードの題と同じ規則で決める。作業の記録も台帳も無ければ無い
+  title?: string
+  // セッションの活動。語は GraphNode.state と同じ。exited は終了した。unknown は pane の状態を読めないか、daemon がまだ見ていない (起こした直後、daemon が動いていない)
+  state: 'working' | 'done' | 'unknown' | 'question' | 'permission' | 'error' | 'exited'
+  cwd?: string
+  // cwd の repo の鍵 (main worktree のパス)
+  repo?: string
+  // cwd の branch。生きているセッションだけ。detached HEAD か git の外なら無い
+  branch?: string
+  // このセッションが出した PR の参照 (pr:<owner>/<repo>#<番号>)
+  prs: string[]
+  // このセッションが置いた open のパーキングのメモ
+  memos: HandoffMemo[]
+}
+
+// 渡した先のセッションが置いた open のメモ 1 つ
+export type HandoffMemo = {
+  id: string
+  title: string
+}
+
 // セッション 1 つの作業の記録 (work get、work set の出力)。hook が書く事実 (最初の prompt の題、最後のターンの要約、turns、最後の prompt と Stop の時刻、始まりと終わり) と、人の直した題、companion の推定の題
 export type Work = {
   session_id: string

@@ -17,6 +17,7 @@ import (
 	"github.com/usadamasa/agents-daemon/internal/daemonstate"
 	"github.com/usadamasa/agents-daemon/internal/edge"
 	"github.com/usadamasa/agents-daemon/internal/ledger"
+	"github.com/usadamasa/agents-daemon/internal/lineage"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
 	"github.com/usadamasa/agents-daemon/internal/parking"
 	"github.com/usadamasa/agents-daemon/internal/protocol"
@@ -89,6 +90,9 @@ type daemonRuntime struct {
 	// sessions はセッション台帳 (ledger)。daemon だけが tick ごとに書き、housekeeping で消す。
 	// ゼロ値は書かない。
 	sessions ledger.Store
+	// lineage は `spawn` と `park hand` が書く、起こした側と起こされた側の組 (lineage)。daemon は housekeeping で
+	// 消すだけ。ゼロ値は何も消さない。
+	lineage lineage.Store
 	// claudeSessions は Claude Code のセッションの登録簿 (claudesessions)。台帳に書く名前 (ListAgents の名前) と、
 	// statusline の記録から session の引けない pane の session_id (前景の pid から) をここから引く。ゼロ値はどちらも引かない。
 	claudeSessions claudesessions.Store

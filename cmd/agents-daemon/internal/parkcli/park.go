@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -135,6 +136,7 @@ func newParkHandCmd() *cobra.Command {
 				if err != nil {
 					return nil, err
 				}
+				recordHand(p.StateDir(), operatingSession(os.Getenv), req, res, time.Now())
 				return res, nil
 			}))
 		},

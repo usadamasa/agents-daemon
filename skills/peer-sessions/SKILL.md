@@ -195,7 +195,22 @@ settings の `env` は Claude Code のプロセスにだけ注入されるので
 - 同一マシンのセッションだけが対象。Remote Control や cloud のセッションには付けられない
 - 12 時間で期限が切れ、その旨が通知される
 
-`ListAgents` を繰り返し呼んで様子を探らない。様子は下の「報告が来ないとき」のとおり子へ聞く。
+`ListAgents` を繰り返し呼んで様子を探らない。様子は下の「渡した先の様子をまとめて読む」で読み、
+読んでも分からなければ「報告が来ないとき」のとおり子へ聞く。
+
+### 渡した先の様子をまとめて読む
+
+自分が `agents-daemon spawn` で起こした peer と、その peer がさらに起こした先の今の様子は、
+`agents-daemon handoffs` で 1 回で読める。別リポジトリへ渡した先も載る。
+
+```sh
+printf '%s' '{}' | ~/.cache/agents-daemon/bin/agents-daemon handoffs
+```
+
+返るのは peer ごとの題、状態、出した PR、置いた open のメモ。相手のターンを消費しないので、
+ユーザーに進み具合を聞かれたときと、次の作業を配る前に読む。欄の意味は
+`agents-daemon:agents-daemon` skill の [operations.md](../agents-daemon/references/operations.md)
+「渡した先の様子を読む」にある。
 
 ### 報告が来ないとき
 

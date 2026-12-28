@@ -478,6 +478,17 @@ func TestIngest_SessionStartとSessionEndは記録が無ければ何もしない
 	}
 }
 
+// 記録の無いセッションの resume は何も書かないので、Written も false を返す (#873)。
+func TestIngest_記録の無いセッションのresumeはWrittenを返さない(t *testing.T) {
+	s := memStore()
+	if res := mustIngest(t, s, hook("SessionStart", `"source": "resume"`), now); res.Written || res.Created {
+		t.Errorf("Result = %+v, want 書かない", res)
+	}
+	if _, ok := s.Get("s1"); ok {
+		t.Error("記録が作られた")
+	}
+}
+
 // compact の SessionStart は compactions を 1 つ進める。mod はこの数が増えたのを見てパーキングのメモを伝え直す。
 func TestIngest_compactのSessionStartはcompactionsを進める(t *testing.T) {
 	s := memStore()

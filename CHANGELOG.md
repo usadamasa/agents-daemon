@@ -1,5 +1,16 @@
 # Changelog
 
+## [2026.1228.0](https://github.com/usadamasa/agents-daemon/compare/2026.1226.0...2026.1228.0) - 2026-12-28
+
+### Features
+- claude-review のリスクを変更の内容で決める gh-manage の版へ上げる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/879
+- claude-review を上限の回数で止める gh-manage の版へ上げる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/882
+- claude-review が 110,000 bytes までの差分を読む gh-manage へ上げる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/884
+- ci: 低リスクの PR を自動でマージする workflow を足す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/885
+- feat: plugin 共通の名前でビルドを呼び、成否を終了コードで知れるようにする by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/887
+### Dependencies
+- Go の差し替えを gh-manage の共有の定義に切り替える by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/883
+
 ## [2026.1226.0](https://github.com/usadamasa/agents-daemon/compare/2026.1220.3...2026.1226.0) - 2026-12-26
 
 ### Features

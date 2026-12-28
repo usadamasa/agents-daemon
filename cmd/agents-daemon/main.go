@@ -15,7 +15,7 @@
 //	ingest-task  PostToolUse hook の stdin からタスクを tasks/ に記録する
 //	park      パーキングロットのメモを parking/ に置く・書き換える・一覧する (add / set / list)
 //	dream     記憶階層の consolidation の実行系 (harvest / mine / stage / adopt / forget)。手順は agents-daemon:dream skill
-//	version   建てた元の plugin の version の表示 (--version も同じ)
+//	version   建てた元の plugin の version の表示 (--version も同じ)。実行ファイルの隣の stamp を読む
 //
 // グローバルオプション --json は出力を JSON にする。hook 用のコマンドと update は対応しない (jsonflag)。
 //

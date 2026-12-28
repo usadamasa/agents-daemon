@@ -107,8 +107,8 @@ teardown() {
   grep -q -- "build -C $REPO_ROOT " "$TEST_TMPDIR/go.calls"
   grep -q -- " -o " "$TEST_TMPDIR/go.calls"
   grep -q -- " ./cmd/agents-daemon" "$TEST_TMPDIR/go.calls"
-  # バイナリが `agents-daemon version` で名乗れるよう、plugin の version を埋め込む
-  grep -q -- " -ldflags -X main.version=$(jq -r .version "$REPO_ROOT/.claude-plugin/plugin.json") " "$TEST_TMPDIR/go.calls"
+  # version はバイナリに埋めない (Release の物と sha256 を照合するため。バイナリは隣の stamp を読んで名乗る)
+  run ! grep -q -- "main.version" "$TEST_TMPDIR/go.calls"
   # build 用の一時ファイルと lock は残らない
   wait_until test ! -d "$LOCK"
   [ -z "$(find "$BIN_DIR" -name '.agents-daemon.*')" ]

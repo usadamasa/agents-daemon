@@ -251,6 +251,30 @@ jobs:
           path: tmp/tlc/*.log
           if-no-files-found: ignore
 
+  # Release に載せる agents-daemon を tagpr.yaml と同じ action で作り、plugin と一緒に配る sha256 と突き合わせる。
+  # 利用者の手元は、Release から取った物をこのファイルと照合して使う
+  release-binaries:
+    name: release binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - id: build
+        uses: usadamasa/gh-manage/actions/release-go-binaries@v2026.1228.19
+        with:
+          upload: false
+          packages: |
+            agents-daemon=./cmd/agents-daemon
+
+      - name: Compare release-binaries.sha256 with the build
+        env:
+          DIR: ${{ steps.build.outputs.dir }}
+        run: |
+          if ! diff -u release-binaries.sha256 "$DIR/checksums.txt"; then
+            echo "::error::release-binaries.sha256 が今のソースと合わない。task release:checksums を実行して更新する"
+            exit 1
+          fi
+
   actions-lock:
     name: actions-lock verify
     runs-on: ubuntu-latest
@@ -260,7 +284,7 @@ jobs:
       - uses: usadamasa/gh-manage/actions/verify-actions-lock@main
 
   ci-status-check:
-    needs: [go-test, go-lint, bats, shellcheck, plugin-validate, mod-typecheck, changes, gui-test, model-check, actions-lock]
+    needs: [go-test, go-lint, bats, shellcheck, plugin-validate, mod-typecheck, changes, gui-test, model-check, release-binaries, actions-lock]
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 10

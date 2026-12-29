@@ -91,7 +91,7 @@ dependencies:
         repo_id: 524603982
     'usadamasa/gh-manage@main':
         ref: 'main'
-        commit: 'sha1-6b810bddc2746c17ecf372b0c15069bca4f7099d'
+        commit: 'sha1-1d6a04f5edceccda51f5cee71e1f7135f9252b45'
         owner_id: 513226
         repo_id: 1390013800
         uses:

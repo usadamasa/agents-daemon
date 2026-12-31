@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026.1231.0](https://github.com/usadamasa/agents-daemon/compare/2026.1229.0...2026.1231.0) - 2026-12-31
+
+### Bug Fixes
+- ci: gh-manage の固定先を v2026.1231.0 へ進める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/914
+
 ## [2026.1229.0](https://github.com/usadamasa/agents-daemon/compare/2026.1228.1...2026.1229.0) - 2026-12-29
 
 ### Features

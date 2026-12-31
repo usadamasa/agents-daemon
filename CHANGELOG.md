@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026.1229.0](https://github.com/usadamasa/agents-daemon/compare/2026.1228.1...2026.1229.0) - 2026-12-29
+
+### Features
+- feat: daemon のバイナリを GitHub Release から取る by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/908
+- ci: 共有の action の固定先を gh-manage v2026.1229.2 へ進める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/910
+- ci: gh-manage の固定先を v2026.1229.4 へ進める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/911
+- ci: gh-manage の固定先を v2026.1229.6 へ進める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/912
+
 ## [2026.1228.1](https://github.com/usadamasa/agents-daemon/compare/2026.1228.0...2026.1228.1) - 2026-12-28
 
 ### Features

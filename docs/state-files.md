@@ -5,7 +5,6 @@
 
 | パス | 書く主体 | 消す主体 | 実体 |
 | ---- | ---- | ---- | ---- |
-| `${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` | 人間 | 消さない | `dream/policy` |
 | `$STATE/context/<session_id>.json` | `statusline`、`ingest-statusline` | daemon | `sessioncontext` |
 | `$STATE/cost/<YYYY-MM-DD>/<session_id>.json` | `statusline` | `statusline` | `statusline/spend` |
 | `$STATE/tasks/<session_id>/<task_id>.json`、`…/todos.json` | `ingest-task` | daemon、`park adopt`、`task dismiss` | `tasklog` |
@@ -27,9 +26,6 @@
 | `$STATE/logs/*.log.YYYY-MM-DD` | rotate | daemon | `applog` |
 | `$STATE/logs/build.log` | `hooks/build-daemon.sh`、`hooks/build-gui.sh` | 消さない | `hooks/lib/daemon-bin.sh` |
 | `$STATE/build.failed`、`$STATE/build-gui.failed` | 同上 | 同じ script が建てられたとき | `hooks/lib/go-build.sh` |
-| `$STATE/logs/dream-harvest.log` | `dream harvest` (Stop hook) | 消さない | `dream/harvest` |
-| `$STATE/dream/harvest/<YYYY-MM-DD>.jsonl`、`…/candidates/` | `dream harvest`、`dream mine` | `dream harvest` | `dream` |
-| `$STATE/dream/harvest-state.json` | `dream harvest` | 上書き | `dream` |
 | `$STATE/gui/restore.json` | agent-tasks (入れ替わる直前) | 次に起きた agent-tasks | `gui/upgrade.go` |
 | `$BIN/agents-daemon`、`….version` | `hooks/build-daemon.sh` | 消さない | `hooks/lib/daemon-bin.sh` |
 | `$BIN/agent-tasks`、`….version`、`~/Applications/agent-tasks.app` | `hooks/build-gui.sh` | 消さない | `hooks/build-gui.sh` |

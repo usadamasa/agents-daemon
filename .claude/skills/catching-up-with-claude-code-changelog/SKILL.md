@@ -169,15 +169,14 @@ rg -n -o 'cc-premise: [0-9.]+ [a-z0-9-]+.*' --glob '!tmp/**' . | sort -t' ' -k3,
 | `hooks` | hook の配線 | UserPromptSubmit, Stop hook, SessionStart, SessionEnd, PostToolUse, onFailure, hook timeout |
 | `osc7501` | 多重化ツールへの状態の報告 | OSC 7501, Program Status, terminal, title |
 | `peer-messaging` | 別セッションへの送受信 | ListAgents, SendMessage, messaging socket, cross-session |
-| `sandbox` | `dream forget` を sandbox の外で動かす設定と rex の socket の許可 (setup skill) | excludedCommands, sandbox, excluded command, allowUnsandboxedCommands, Strict sandbox, allowUnixSockets |
+| `sandbox` | rex の socket の許可 (setup skill) | sandbox, Strict sandbox, allowUnixSockets |
 | `mods` | パーキングロットと通知の mod (`hooks/park.tsx`、`hooks/notice.ts`、`hooks/handoff-notice.ts`): tool.register、tool.call の結果の context | mods, plugin modules, tool.register, tool.call, --plugin-dir |
 | `tools` | タスクの記録 (`ingest-task`) が拾う Task 系ツールと TodoWrite の有無と入出力 | TaskCreate, TaskUpdate, TaskList, TodoWrite, CLAUDE_CODE_ENABLE_TODO_TOOLS, tasks |
 | `worktrees` | worktree の中で起こした fork の扱い (restarting-session skill) | worktree, worktrees, cleanupPeriodDays, EnterWorktree, --worktree, worktree lock, sweep |
 | `bash-env` | Bash ツールの環境から自分の session_id を引く (`edge add` の task 欄、[get-session-id.sh](../../../scripts/get-session-id.sh)) | CLAUDE_CODE_SESSION_ID, Bash tool, environment variable, env |
-| `plugins` | `dream check` が名前空間つきの skill 名を引く `plugins/installed_plugins.json` の形と、plugin の `skills/<name>`・`commands/<name>.md` の置き場 | installed_plugins, installPath, plugin cache, plugin skills, plugin commands |
+| `plugins` | `update` が plugin の install 先を引く `plugins/installed_plugins.json` の形 | installed_plugins, installPath, plugin cache |
 | `cli` | `spawn` が組む `claude` の引数 (`--session-id`、`--model`、最初のターンの本文、`--resume` と `--fork-session`) | --session-id, --resume, --fork-session, --model, --name, prompt argument |
 | `remote-control` | セッションの再起動 (restarting-session skill) で Remote Control がどのプロセスに付くか | Remote Control, remote-control, bridge |
-| `memory` | dream skill が auto memory の索引 (`MEMORY.md`) を剪定する目安: セッション開始時に読み込まれる量 | auto memory, MEMORY.md, memory directory, autoMemory |
 | `input-line` | `tell` が送る前に読む入力欄 (`❯` の行、空なら NBSP、複数行は bracketed paste、次の prompt の提案は薄字で打つと消える) | prompt input, input box, placeholder, paste, bracketed paste, multiline, suggestion, suggested prompt, ghost text, dim |
 
 ## やらないこと

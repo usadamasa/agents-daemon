@@ -31,8 +31,6 @@ type Target struct {
 	// CLIEnv と DaemonEnv は隔離の env。
 	CLIEnv    []string
 	DaemonEnv []string
-	// Project は dream の project のディレクトリ。
-	Project string
 	// RexSocket は本物の rex の socket。DaemonLog は隔離の daemon が書く log。
 	RexSocket string
 	DaemonLog string
@@ -133,41 +131,10 @@ func (c *checker) runCLI(ctx context.Context, bin, name, stdin string, args ...s
 	return cmd.ProcessState.ExitCode()
 }
 
-// crashed は、panic と、利用者向けのエラー (exit 1) を超える終了コードを拾う。指摘を exit 1 で返すコマンドは拾わない。
-func crashed(code int, stderr []byte) bool {
-	return code < 0 || code > 1 || crashRe.Match(stderr)
-}
-
 func (c *checker) checkCLI(ctx context.Context) {
 	t := c.t
 	code := c.runCLI(ctx, t.Bin, "deps", "{}", "deps")
 	c.verdict("deps", code == 0 && json.Valid(c.readReport("deps.out")), fmt.Sprintf("exit %d。%s", code, c.report("deps.err")))
-
-	for name, args := range map[string][]string{
-		"dream-policy": {"dream", "policy"},
-		"dream-check":  {"dream", "check", "--json", "--project", t.Project},
-	} {
-		code := c.runCLI(ctx, t.Bin, name, "", args...)
-		c.verdict(name, !crashed(code, c.readReport(name+".err")), fmt.Sprintf("exit %d。%s", code, c.report(name+".err")))
-	}
-
-	// リリースする tree の skill は、利用者の skill の置き場に無いので上の点検に入らない。置き場を名指しして掛け、
-	// 指摘があれば落とす (skill の誤りか、点検の誤検知のどちらかで、どちらもリリースの前に直す)。
-	emptyMemory := filepath.Join(t.Root, "tmp", "empty-memory")
-	if err := os.MkdirAll(emptyMemory, 0o700); err != nil {
-		c.record("dream-check-skills", "fail", err.Error())
-		return
-	}
-	for name, dir := range map[string]string{
-		"dream-check-skills-plugin": filepath.Join(t.Src, "skills"),
-		"dream-check-skills-repo":   filepath.Join(t.Src, ".claude", "skills"),
-	} {
-		if _, err := os.Stat(dir); err != nil {
-			continue
-		}
-		code := c.runCLI(ctx, t.Bin, name, "", "dream", "check", "--json", "--memory-dir", emptyMemory, "--skills-dir", dir)
-		c.verdict(name, code == 0, fmt.Sprintf("exit %d。%s", code, c.report(name+".out")))
-	}
 	c.compareBaseline(ctx)
 }
 
@@ -180,16 +147,10 @@ func (c *checker) compareBaseline(ctx context.Context) {
 		return
 	}
 	c.runCLI(ctx, t.BaselineBin, "baseline-deps", "{}", "deps")
-	c.runCLI(ctx, t.BaselineBin, "baseline-dream-check", "", "dream", "check", "--json", "--project", t.Project)
-	lines := map[string]int{}
-	for _, name := range []string{"deps", "dream-check"} {
-		// diff は差分があると exit 1 で返す。差分の有無は出力で見る。
-		out, _ := command.Host(ctx, "diff", "-u", c.report("baseline-"+name+".out"), c.report(name+".out")).Output()
-		c.writeReport(name+".diff", out)
-		lines[name] = bytes.Count(out, []byte("\n"))
-	}
-	c.record("baseline-diff", "info", fmt.Sprintf("deps %d 行、dream check %d 行。%s", lines["deps"], lines["dream-check"],
-		c.report("*.diff")))
+	// diff は差分があると exit 1 で返す。差分の有無は出力で見る。
+	out, _ := command.Host(ctx, "diff", "-u", c.report("baseline-deps.out"), c.report("deps.out")).Output()
+	c.writeReport("deps.diff", out)
+	c.record("baseline-diff", "info", fmt.Sprintf("deps %d 行。%s", bytes.Count(out, []byte("\n")), c.report("deps.diff")))
 }
 
 // denyWriteProfile は、dir の下への書き込みを拒む sandbox-exec の profile を出す。

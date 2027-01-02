@@ -31,8 +31,6 @@ type Config struct {
 	RealApp     string
 	// RexSocket は本物の rex の control socket。daemon だけが繋ぐ。
 	RexSocket string
-	// Project は dream の project のディレクトリ。
-	Project string
 	// DaemonRun は daemon を回す時間。
 	DaemonRun time.Duration
 	// BuildApp は依存図のアプリを建てるか。WriteGuard は daemon の書き込みを sandbox-exec で拒むか。どちらも macOS だけ。
@@ -153,7 +151,7 @@ func (e *environment) check(ctx context.Context) error {
 	}
 	target := check.Target{
 		Root: e.root, Src: filepath.Join(e.root, "src"), Report: e.report, Bin: e.bin, BaselineBin: e.cfg.BaselineBin,
-		CLIEnv: e.cliEnv(), DaemonEnv: e.daemonEnv(), Project: e.cfg.Project, RexSocket: e.cfg.RexSocket,
+		CLIEnv: e.cliEnv(), DaemonEnv: e.daemonEnv(), RexSocket: e.cfg.RexSocket,
 		DaemonLog: filepath.Join(e.state, "logs", "daemon.log"), DaemonRun: e.cfg.DaemonRun,
 		Fingerprint: e.fingerprint, FingerprintBefore: filepath.Join(e.root, "fingerprint.before"), Info: e.info,
 	}

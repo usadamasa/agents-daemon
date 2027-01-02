@@ -23,11 +23,6 @@ func FromEnv(ctx context.Context) (Config, error) {
 	if err != nil {
 		return Config{}, refuse("git の repo の中で打つ: %v", err)
 	}
-	// dream の project は cwd ではなく、worktree の親の checkout から決める (memory はそこに紐づく)。
-	commonDir, err := command.GitOutput(ctx, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return Config{}, err
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return Config{}, err
@@ -61,7 +56,6 @@ func FromEnv(ctx context.Context) (Config, error) {
 		BaselineBin:  bin,
 		RealApp:      app,
 		RexSocket:    filepath.Join(home, "Library", "Application Support", "rex", "server.sock"),
-		Project:      filepath.Dir(commonDir),
 		DaemonRun:    daemonRun,
 		BuildApp:     darwin,
 		WriteGuard:   darwin,

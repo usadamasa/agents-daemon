@@ -6,7 +6,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/dreamcli"
 	"github.com/usadamasa/agents-daemon/cmd/agents-daemon/internal/jsonflag"
 	"github.com/usadamasa/agents-daemon/internal/apppath"
 	"github.com/usadamasa/agents-daemon/internal/multiplexer"
@@ -23,7 +22,7 @@ func newDoctorCmd() *cobra.Command {
 		Short: "daemon が動作するための前提条件を診断する",
 		Long: "多重化ツール (rex) の到達性、Claude pane の見え方 (session_id の出どころと、上限の判定に読む transcript の末尾)、\n" +
 			"rex の control API の応答の形 (自分の block に固定の呼び出しを打ち、コードが読む欄と error の code が変わっていないか)、statusline state、\n" +
-			"dream の規約 (config.json の dream.policy) が読めるか、daemon の稼働状況、\n" +
+			"daemon の稼働状況、\n" +
 			"peer messaging の socket (CLAUDE_CODE_MESSAGING_SOCKET)、\n" +
 			"解決済みパスを順に確認して報告する。rex の block の外と、rex の server へ\n" +
 			"到達できない場合のみ実際に壊れているとみなし exit 1 にする。他の項目は情報提供のみで\n" +
@@ -45,7 +44,6 @@ func newDoctorCmd() *cobra.Command {
 			place, _ := rexplace.FromEnv(os.Getenv)
 			in := doctor.Input{
 				Client: client, Kind: kind, Paths: p, ClaudeConfigDir: claudeDir, Now: time.Now(), Getenv: os.Getenv, Place: place, Premises: premises,
-				DreamPolicy: dreamcli.PolicySources,
 			}
 			if !jsonflag.Enabled(cmd) {
 				return doctor.Run(cmd.Context(), cmd.OutOrStdout(), in)

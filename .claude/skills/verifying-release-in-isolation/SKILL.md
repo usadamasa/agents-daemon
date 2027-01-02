@@ -52,7 +52,6 @@ daemon の log、常用のバイナリを同じ複製に当てた出力との差
 | CLI、アプリ | 存在しない socket (届かない) | 複製 (memory、skill、CLAUDE.md。symlink は原本を指す) | 複製 |
 | daemon (`--dry-run` 固定) | 本物 (読むだけ) | 本物 (読むだけ。書き込みは `sandbox-exec` が拒む) | 複製 |
 
-- 複製した `skills/` と `CLAUDE.md` は symlink のままで、原本を指す。この環境で `dream adopt` と `dream forget` を
-  打たない (原本に届く)
+- 複製した `skills/` と `CLAUDE.md` は symlink のままで、原本を指す。この環境で書き換えない (原本に届く)
 - アプリの Spawn、Tell、メモを渡す操作は rex に届かず失敗する。この環境では確かめられない
 - daemon に渡す PATH には `gh` が無く、外部の参照の状態は複製した `refs/` のまま

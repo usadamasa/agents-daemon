@@ -17,7 +17,7 @@ import (
 var humanPaths = []string{"gui", "types", ":(glob)hooks/*.ts", ":(glob)hooks/*.tsx"}
 
 // notCovered は、この検証が見ていない操作。Status に載せ、pass をそこまで確かめたことと読ませない。
-var notCovered = []string{"spawn", "tell", "park hand", "dream adopt", "dream forget", "見た目と IME (人の確認)"}
+var notCovered = []string{"spawn", "tell", "park hand", "見た目と IME (人の確認)"}
 
 var (
 	// ErrWrite は、記録を書けなかったことを表す。書けなければ、検証が通ったことにしない。

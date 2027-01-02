@@ -88,7 +88,6 @@ func newFixture(t *testing.T) *fixture {
 		BaselineBin:  filepath.Join(tmp, "no-baseline"),
 		RealApp:      filepath.Join(tmp, "no-app"),
 		RexSocket:    socket,
-		Project:      repo,
 		DaemonRun:    300 * time.Millisecond,
 		Stdout:       f.out,
 		Stderr:       f.log,
@@ -362,25 +361,6 @@ func TestCheck_DaemonFailures(t *testing.T) {
 				t.Errorf("daemon の項目が fail になっていない:\n%s", f.log)
 			}
 		})
-	}
-}
-
-func TestCheck_OwnSkillsFindingsFail(t *testing.T) {
-	f := newFixture(t)
-	write(t, filepath.Join(f.cfg.Repo, "skills", "s1", "SKILL.md"), "skill\n")
-	git(t, f.cfg.Repo, "add", "skills")
-	git(t, f.cfg.Repo, "commit", "-q", "-m", "skill")
-	f.must("up")
-	f.must("check")
-	c := f.callOf("dream check --json --memory-dir")
-	if !slices.Contains(c.Args, filepath.Join(f.root("HEAD"), "src", "skills")) {
-		t.Errorf("リリースする tree の skill の置き場を渡していない: %q", c.Args)
-	}
-
-	write(t, filepath.Join(f.binDir(), "fail-own-skills"), "")
-	wantExit(t, f.run("check"), 1)
-	if !strings.Contains(f.log.String(), "[fail] dream-check-skills") {
-		t.Errorf("skill の項目が fail になっていない:\n%s", f.log)
 	}
 }
 

@@ -20,7 +20,7 @@ func TestRootCmd_registersAllCommands(t *testing.T) {
 		names = append(names, c.Name())
 	}
 	want := []string{
-		"daemon", "deps", "doctor", "dream", "edge", "event-log", "focus", "handoffs", "ingest-statusline", "ingest-task",
+		"daemon", "deps", "doctor", "edge", "event-log", "focus", "handoffs", "ingest-statusline", "ingest-task",
 		"ingest-work", "logs", "park", "peers", "spawn", "spawned-session", "status", "statusline", "stop", "tab-label", "task", "tell", "update",
 		"version", "work",
 	}
@@ -28,8 +28,8 @@ func TestRootCmd_registersAllCommands(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("commands = %v, want %v", names, want)
 	}
-	if sub, _, err := newRootCmd().Find([]string{"dream", "harvest"}); err != nil || sub.Name() != "harvest" {
-		t.Errorf("Find(dream harvest) = %v, %v", sub, err)
+	if sub, _, err := newRootCmd().Find([]string{"park", "add"}); err != nil || sub.Name() != "add" {
+		t.Errorf("Find(park add) = %v, %v", sub, err)
 	}
 }
 
@@ -113,13 +113,6 @@ func TestRootCmd_jsonFlag(t *testing.T) {
 		"agents-daemon daemon":                true,
 		"agents-daemon deps":                  true,
 		"agents-daemon doctor":                true,
-		"agents-daemon dream adopt":           true,
-		"agents-daemon dream check":           true,
-		"agents-daemon dream forget":          true,
-		"agents-daemon dream harvest":         true,
-		"agents-daemon dream mine":            true,
-		"agents-daemon dream policy":          true,
-		"agents-daemon dream stage":           true,
 		"agents-daemon edge add":              true,
 		"agents-daemon edge list":             true,
 		"agents-daemon edge rm":               true,

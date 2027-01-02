@@ -23,8 +23,8 @@ permissions:
 # ほかのジョブは除いた devShells.base を使う
 jobs:
   # -race のテストは 4 コアの runner で CPU が飽和するので、パッケージを 2 つの shard に分けて別の runner で回す。
-  # shard 1 をパスで決め、残りを shard 2 に入れる (2 つの和は常に ./... になる)。長いテストを持つ dream/mine/candidates
-  # (shard 1) と runtime/daemon (shard 2) を分け、パッケージのテスト時間の和が揃うよう shard 1 のパスを選ぶ
+  # shard 1 をパスで決め、残りを shard 2 に入れる (2 つの和は常に ./... になる)。長いテストを持つ runtime/daemon を
+  # shard 2 に置き、パッケージのテスト時間の和が揃うよう shard 1 のパスを選ぶ
   go-test:
     name: go test (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -55,7 +55,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          go list ./internal/dream/... ./internal/deps/... ./tools/... ./internal/protocol/... ./internal/tasklog/... \
+          go list ./internal/deps/... ./tools/... ./internal/protocol/... ./internal/tasklog/... \
             ./internal/parking/... ./internal/edge/... > "$RUNNER_TEMP/shard1.txt"
           if [ "$SHARD" = 1 ]; then
             cp "$RUNNER_TEMP/shard1.txt" "$RUNNER_TEMP/packages.txt"

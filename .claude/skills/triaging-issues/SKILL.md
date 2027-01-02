@@ -17,7 +17,6 @@ description: >-
 | area | 含むもの |
 | ---- | ---- |
 | `area: statusline` | statusline の描画と state file への集約。`statusline`、`sessionstate`、`sessioncontext`、`ingest-statusline` |
-| `area: dream` | 記憶階層の consolidation。`dream` のコマンドと skill、harness からの取り込み候補 |
 | `area: deps-graph` | 依存図と agent-tasks アプリ (`gui/`)、タスクの記録 (`tasklog`、`ingest-task`)、辺 (`edge`)、`deps` |
 | `area: parking` | パーキングロット。`parking`、`park` の tool とコマンド、ファイルのメモの通知 |
 | `area: handoff` | peer セッションへの送達。`tell` (送らない条件の `detect` と `transcript` を含む)、`spawn`、`park hand`、peer-sessions skill、handoff-notice |

@@ -18,9 +18,6 @@ agents-daemon update                           # plugin を更新し、daemon �
 agents-daemon version                          # 建てた元の plugin の version (バイナリの隣の stamp を読む)
 COLUMNS=200 agents-daemon statusline < in.json # statusline を描画し、state file も書く (statusLine.command が呼ぶ)
 agents-daemon ingest-statusline < in.json      # statusline の stdin から state file だけを書く (自前の statusline が呼ぶ)
-agents-daemon dream harvest --incremental      # 直近の transcript を集める (Stop hook が --detach 付きで呼ぶ)
-agents-daemon dream mine|stage|adopt|forget    # 記憶階層の consolidation の実行系 (agents-daemon:dream skill)
-agents-daemon dream policy                     # config.json の dream.policy が指す規約のファイルを読み、合わせた結果を JSON で出す
 agents-daemon edge add|rm|list                 # セッションをまたぐ作業の依存を書く・消す・一覧する (下の「セッションをまたぐ辺を書く」)
 agents-daemon park list|set                    # パーキングのメモを一覧する・書き換える (stdin の JSON で受ける)
 agents-daemon park take|release < request.json # メモの件を直す前に着手を取る・直さずに返す (mod が呼ぶ)
@@ -256,8 +253,7 @@ root のグローバルオプション。付けると、人が読む形の代わ
 元から JSON を出す `deps`、`peers`、`handoffs`、`park`、`edge`、`task`、`work`、`spawn` は付けても変わらない。
 stdout を Claude Code や mod が読む hook 用のコマンド (`statusline`、`ingest-statusline`、`ingest-task`、`ingest-work`、`event-log`) と、
 子プロセスの出力を流すだけの `update` は対応しない。付けると、文字の出力を JSON と思い込んで読む事故を避けるため
-error で止まる。flag の組み合わせで JSON にできないもの (`daemon --foreground`、
-`dream harvest --detach`) も同じ。
+error で止まる。flag の組み合わせで JSON にできないもの (`daemon --foreground`) も同じ。
 
 | コマンド | JSON の中身 |
 | -------- | ----------- |
@@ -266,10 +262,6 @@ error で止まる。flag の組み合わせで JSON にできないもの (`dae
 | `logs` | ログのパスと末尾の行 (`lines`) |
 | `stop` | 止めた daemon (`was_running`、`pid`) |
 | `daemon --ensure` | 何をしたか (`action`: `started` / `already_running` / `outside_rex`) |
-| `dream harvest` / `mine` / `stage` | `--verbose` と同じ処理のサマリ |
-| `dream adopt` | 候補と作業ブランチ、branch を作ったか |
-| `dream forget` | 消した (dry-run なら消すはずだった) パス |
-| `dream policy` | config.json の `dream.policy` が指す規約のファイルを連結したもの (`--json` が無くても JSON) |
 | `version` | 建てた元の plugin の version |
 
 ```sh
@@ -286,17 +278,12 @@ agents-daemon logs -n 80                     # 起動と終了、掃除、辺の
 ```
 
 `doctor` は rex の server への到達性と、Claude pane の一覧 (`session_id` が引けなければ `(なし)`、transcript の末尾、
-block の高さ) を出す。
-peer messaging と dream の規約 (config.json の `dream.policy` が読めるか) も出す。
+block の高さ)、peer messaging を出す。
 rex の block の外では exit 1 で止まる (確かめ方は `agents-daemon:setup` skill の 2 段目)。
 「rex の前提」の節に `⚠` が出たら、rex のバージョンで daemon が読む欄が変わった疑いがある。daemon 側の追従が要るので
 issue にする。
 
 ## 設定
-
-`${XDG_CONFIG_HOME:-~/.config}/agents-daemon/config.json` は dream だけが読み、使うキーは `dream.policy` だけになる。
-最上位のほかのキーは無視し、`dream` の下の未知のキーはエラーにする。
-形と、キーが無い・規約を読めないときの挙動は dream skill の [policy.md](../../dream/references/policy.md) にある。
 
 利用者が settings の `env` に置く環境変数は [README の「設定」](../../../README.md#設定) にある。
 
@@ -324,8 +311,7 @@ issue にする。
 
 ### Claude Code の設定ディレクトリから読むもの
 
-`CLAUDE_CONFIG_DIR` (無ければ `~/.claude`) の配下を、Claude Code が書いた形のまま読む。書き換えるのは auto memory を消す
-`dream forget` だけ。dream が読む置き場は dream skill の [cli.md](../../dream/references/cli.md) の各 Flags にある。
+`CLAUDE_CONFIG_DIR` (無ければ `~/.claude`) の配下を、Claude Code が書いた形のまま読む。書き換えはしない。
 
 | パス | 読み手 | 読むもの |
 | ---- | ------ | -------- |

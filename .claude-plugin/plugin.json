@@ -11,8 +11,7 @@
     "./skills/agents-daemon",
     "./skills/setup",
     "./skills/peer-sessions",
-    "./skills/restarting-session",
-    "./skills/dream"
+    "./skills/restarting-session"
   ],
   "types": "./types/index.d.ts"
 }

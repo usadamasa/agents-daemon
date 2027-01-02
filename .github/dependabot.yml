@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://json.schemastore.org/dependabot-2.0.json
 version: 2
 updates:
-  # どれも group は作らず、パッケージごとに PR を出させる。group の PR が開いた
+  # gh-manage のほかは group を作らず、パッケージごとに PR を出させる。group の PR が開いた
   # ままだと同じ group の更新が全部止まり、1 つの更新の不具合で他の更新まで
   # 巻き添えになる。
   #
@@ -31,10 +31,20 @@ updates:
 
   # Dependabot は `uses:` のタグと actions.lock の SHA を同じ commit で上げるので、
   # CI の actions-lock ジョブ (`gh actions-lock --verify`) を通る。
+  # usadamasa/gh-manage のリリースを翌日までに受け取れるよう、毎日見て cooldown から外す。
+  # gh-manage だけは group にする。composite action と reusable workflow が別の依存になり、
+  # 同じリリースの固定先を 1 つの PR で進めるため。
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    cooldown:
+      exclude:
+        - usadamasa/gh-manage*
+    groups:
+      gh-manage:
+        patterns:
+          - usadamasa/gh-manage*
 
   # devShell の Go と lint ツールの版は flake.lock の nixpkgs の rev で決まる。
   # nix の対象は flake.lock の input の更新だけで、security updates は出ない。

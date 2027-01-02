@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - id: review
-        uses: usadamasa/gh-manage/actions/claude-review@main
+        uses: usadamasa/gh-manage/actions/claude-review@v2027.0102.0
         with:
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # 利用者の全セッションで動くもの (plugin の manifest、hook と mod、hook が build に使う script) と、
@@ -75,6 +75,6 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: usadamasa/gh-manage/actions/claude-review-post@main
+      - uses: usadamasa/gh-manage/actions/claude-review-post@v2027.0102.0
         with:
           verdict: ${{ needs.judge.outputs.verdict }}

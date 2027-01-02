@@ -4,17 +4,17 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/auto-merge-low.yaml':
-        - 'usadamasa/gh-manage@main'
+        - 'usadamasa/gh-manage@v2027.0102.0'
     '.github/workflows/ci.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'dorny/paths-filter@v4.0.3'
-        - 'usadamasa/gh-manage@main'
+        - 'usadamasa/gh-manage@v2027.0102.0'
         - 'usadamasa/gh-manage@v2026.1228.19'
     '.github/workflows/claude-review.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'usadamasa/gh-manage@main'
+        - 'usadamasa/gh-manage@v2027.0102.0'
     '.github/workflows/dependabot-auto-merge.yaml':
         - 'dependabot/fetch-metadata@v3.1.0'
     '.github/workflows/pr-labels.yaml': []
@@ -25,7 +25,7 @@ workflows:
         - 'usadamasa/gh-manage@v2026.1228.19'
     '.github/workflows/vulncheck.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'usadamasa/gh-manage@main'
+        - 'usadamasa/gh-manage@v2027.0102.0'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -89,8 +89,8 @@ dependencies:
         commit: 'sha1-73186501bab29a71f1a712b7b2268ee84ba29ed4'
         owner_id: 177122
         repo_id: 524603982
-    'usadamasa/gh-manage@main':
-        ref: 'main'
+    'usadamasa/gh-manage@v2027.0102.0':
+        ref: 'v2027.0102.0'
         commit: 'sha1-7a2704dcdc80e3bd766be86ecaa46245db79a5ad'
         owner_id: 513226
         repo_id: 1390013800

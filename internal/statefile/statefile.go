@@ -78,8 +78,8 @@ func WriteJSONAtomic(fsys statefs.FS, path, tmpPattern string, v any) error {
 // WriteFileAtomic は data を path へ原子的に書く。
 // 一時ファイルは path と同じディレクトリに tmpPattern の名前で作る。別のファイル
 // システムだと rename が原子的でなくなり、読み手が書きかけを読むため。rename 前に
-// 失敗したら一時ファイルを消す。消し損ねたものを拾うのは置き場の掃除 (daemon の housekeeping、
-// dreamstate の Prune) で、掃除の対象外の場所に書くなら残骸は残る。
+// 失敗したら一時ファイルを消す。消し損ねたものを拾うのは置き場の掃除 (daemon の housekeeping)
+// で、掃除の対象外の場所に書くなら残骸は残る。
 func WriteFileAtomic(fsys statefs.FS, path, tmpPattern string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := fsys.MkdirAll(dir, 0o750); err != nil {

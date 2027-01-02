@@ -11,7 +11,7 @@ Claude Code のセッションは自分以外のセッションの状態を知�
 
 | 区分 | 今ある機能 |
 | ---- | ---- |
-| セッションを跨いだ状態の集約 | statusline の記録、タスクと作業と依存の辺をまとめた依存図、脇のメモを置くパーキングロット、同じリポジトリで動くほかのセッションの通知、記憶の consolidation (dream) |
+| セッションを跨いだ状態の集約 | statusline の記録、タスクと作業と依存の辺をまとめた依存図、脇のメモを置くパーキングロット、同じリポジトリで動くほかのセッションの通知 |
 | 時間で動く掃除 | 保持期間を過ぎたログと記録の削除、空になった rex session の後片付け |
 | 多重化ツールへの操作 | rex の block の列挙と画面の読み取り、文面の送信、新しいセッションの起動 |
 
@@ -34,8 +34,7 @@ Claude Code のセッションは自分以外のセッションの状態を知�
 1. plugin を install し、rex の block の中で Claude Code を起動する。hook が裏でバイナリを建て、daemon を起こす。
 2. `/agents-daemon:setup` を実行する。前提がそろっているかを確かめ、足りない配線を足す案を出す。
    sandbox の中で使うときに settings へ足す行も、この skill の references
-   ([rex](skills/setup/references/rex.md)、[peer messaging](skills/setup/references/peer-messaging.md)、
-   [dream forget](skills/setup/references/dream-forget.md)) にある。
+   ([rex](skills/setup/references/rex.md)、[peer messaging](skills/setup/references/peer-messaging.md)) にある。
 
 更新の手順と build が失敗したときの建て直しは [operations.md](skills/agents-daemon/references/operations.md) にある。
 
@@ -49,9 +48,6 @@ Claude Code の settings の `env` に置く。
 | `CLAUDE_CODE_ENABLE_TODO_TOOLS` | `1` で Task 系ツールを有効にする (Claude Code が読む) | 依存図にタスクが載らない |
 | `CLAUDE_STATUSLINE_SPEND_CAP` | statusline に出す消費の月額上限 (USD の整数) | 消費を表示しない |
 | `AGENTS_DAEMON_OPEN_APP` | `0` でセッションの開始時に依存図のアプリを開かない | 開く |
-
-`~/.config/agents-daemon/config.json` は dream の規約のパス (`dream.policy`) だけを持つ。
-形は [policy.md](skills/dream/references/policy.md) にある。
 
 ## 依存図のアプリ
 

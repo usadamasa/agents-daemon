@@ -17,7 +17,7 @@ import (
 )
 
 // stateDirs は複製する state。daemon の動作の引き金になるもの (spawned-sessions) と daemon 自身のファイルは写さない。
-var stateDirs = []string{"work", "tasks", "edges", "parking", "refs", "sessions", "context", "dream"}
+var stateDirs = []string{"work", "tasks", "edges", "parking", "refs", "sessions", "context"}
 
 // up は環境を作る。commit を展開して建て、実データを複製する。
 func (e *environment) up(ctx context.Context) error {

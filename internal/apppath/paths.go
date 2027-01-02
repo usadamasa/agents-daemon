@@ -105,7 +105,7 @@ func (p Paths) StateDir() string {
 // 別プロセスと共有する sidecar file (context) の
 // ディレクトリとファイル名は sessioncontext が StateDir から導出する。
 // 読み込み側と同じ場所に置いて、書き出し先の規則が二重にならないようにするため。
-// cost/ (spend) と dream/ (dream) も同じく、書き手のパッケージが StateDir から導出する。
+// cost/ (spend) も同じく、書き手のパッケージが StateDir から導出する。
 
 // PIDFile は稼働中 daemon の PID を保持するファイルのパス。起動の排他 (daemon.lock) を取った daemon が書く。
 // daemon.lock のパスは読み書きする daemon が StateDir から導出する。

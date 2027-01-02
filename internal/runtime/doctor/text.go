@@ -3,7 +3,6 @@ package doctor
 import (
 	"fmt"
 	"io"
-	"strings"
 	"time"
 )
 
@@ -26,11 +25,6 @@ func write(w io.Writer, rep Report) {
 
 	_, _ = fmt.Fprintf(w, "\n-- %s の前提 (自分の block に打つ固定の呼び出しの応答の形) --\n", rep.Backend.Kind)
 	writePremises(w, *rep.Premises)
-
-	if rep.DreamPolicy != nil {
-		_, _ = fmt.Fprintln(w, "\n-- dream の規約 --")
-		writeDreamPolicy(w, *rep.DreamPolicy)
-	}
 
 	_, _ = fmt.Fprintln(w, "\n-- daemon --")
 	writeDaemonState(w, *rep.Daemon)
@@ -119,18 +113,6 @@ func writePremises(w io.Writer, rep PremisesReport) {
 		} else {
 			_, _ = fmt.Fprintf(w, "  ⚠ %s\n", f.Text)
 		}
-	}
-}
-
-func writeDreamPolicy(w io.Writer, rep DreamPolicyReport) {
-	switch {
-	case rep.Error != "":
-		_, _ = fmt.Fprintf(w, "  NG: %s\n", rep.Error)
-		_, _ = fmt.Fprintln(w, "      dream harvest (Stop hook) と dream mine はこの規約を直すまでエラーで止まります")
-	case len(rep.Sources) == 0:
-		_, _ = fmt.Fprintln(w, "  config.json に dream.policy はありません。dream は規約なしで動作します")
-	default:
-		_, _ = fmt.Fprintf(w, "  OK: 規約 %d 件: %s\n", len(rep.Sources), strings.Join(rep.Sources, ", "))
 	}
 }
 

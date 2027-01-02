@@ -66,8 +66,6 @@ components:
       - "internal/parkhand"
   runtime:
     in: "internal/runtime/**"
-  dream:
-    in: "internal/dream/**"
   statusline:
     in: "internal/statusline/**"
   # 保守用の道具 (リリースの前の検証)。daemon のバイナリには入らない。
@@ -100,7 +98,6 @@ deps:
       - shared
       - handoff
       - runtime
-      - dream
       - statusline
     canUse:
       - cobra
@@ -121,12 +118,6 @@ deps:
     canUse:
       - shellquote
       - websocket
-  dream:
-    mayDependOn:
-      - shared
-      - dream
-    canUse:
-      - afero
   statusline:
     mayDependOn:
       - shared

@@ -11,7 +11,6 @@
 | `card` | `EventuallyLeaves` | liveness。作業の記録が消えた後に完了タスクも消えてカードが抜けるまでを、通しで見るテストが無い |
 | `daemonlife` | `PidFileNamesDaemon` | `stop` の読むと消すの間に daemon が起動する交錯を、テストで順序付けられない |
 | `daemonlife` | `StopMeansStopped` | lock の受け渡しの途中に `stop` が入る交錯を、テストで順序付けられない。後継まで止めることは `handover_test.go` が見る |
-| `harvest` | `FinalComplete` | `--incremental` で次の harvest が拾い直すところまでを、並行の実行で見るテストが無い |
 | `lineage` | `NoReturn` | 成り立たない。`park hand` は生きているセッションへ渡せるので、渡した作業が呼んだセッションへ戻りうる。戻ったことは `handoffs` の `returned` が見せる (`ReturnShown`) |
 | `lineage` | `NoWaitLoop` | 成り立たない。待ちの辺はセッションが自由に書くので輪になりうる。輪は依存図が止まっていると見せる (`WaitLoopShown`) |
 | `lineage` | `SpawnNeverReturns` | テストが無い。`spawn` の `session_id` に起きたことのあるセッションの ID を渡したときに、同じ ID のセッションが起きないことを見るテストが無い |

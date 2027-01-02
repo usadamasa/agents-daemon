@@ -1,10 +1,10 @@
 ---
 name: setup
 description: >-
-  agents-daemon plugin を install した直後、前提や配線 (statusline、peer messaging、sandbox の除外) が
+  agents-daemon plugin を install した直後、前提や配線 (statusline、peer messaging、sandbox の socket の許可) が
   足りずに動いていない疑いがあるとき、「agents-daemon をセットアップして」「statusline を配線して」と言われたときに使う。
   `doctor` で `session_id=(なし)`、state file が無い、sandbox 内から rex の socket に繋がらない、
-  `ListAgents` が無い、`dream forget` が `operation not permitted` で消せない、といった症状でも引く。
+  `ListAgents` が無い、といった症状でも引く。
 ---
 
 # setup
@@ -123,7 +123,6 @@ cat "$bin/agents-daemon.version"
 ```
 
 pane 一覧、daemon の稼働、peer messaging の socket を出す。
-dream の規約の行は「8. dream の規約」で読む。
 `daemon は起動していません` なら、次のセッションの SessionStart で起きる。
 すぐ起こしたいときも、Claude の Bash からは起こさない。Bash が sandbox の中で動く環境では、
 そこから起こした daemon が sandbox の制限を引き継ぐ。代わりに、利用者に次の 1 行をプロンプトへ打ってもらう。
@@ -152,41 +151,7 @@ socket ファイルの有無 (`ls -l "$CLAUDE_CODE_MESSAGING_SOCKET"`) だけで
 `CLAUDE_CODE_TMPDIR` 自体は親セッションの Bash ツールにも来る (sandbox が渡す) ので、
 変数があるだけでは入れ子と判断しない。
 
-## 7. dream forget の sandbox 除外
-
-`agents-daemon:dream` の `dream forget` は auto memory を消す。`~/.claude/projects/**` は sandbox の保護下にあるので、
-この 1 コマンドだけを sandbox の外に出す行を settings に足す。dream を使わないなら不要で、情報に留める。
-
-```sh
-rg -n 'agents-daemon dream forget' ~/.claude/settings.json
-```
-
-行が無ければ NG。足す行、照合の規則、効いているかの確かめ方は [dream-forget.md](references/dream-forget.md) を
-`Read` で開いて従う。
-
-## 8. dream の規約
-
-`agents-daemon:dream` が利用者から受け取る規約 (config.json の `dream.policy`) が読めるかを見る。
-`doctor` の出力の「dream の規約」の行で判定する。
-
-| 結果 | 判定 |
-| ---- | ---- |
-| `OK: 規約 n 件: …` | OK |
-| `config.json に dream.policy はありません` | 情報。dream は利用者固有の PII の規則なしで動く |
-| `NG: …` | NG。dream harvest (Stop hook) と dream mine が止まっている。メッセージが示す規約のファイルを直す |
-
-rex の外 (`doctor` がこの行まで進まない) では、次のコマンドで判定する。
-
-```sh
-"${XDG_CACHE_HOME:-$HOME/.cache}/agents-daemon/bin/agents-daemon" dream policy
-```
-
-`sources` に規約のパスが並べば OK、`{}` なら情報、エラーで止まれば NG (判定は上の表と同じ)。
-どの結果でも、`dream policy` の `skillGuides` が空なら `agents-daemon:dream` skill は進まない。dream を使う利用者には、
-規約に `skillGuides` を足すよう報告に書く。
-規約の形は dream skill の [policy.md](../dream/references/policy.md) にある。
-
-## 9. タスクのツール
+## 7. タスクのツール
 
 依存図 (アプリ `agent-tasks`) は TaskCreate / TaskUpdate / TaskList / TodoWrite の呼び出しを PostToolUse hook で記録して描く。
 このセッションのツールにそれらがあるかを見る。
@@ -201,5 +166,3 @@ rex の外 (`doctor` がこの行まで進まない) では、次のコマンド
 ## 報告
 
 段ごとの判定 (OK / NG / 情報) とその根拠、直したこと (書き換えたファイルと中身)、利用者に残る作業を返す。
-
-config.json は dream の規約だけに使うので、dream を使わなければ作らない。

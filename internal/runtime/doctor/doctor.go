@@ -1,6 +1,6 @@
 // Package doctor は `doctor` サブコマンド (daemon が動作するための前提条件の診断) の実装を提供する。
 // 多重化ツールへの到達性、pane の見え方 (session の出どころと transcript の末尾を含む)、rex の前提、
-// dream の規約、daemon の稼働、peer messaging、解決済みパスを Report に集めてから書く。文字の出力 (write) と `--json` の
+// daemon の稼働、peer messaging、解決済みパスを Report に集めてから書く。文字の出力 (write) と `--json` の
 // 出力が同じ判定を見るためで、JSON の形は Report の json tag が決める。他の読むだけの診断 (status / logs) は
 // verify パッケージ。
 package doctor
@@ -49,9 +49,6 @@ type Input struct {
 	Place rexplace.Place
 	// Premises は rex の前提の点検。Client がその口を持たなければ nil。
 	Premises multiplexer.PremiseChecker
-	// DreamPolicy は dream の規約 (config.json の dream.policy) を読み、読めた規約のパスを返す。
-	// dream は runtime の外の家族なので、cmd が組んで渡す。nil なら節を省く。
-	DreamPolicy func() ([]string, error)
 }
 
 // Report は doctor の診断の結果。backend に到達できなければ Backend だけが埋まる。
@@ -59,7 +56,6 @@ type Report struct {
 	Backend       BackendReport        `json:"backend"`
 	Panes         *PanesReport         `json:"panes,omitempty"`
 	Premises      *PremisesReport      `json:"premises,omitempty"`
-	DreamPolicy   *DreamPolicyReport   `json:"dream_policy,omitempty"`
 	Daemon        *DaemonReport        `json:"daemon,omitempty"`
 	PeerMessaging *PeerMessagingReport `json:"peer_messaging,omitempty"`
 	Paths         *PathsReport         `json:"paths,omitempty"`
@@ -135,12 +131,6 @@ type PremisesReport struct {
 	Findings []multiplexer.PremiseFinding `json:"findings"`
 }
 
-// DreamPolicyReport は dream の規約を読めたか。Sources も Error も空なら、config.json に dream.policy が無い。
-type DreamPolicyReport struct {
-	Sources []string `json:"sources,omitempty"`
-	Error   string   `json:"error,omitempty"`
-}
-
 // DaemonReport は PID ファイルと status.json から見た daemon の稼働状況。
 type DaemonReport struct {
 	Running       bool                  `json:"running"`
@@ -204,23 +194,10 @@ func Collect(ctx context.Context, in Input) (Report, error) {
 	}
 	rep.Panes = collectPanes(ctx, in.Client, panes, in.ClaudeConfigDir)
 	rep.Premises = collectPremises(ctx, in.Premises, in.Place)
-	rep.DreamPolicy = collectDreamPolicy(in.DreamPolicy)
 	rep.Daemon = collectDaemonState(in.Paths, in.Now)
 	rep.PeerMessaging = collectPeerMessaging(in.Getenv)
 	rep.Paths = collectPaths(in.Paths, in.ClaudeConfigDir)
 	return rep, nil
-}
-
-// collectDreamPolicy は dream の規約を読めるかを集める。点検の口が無ければ nil。
-func collectDreamPolicy(check func() ([]string, error)) *DreamPolicyReport {
-	if check == nil {
-		return nil
-	}
-	sources, err := check()
-	if err != nil {
-		return &DreamPolicyReport{Error: err.Error()}
-	}
-	return &DreamPolicyReport{Sources: sources}
 }
 
 // collectPanes は pane 一覧のうち Claude agent と判定されたものを写し、daemon と同じ順で session を引き

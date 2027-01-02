@@ -169,14 +169,6 @@ run models/daemonlife DaemonLife DaemonLifeFixedReuseInGap.cfg violated
 run models/daemonlife DaemonLife DaemonLifeFixedNoReplaceHandOver.cfg violated
 # 同じく、--ensure の lock の受け渡しを外す (StopMeansStopped の反例)。
 run models/daemonlife DaemonLife DaemonLifeFixedNoEnsureHandOver.cfg violated
-# 日付のファイルを lock 無しで読んで書き直すと、並行の harvest の record を落とす (NoLostRecord の反例)。
-run models/harvest Harvest HarvestRace.cfg violated
-# 落とした record は --incremental の LastRunTS より前なので、次の harvest も拾わない (FinalComplete の反例)。
-run models/harvest Harvest HarvestRaceStays.cfg violated
-# --incremental でなければ次の harvest が拾い直す。
-run models/harvest Harvest HarvestRaceFull.cfg holds
-# harvest の置き場の lock の中で日付のファイルを読んでから書く。
-run models/harvest Harvest HarvestLocked.cfg holds
 # 退避先を Stat で見てから Rename すると、並行の書き手の Rename が行を捨てる (NoLostLine の反例)。
 run models/logrotate LogRotate LogRotateNow.cfg violated
 # 同じく、後の Rename が新しい現行のファイルで退避先を上書きする (RotatedKept の反例)。

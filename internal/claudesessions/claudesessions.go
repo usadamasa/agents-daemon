@@ -101,17 +101,17 @@ func (s Store) Names() (map[string]string, error) {
 }
 
 // SessionIDs は process の pid → session ID を返す。pid か session ID の無いものは載せない。
-// daemon が、statusline の記録 (context/) から session の引けない pane の session を rex の foreground の pid で補うのに使う。
-// 終了したセッションのファイルが残っていても、pid は使い回されるまで一致しない。
+// doctor が、statusline の記録 (context/) から session の引けない pane の session を rex の foreground の pid で引くのに使う。
+// 同じ pid で前に動いて落ちた process のファイルは載せない (見分け方は leftover)。
 func (s Store) SessionIDs() (map[int]string, error) {
-	entries, err := s.readAll()
+	files, err := s.byPID()
 	if err != nil {
 		return nil, err
 	}
 	ids := map[int]string{}
-	for _, x := range entries {
-		if x.PID != 0 && x.SessionID != "" {
-			ids[x.PID] = x.SessionID
+	for pid, f := range files {
+		if !s.leftover(pid, f) {
+			ids[pid] = f.sessionID
 		}
 	}
 	return ids, nil
@@ -119,8 +119,7 @@ func (s Store) SessionIDs() (map[int]string, error) {
 
 // Fill は SessionID の無い Claude の pane に、前景の pid で登録簿から session ID を補う (無ければそのまま)。
 // 登録簿を読むのは補う pane があるときだけ (tick ごとに sessions/ を走査しない)。
-// 登録簿のファイルがその pid の process の起動より前に書かれていれば、同じ pid で前に動いて落ちた process のもので、
-// 補わない。起動時刻を読めなければ (process が居ない、OS が答えない) 見分けられないので、ファイルのとおりに補う。
+// 同じ pid で前に動いて落ちた process のファイルからは補わない (見分け方は leftover)。
 func (s Store) Fill(panes []multiplexer.Pane) error {
 	var files map[int]registryFile
 	for i := range panes {
@@ -135,15 +134,20 @@ func (s Store) Fill(panes []multiplexer.Pane) error {
 			}
 		}
 		f, ok := files[pane.PID]
-		if !ok {
-			continue
-		}
-		if started, known := s.startedAt(pane.PID); known && f.modTime.Before(started) {
+		if !ok || s.leftover(pane.PID, f) {
 			continue
 		}
 		pane.SessionID = f.sessionID
 	}
 	return nil
+}
+
+// leftover は、登録簿のファイル f が pid の今の process のものでないかを返す。
+// ファイルがその pid の process の起動より前に書かれていれば、同じ pid で前に動いて落ちた process のもの。
+// 起動時刻を読めなければ (process が居ない、OS が答えない) 見分けられないので、今の process のものとして扱う。
+func (s Store) leftover(pid int, f registryFile) bool {
+	started, known := s.startedAt(pid)
+	return known && f.modTime.Before(started)
 }
 
 // registryFile は登録簿の 1 ファイルの session ID と書かれた時刻。

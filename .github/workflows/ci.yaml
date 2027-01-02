@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: usadamasa/gh-manage/actions/setup-nix@main
+      - uses: usadamasa/gh-manage/actions/setup-nix@v2027.0102.0
         with:
           cache: false
           devshell: base
@@ -84,7 +84,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: usadamasa/gh-manage/actions/setup-nix@main
+      - uses: usadamasa/gh-manage/actions/setup-nix@v2027.0102.0
         with:
           cache: false
 
@@ -99,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: usadamasa/gh-manage/actions/setup-nix@main
+      - uses: usadamasa/gh-manage/actions/setup-nix@v2027.0102.0
         with:
           cache: false
           devshell: base
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       # apt の shellcheck ではなく devShell で固定した版を使い、ローカルと結果を揃える
-      - uses: usadamasa/gh-manage/actions/setup-nix@main
+      - uses: usadamasa/gh-manage/actions/setup-nix@v2027.0102.0
         with:
           cache: false
           devshell: base
@@ -154,7 +154,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       # .claude-plugin/types/ は対話セッションでしか書かれないので、ci/mod-types/ に写した型で検査する
-      - uses: usadamasa/gh-manage/actions/setup-nix@main
+      - uses: usadamasa/gh-manage/actions/setup-nix@v2027.0102.0
         with:
           cache: false
           devshell: base
@@ -192,7 +192,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       # devShell は gui 用の細いもの (flake.nix の devShells.gui) にして、nix の取得を減らす
-      - uses: usadamasa/gh-manage/actions/setup-nix@main
+      - uses: usadamasa/gh-manage/actions/setup-nix@v2027.0102.0
         with:
           cache: false
           devshell: gui
@@ -234,7 +234,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: usadamasa/gh-manage/actions/setup-nix@main
+      - uses: usadamasa/gh-manage/actions/setup-nix@v2027.0102.0
         with:
           cache: false
           devshell: base
@@ -281,7 +281,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: usadamasa/gh-manage/actions/verify-actions-lock@main
+      - uses: usadamasa/gh-manage/actions/verify-actions-lock@v2027.0102.0
 
   ci-status-check:
     needs: [go-test, go-lint, bats, shellcheck, plugin-validate, mod-typecheck, changes, gui-test, model-check, release-binaries, actions-lock]

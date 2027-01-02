@@ -75,6 +75,10 @@ func TestFill_補うのは今の前景のprocessのsession(t *testing.T) {
 			case op == "crash" && p != nil:
 				delete(procs, pid)
 			}
+			ids, err := s.SessionIDs()
+			if err != nil {
+				t.Fatal(err)
+			}
 			for pid, p := range procs {
 				panes := []multiplexer.Pane{{PaneID: "p", Agent: "claude", PID: pid}}
 				if err := s.Fill(panes); err != nil {
@@ -86,6 +90,10 @@ func TestFill_補うのは今の前景のprocessのsession(t *testing.T) {
 				}
 				if panes[0].SessionID != want {
 					t.Fatalf("seed %d: pid %d の pane に %q を補った, want %q (操作 %v)", seed, pid, panes[0].SessionID, want, ops)
+				}
+				// doctor が pid から引く session も、同じ pid で前に落ちた process のものにならない (#791)。
+				if ids[pid] != want {
+					t.Fatalf("seed %d: SessionIDs() が pid %d に %q を返した, want %q (操作 %v)", seed, pid, ids[pid], want, ops)
 				}
 			}
 		}

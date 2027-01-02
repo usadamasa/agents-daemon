@@ -1,5 +1,19 @@
 # Changelog
 
+## [2027.0102.0](https://github.com/usadamasa/agents-daemon/compare/2026.1231.0...2027.0102.0) - 2027-01-02
+
+### Bug Fixes
+- fix: doctor が使い回された pid から前の process の session を引かない by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/917
+### Documentation
+- docs: buildlock の対応表に wait_lock を足す by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/916
+### Dependencies
+- build(deps): Bump patch-go from `e555d0d` to `ecaca13` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/921
+- build(deps): Bump nixpkgs from `cdaea04` to `c4761e9` by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/923
+- build(deps): Bump usadamasa/gh-manage from 2026.1228.19 to 2027.0102.0 in the gh-manage group by @dependabot[bot] in https://github.com/usadamasa/agents-daemon/pull/922
+### Other
+- ci: gh-manage の固定先を v2027.0102.0 へ進める by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/919
+- ci: gh-manage をタグで参照し、Dependabot に毎日上げさせる by @usadamasa in https://github.com/usadamasa/agents-daemon/pull/920
+
 ## [2026.1231.0](https://github.com/usadamasa/agents-daemon/compare/2026.1229.0...2026.1231.0) - 2026-12-31
 
 ### Bug Fixes

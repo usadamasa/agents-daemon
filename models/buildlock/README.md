@@ -33,8 +33,8 @@ daemon のバイナリを建てる `hooks/build-daemon.sh` の mkdir の lock (`
 | モデルの動作 | 実装 |
 | ---- | ---- |
 | `Check` | `ensure-daemon.sh` の `stamp_current` (stamp が plugin の version 以上なら build を起こさない) |
-| `Mkdir` (mk1)、`WritePid` (wpid1) | `claim_lock` の最初の `take_lock` (`mkdir` と pid の書き込み) |
-| `ReadPid` | `claim_lock` の `lock_holder` と `lock_is_stale` (`kill -0`。pid が無ければ mkdir からの経過時間) |
+| `Mkdir` (mk1)、`WritePid` (wpid1) | `claim_lock` の最初の `take_lock` (`mkdir` と pid の書き込み)。lock を待つ `wait_lock` (`scripts/plugin-build.sh` からの build) も、同じ `take_lock` を取れるまで繰り返す |
+| `ReadPid` | `claim_lock` の `lock_holder` と `lock_is_stale` (`kill -0`。pid が無ければ mkdir からの経過時間)。`wait_lock` も、`take_lock` が取れなかったたびに `lock_is_stale` を読み、残骸なら `claim_lock` を呼ぶ |
 | `ReapMk`、`ReapChk` | `reap_and_take` の `mkdir "$BUILD_LOCK.reap"` と、持ち主が最初に読んだものと同じかの読み直し |
 | `RmPid`、`RmDir` | `reap_and_take` の `mv "$BUILD_LOCK" "$BUILD_LOCK.stale"` と `rm -rf` |
 | `Mkdir` (mk2)、`WritePid` (wpid2) | `reap_and_take` の中の `take_lock` |
